@@ -1,0 +1,2 @@
+# Consistent line endings (LF) in the repository, even when working on Windows.
+* text=auto eol=lf
