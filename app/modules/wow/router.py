@@ -9,25 +9,51 @@ from fastapi import APIRouter, HTTPException, Query
 
 from app.core.database import DbSession
 from app.modules.wow import service
-from app.modules.wow.schemas import GuildRead
+from app.modules.wow.schemas import CharacterRead, GuildRead
 
-router = APIRouter(prefix="/guilds", tags=["wow: guilds"])
+# Pagination parameters, declared once and reused by every list endpoint.
+# Without a limit, thousands of rows would produce a huge response.
+Limit = Annotated[int, Query(ge=1, le=200)]
+Offset = Annotated[int, Query(ge=0)]
+
+guilds_router = APIRouter(prefix="/guilds", tags=["wow: guilds"])
+characters_router = APIRouter(prefix="/characters", tags=["wow: characters"])
 
 
-@router.get("", response_model=list[GuildRead])
-async def list_guilds(
-    db: DbSession,
-    # Pagination: without a limit, thousands of guilds would produce a huge response.
-    limit: Annotated[int, Query(ge=1, le=200)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
-) -> list[GuildRead]:
+@guilds_router.get("", response_model=list[GuildRead])
+async def list_guilds(db: DbSession, limit: Limit = 50, offset: Offset = 0) -> list[GuildRead]:
     guilds = await service.list_guilds(db, limit=limit, offset=offset)
     return [GuildRead.model_validate(guild) for guild in guilds]
 
 
-@router.get("/{guild_id}", response_model=GuildRead)
+@guilds_router.get("/{guild_id}", response_model=GuildRead)
 async def get_guild(guild_id: int, db: DbSession) -> GuildRead:
     guild = await service.get_guild(db, guild_id)
     if guild is None:
         raise HTTPException(status_code=404, detail="Guild not found")
     return GuildRead.model_validate(guild)
+
+
+@guilds_router.get("/{guild_id}/characters", response_model=list[CharacterRead])
+async def list_guild_characters(
+    guild_id: int, db: DbSession, limit: Limit = 50, offset: Offset = 0
+) -> list[CharacterRead]:
+    # Distinguish "guild does not exist" (404) from "guild exists but has no characters" ([]).
+    if await service.get_guild(db, guild_id) is None:
+        raise HTTPException(status_code=404, detail="Guild not found")
+    characters = await service.list_characters(db, guild_id=guild_id, limit=limit, offset=offset)
+    return [CharacterRead.model_validate(character) for character in characters]
+
+
+@characters_router.get("", response_model=list[CharacterRead])
+async def list_characters(
+    db: DbSession,
+    guild_id: int | None = None,  # optional filter: ?guild_id=1
+    class_name: (str | None) = None,  # optional filter: ?class_name=Mage (case-insensitive)
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> list[CharacterRead]:
+    characters = await service.list_characters(
+        db, guild_id=guild_id, class_name=class_name, limit=limit, offset=offset
+    )
+    return [CharacterRead.model_validate(character) for character in characters]
