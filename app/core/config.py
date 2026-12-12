@@ -1,0 +1,57 @@
+"""Application settings.
+
+All values come from environment variables or from the `.env` file in the project root.
+Pydantic validates them at startup: if something is missing, the app fails immediately
+with a clear error instead of crashing halfway through a request.
+"""
+
+from pathlib import Path
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import URL
+
+# Resolve the .env path relative to this file, not to the terminal's current directory,
+# so commands behave the same no matter where they are launched from.
+BASE_DIR = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=BASE_DIR / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",  # unknown variables in .env are not an error
+    )
+
+    # Lowercase field names match POSTGRES_DB etc.: pydantic-settings is case-insensitive.
+    postgres_db: str = "agent_hub"
+    postgres_user: str = "postgres"
+    # SecretStr hides the value in logs and in print(settings).
+    # There is intentionally no default: the app must not start without a password.
+    postgres_password: SecretStr
+    postgres_host: str = "localhost"
+    postgres_port: int = 5432
+
+    def make_url(self, database: str | None = None) -> URL:
+        """Build the Postgres connection URL.
+
+        URL.create escapes special characters in the password correctly. Building the
+        string by hand (f"...{password}@...") breaks as soon as the password contains
+        characters such as `@` or `/`.
+        """
+        return URL.create(
+            drivername="postgresql+asyncpg",
+            username=self.postgres_user,
+            password=self.postgres_password.get_secret_value(),
+            host=self.postgres_host,
+            port=self.postgres_port,
+            database=database or self.postgres_db,
+        )
+
+    @property
+    def database_url(self) -> URL:
+        return self.make_url()
+
+
+# Fields are read from the environment / .env, so no arguments are passed here.
+settings = Settings()
