@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.core.database import engine
-from app.modules.wow.router import characters_router, guilds_router
+from app.modules.wow.router import characters_router, guilds_router, sync_runs_router
 
 
 @asynccontextmanager
@@ -21,6 +21,7 @@ app = FastAPI(title="agent-hub", lifespan=lifespan)
 # Each module registers its own routers. A new router means one new line here.
 app.include_router(guilds_router)
 app.include_router(characters_router)
+app.include_router(sync_runs_router)
 
 
 @app.get("/health", tags=["system"])

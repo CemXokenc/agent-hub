@@ -1,21 +1,32 @@
-"""Sync use case: raider.io -> our database.
+"""Sync use cases: raider.io -> our database.
 
 This is orchestration: it connects the integration (raider.io) with the service (database).
-It lives in its own file so that the CLI script today and the background worker tomorrow
+It lives in its own file so that the CLI scripts today and the background worker tomorrow
 call exactly the same code.
 
-Like the service, it does NOT commit: the caller owns the transaction.
+Transaction rules differ per function (see each docstring):
+  * sync_guild / sync_known_guild do NOT commit, the caller owns the transaction;
+  * sync_tracked_guilds opens its own transactions, because it has to commit guild by guild.
 """
 
-from dataclasses import dataclass
+import asyncio
+import logging
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
 
 import httpx
-from sqlalchemy.ext.asyncio import AsyncSession
+from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.integrations.raider_io import fetch_guild
-from app.modules.wow.models import Guild
+from app.integrations.raider_io import RaiderIoError, RaiderIoGuild, fetch_guild
+from app.modules.wow.models import Guild, SyncRun, SyncStatus
 from app.modules.wow.schemas import CharacterCreate, GuildCreate
-from app.modules.wow.service import upsert_characters, upsert_guild
+from app.modules.wow.service import list_tracked_guilds, upsert_characters, upsert_guild
+
+logger = logging.getLogger(__name__)
+
+SYNC_KIND_GUILDS = "guilds"
 
 
 @dataclass(frozen=True)
@@ -24,28 +35,9 @@ class SyncResult:
     characters_saved: int
 
 
-async def sync_guild(
-    session: AsyncSession,
-    client: httpx.AsyncClient,
-    *,
-    region: str,
-    realm: str,
-    name: str,
-) -> SyncResult:
-    """Fetch a guild with its members from raider.io and store everything.
-
-    Raises GuildNotFoundError / RaiderIoError. The network call happens BEFORE any database
-    write, so a failed fetch leaves the database untouched.
-    """
-    profile = await fetch_guild(client, region=region, realm=realm, name=name)
-
-    # Use the canonical name returned by raider.io, not what the user typed.
-    guild = await upsert_guild(
-        session, GuildCreate(region=region, realm_slug=realm, name=profile.name)
-    )
-
-    # Translate raider.io's shape into our own schema; this is the anti-corruption boundary.
-    characters = [
+def _characters_from_profile(region: str, profile: RaiderIoGuild) -> list[CharacterCreate]:
+    """Translate raider.io's shape into our own schema; this is the anti-corruption boundary."""
+    return [
         CharacterCreate(
             region=region,
             realm_slug=member.character.realm,
@@ -55,5 +47,145 @@ async def sync_guild(
         )
         for member in profile.members
     ]
-    saved = await upsert_characters(session, guild.id, characters)
+
+
+async def sync_guild(
+    session: AsyncSession, client: httpx.AsyncClient, *, region: str, realm: str, name: str
+) -> SyncResult:
+    """Fetch a guild (by what the user typed) with its members and store everything.
+
+    Raises GuildNotFoundError / RaiderIoError. The network call happens BEFORE any database
+    write, so a failed fetch leaves the database untouched. Does not commit.
+    """
+    profile = await fetch_guild(client, region=region, realm=realm, name=name)
+
+    # Use the canonical name returned by raider.io, not what the user typed.
+    guild = await upsert_guild(
+        session, GuildCreate(region=region, realm_slug=realm, name=profile.name)
+    )
+    saved = await upsert_characters(session, guild.id, _characters_from_profile(region, profile))
+    guild.last_synced_at = datetime.now(UTC)
     return SyncResult(guild=guild, characters_saved=saved)
+
+
+async def sync_known_guild(session: AsyncSession, client: httpx.AsyncClient, guild: Guild) -> int:
+    """Refresh the members of a guild that is already in our database. Does not commit.
+
+    Unlike sync_guild, we do not touch the guild row's name: it is the identity we already
+    store, and renaming it could collide with another row.
+    """
+    profile = await fetch_guild(
+        client, region=guild.region, realm=guild.realm_slug, name=guild.name
+    )
+    saved = await upsert_characters(
+        session, guild.id, _characters_from_profile(guild.region, profile)
+    )
+    guild.last_synced_at = datetime.now(UTC)
+    return saved
+
+
+@dataclass
+class _Progress:
+    """Mutable counters of one bulk run (so they survive an unexpected crash for reporting)."""
+
+    ok: int = 0
+    failed: int = 0
+    consecutive_failures: int = 0
+    failures: list[dict[str, Any]] = field(default_factory=list)
+    error: str | None = None  # set when the whole run is aborted or crashes
+
+
+def _final_status(progress: _Progress) -> SyncStatus:
+    if progress.error is not None:
+        return SyncStatus.FAILED
+    if progress.failed == 0:
+        return SyncStatus.SUCCESS
+    return SyncStatus.FAILED if progress.ok == 0 else SyncStatus.PARTIAL
+
+
+async def _finish_run(
+    session_factory: async_sessionmaker[AsyncSession], run_id: int, progress: _Progress
+) -> SyncRun:
+    async with session_factory.begin() as session:
+        run = await session.get(SyncRun, run_id)
+        if run is None:  # cannot happen: we created it moments ago
+            raise RuntimeError(f"sync run {run_id} disappeared")
+        run.status = _final_status(progress).value
+        run.finished_at = datetime.now(UTC)
+        run.guilds_ok = progress.ok
+        run.guilds_failed = progress.failed
+        run.error = progress.error
+        run.details = progress.failures
+        return run
+
+
+async def sync_tracked_guilds(
+    session_factory: async_sessionmaker[AsyncSession],
+    client: httpx.AsyncClient,
+    *,
+    max_consecutive_failures: int = 10,
+) -> SyncRun:
+    """Sync every tracked guild and record the outcome in a `sync_runs` row.
+
+    Design (all of it fixes weaknesses of the old script):
+      * every guild is saved in its OWN transaction: one bad guild never rolls back the others;
+      * a failed guild keeps its previously stored members, because we never delete anything;
+      * after `max_consecutive_failures` failures in a row we assume raider.io is down and abort
+        instead of spending hours on retries (the idea comes from the old bot);
+      * the run row is committed at the start, so a crash is visible as a stale "running" row,
+        and it is always finalized, even when something unexpected blows up.
+    """
+    async with session_factory.begin() as session:
+        guilds = await list_tracked_guilds(session)
+        # Keep plain tuples: ORM objects must not be used after their session is gone.
+        targets = [(g.id, g.region, g.realm_slug, g.name) for g in guilds]
+        run = SyncRun(
+            kind=SYNC_KIND_GUILDS, status=SyncStatus.RUNNING.value, guilds_total=len(targets)
+        )
+        session.add(run)
+        await session.flush()  # assigns run.id without committing yet
+        run_id = run.id
+    logger.info("Sync run %d started: %d tracked guilds", run_id, len(targets))
+
+    progress = _Progress()
+    try:
+        for guild_id, region, realm, name in targets:
+            label = f"{region}/{realm}/{name}"
+            try:
+                async with session_factory.begin() as session:
+                    guild = await session.get(Guild, guild_id)
+                    if guild is None:  # deleted since the run started
+                        continue
+                    saved = await sync_known_guild(session, client, guild)
+            except (RaiderIoError, ValidationError) as error:
+                progress.failed += 1
+                progress.consecutive_failures += 1
+                progress.failures.append(
+                    {"guild_id": guild_id, "guild": label, "error": str(error)[:500]}
+                )
+                logger.warning("Guild %s failed: %s", label, error)
+                if progress.consecutive_failures >= max_consecutive_failures:
+                    progress.error = (
+                        f"Aborted after {progress.consecutive_failures} consecutive failures: "
+                        "raider.io seems to be unavailable"
+                    )
+                    logger.error(progress.error)
+                    break
+            else:
+                progress.ok += 1
+                progress.consecutive_failures = 0
+                logger.info("Guild %s synced (%d characters)", label, saved)
+    except (Exception, asyncio.CancelledError) as error:
+        progress.error = f"Unexpected error: {error!r}"
+        await _finish_run(session_factory, run_id, progress)
+        raise
+
+    run = await _finish_run(session_factory, run_id, progress)
+    logger.info(
+        "Sync run %d finished: %s (%d ok, %d failed)",
+        run.id,
+        run.status,
+        run.guilds_ok,
+        run.guilds_failed,
+    )
+    return run
