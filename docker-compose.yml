@@ -1,0 +1,29 @@
+# Local development environment: just the database for now.
+# Start:  docker compose up -d
+# Stop:   docker compose down          (data is kept)
+# Wipe everything including data: docker compose down -v
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      # Values come from the .env file. `:-` sets a default value,
+      # `:?` aborts startup with a hint if the password is not set.
+      POSTGRES_DB: ${POSTGRES_DB:-agent_hub}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Create .env (copy .env.example) and set POSTGRES_PASSWORD}
+    ports:
+      # 127.0.0.1 means the database is reachable only from this machine, not from the whole LAN.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # The "healthy" status appears once the database is really ready to accept connections.
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-postgres} -d $${POSTGRES_DB:-agent_hub}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres_data:
