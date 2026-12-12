@@ -7,7 +7,7 @@ with a clear error instead of crashing halfway through a request.
 
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     postgres_password: SecretStr
     postgres_host: str = "localhost"
     postgres_port: int = 5432
+
+    # raider.io request budget: at most N requests per sliding window of S seconds.
+    # Defaults come from the old bot (190 requests, then a 120 s pause); tune them in .env.
+    raider_io_max_requests: int = Field(default=190, ge=1)
+    raider_io_window_seconds: float = Field(default=120.0, gt=0)
 
     def make_url(self, database: str | None = None) -> URL:
         """Build the Postgres connection URL.

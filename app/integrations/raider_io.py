@@ -7,6 +7,9 @@ works with our own schemas, so when raider.io changes its format only this file 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.core.config import settings
+from app.integrations.resilience import RateLimiter, ResilientTransport
+
 BASE_URL = "https://raider.io/api/v1"
 
 
@@ -49,11 +52,16 @@ class RaiderIoGuild(BaseModel):
 
 
 def make_client() -> httpx.AsyncClient:
-    """Create an HTTP client. Reusing one client for many requests is faster (connection reuse).
+    """Create an HTTP client with a request budget and automatic retries.
 
-    TODO: rate limiting (raider.io limits) goes here once we sync many guilds.
+    Reusing one client for many requests is faster (connection reuse). The limiter lives
+    inside the client, so everything that uses this client shares one budget.
     """
-    return httpx.AsyncClient(base_url=BASE_URL, timeout=30)
+    transport = ResilientTransport(
+        httpx.AsyncHTTPTransport(),
+        limiter=RateLimiter(settings.raider_io_max_requests, settings.raider_io_window_seconds),
+    )
+    return httpx.AsyncClient(base_url=BASE_URL, timeout=30, transport=transport)
 
 
 async def fetch_guild(
@@ -65,12 +73,7 @@ async def fetch_guild(
     try:
         response = await client.get(
             "/guilds/profile",
-            params={
-                "region": region,
-                "realm": realm,
-                "name": name,
-                "fields": "members",
-            },
+            params={"region": region, "realm": realm, "name": name, "fields": "members"},
         )
     except httpx.HTTPError as error:
         raise RaiderIoError(f"Network error: {error}") from error
