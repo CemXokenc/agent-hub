@@ -2,28 +2,32 @@
 
 Tables are added one at a time, each in its own migration, when the code actually needs them.
 Still to come: score history, raid progress, uwf_*.
+
+Identity rule (the same for guilds and characters): a record is uniquely identified by
+game version + region + realm + name, where the name is compared CASE-INSENSITIVELY.
+It is enforced by the database itself (a unique index on lower(name)), so no code path,
+manual or automatic, can create a duplicate.
 """
 
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint, false, func
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, false, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, TimestampMixin
+from app.modules.wow.game_versions import DEFAULT_VERSION
 
 
 class Guild(TimestampMixin, Base):
     __tablename__ = "guilds"
-    __table_args__ = (
-        # A guild is uniquely identified by region + realm + name.
-        # The upsert in service.py relies on exactly this set of columns.
-        UniqueConstraint("region", "realm_slug", "name", name="uq_guilds_region_realm_slug_name"),
-    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    game_version: Mapped[str] = mapped_column(
+        String(16), default=DEFAULT_VERSION.value, server_default=DEFAULT_VERSION.value
+    )
     region: Mapped[str] = mapped_column(String(8))  # "eu", "us", ...
     realm_slug: Mapped[str] = mapped_column(String(100))  # "tarren-mill"
     name: Mapped[str] = mapped_column(String(100))
@@ -33,18 +37,26 @@ class Guild(TimestampMixin, Base):
     is_tracked: Mapped[bool] = mapped_column(default=False, server_default=false())
     # When the members of this guild were last fetched successfully (None = never).
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # TODO (later): case-insensitive uniqueness of the name (unique index on lower(name)).
+
+
+# The identity of a guild (see the module docstring). Doubles as the target of every upsert.
+Index(
+    "uq_guilds_identity",
+    Guild.game_version,
+    Guild.region,
+    Guild.realm_slug,
+    func.lower(Guild.name),
+    unique=True,
+)
 
 
 class Character(TimestampMixin, Base):
     __tablename__ = "characters"
-    __table_args__ = (
-        UniqueConstraint(
-            "region", "realm_slug", "name", name="uq_characters_region_realm_slug_name"
-        ),
-    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    game_version: Mapped[str] = mapped_column(
+        String(16), default=DEFAULT_VERSION.value, server_default=DEFAULT_VERSION.value
+    )
     region: Mapped[str] = mapped_column(String(8))
     realm_slug: Mapped[str] = mapped_column(String(100))
     name: Mapped[str] = mapped_column(String(50))
@@ -55,11 +67,23 @@ class Character(TimestampMixin, Base):
     # Foreign key to guilds.id. A character may have no guild (guildless, or added manually).
     # ondelete="SET NULL": if a guild row is deleted, its characters stay and just lose the link.
     # index=True: we filter characters by guild all the time ("members of guild X").
+    # Characters are NEVER deleted: leaving a guild only changes this value, and joining another
+    # guild updates it in place, so one real character is always exactly one row.
     guild_id: Mapped[int | None] = mapped_column(
         ForeignKey("guilds.id", ondelete="SET NULL"), index=True
     )
-    # TODO (later): the guild_id of a character who left the guild goes stale until we add
-    # membership history (a guild_memberships table).
+    # TODO (later): the guild_id of a character who left the guild goes stale until the
+    # per-character sync (which reads the character's current guild) is added.
+
+
+Index(
+    "uq_characters_identity",
+    Character.game_version,
+    Character.region,
+    Character.realm_slug,
+    func.lower(Character.name),
+    unique=True,
+)
 
 
 class SyncStatus(StrEnum):
