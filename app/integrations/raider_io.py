@@ -5,7 +5,7 @@ works with our own schemas, so when raider.io changes its format only this file 
 """
 
 import httpx
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 BASE_URL = "https://raider.io/api/v1"
 
@@ -18,12 +18,34 @@ class GuildNotFoundError(RaiderIoError):
     """raider.io does not know this guild (HTTP 404)."""
 
 
+class RaiderIoCharacter(BaseModel):
+    """A guild member as described by raider.io. Only the fields we need."""
+
+    # validate_by_name: the Python field `class_name` can be filled by its own name as well
+    # as by the alias "class" (the key raider.io uses; `class` is reserved in Python).
+    model_config = ConfigDict(extra="ignore", validate_by_name=True, validate_by_alias=True)
+
+    name: str
+    realm: str  # a display name such as "Tarren Mill", not a slug
+    class_name: str | None = Field(default=None, alias="class")
+    active_spec_name: str | None = None
+
+
+class RaiderIoMember(BaseModel):
+    """One entry of the guild's `members` list (it also has a rank, which we ignore for now)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    character: RaiderIoCharacter
+
+
 class RaiderIoGuild(BaseModel):
-    """Only the response fields we need. Pydantic ignores the rest."""
+    """Guild profile: the guild name plus its members."""
 
     model_config = ConfigDict(extra="ignore")
 
     name: str
+    members: list[RaiderIoMember] = Field(default_factory=list)
 
 
 def make_client() -> httpx.AsyncClient:
@@ -37,11 +59,18 @@ def make_client() -> httpx.AsyncClient:
 async def fetch_guild(
     client: httpx.AsyncClient, *, region: str, realm: str, name: str
 ) -> RaiderIoGuild:
+    """Fetch a guild profile together with its members (`fields=members`)."""
     # The client is passed in (not created here) so tests can inject a fake one
     # and never touch the real network.
     try:
         response = await client.get(
-            "/guilds/profile", params={"region": region, "realm": realm, "name": name}
+            "/guilds/profile",
+            params={
+                "region": region,
+                "realm": realm,
+                "name": name,
+                "fields": "members",
+            },
         )
     except httpx.HTTPError as error:
         raise RaiderIoError(f"Network error: {error}") from error
