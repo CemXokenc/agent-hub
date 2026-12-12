@@ -9,30 +9,51 @@ from typing import Annotated, Any
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
+from app.modules.wow.game_versions import DEFAULT_VERSION, GameVersion
 from app.modules.wow.utils import normalize_realm_slug
+
+
+def _normalize_game_version(value: str) -> str:
+    try:
+        return GameVersion(value.strip().lower()).value
+    except ValueError as error:
+        allowed = ", ".join(version.value for version in GameVersion)
+        raise ValueError(f"unknown game version {value!r}, expected one of: {allowed}") from error
+
 
 # Reusable annotated types: validation rules are declared once and used in many schemas.
 Region = Annotated[
     str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=2, max_length=8)
 ]
 RealmSlug = Annotated[str, AfterValidator(normalize_realm_slug)]
+GameVersionStr = Annotated[str, AfterValidator(_normalize_game_version)]
 
 
 class GuildCreate(BaseModel):
     """Data required to store a guild."""
 
+    game_version: GameVersionStr = DEFAULT_VERSION.value
     region: Region
     realm_slug: RealmSlug
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
 
-class GuildRead(GuildCreate):
-    """A guild as returned by the API."""
+class GuildRead(BaseModel):
+    """A guild as returned by the API.
+
+    Deliberately NOT a subclass of GuildCreate: input rules (normalization, allowed game
+    versions) must not be re-applied to data that is already stored, otherwise reading a
+    row would fail whenever the rules change.
+    """
 
     # from_attributes lets us build the schema directly from an ORM Guild object.
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    game_version: str
+    region: str
+    realm_slug: str
+    name: str
     is_tracked: bool
     last_synced_at: datetime | None
     created_at: datetime
@@ -42,6 +63,7 @@ class GuildRead(GuildCreate):
 class CharacterCreate(BaseModel):
     """Data required to store a character (the guild link is passed separately)."""
 
+    game_version: GameVersionStr = DEFAULT_VERSION.value
     region: Region
     realm_slug: RealmSlug
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
@@ -49,12 +71,18 @@ class CharacterCreate(BaseModel):
     active_spec: str | None = Field(default=None, max_length=50)
 
 
-class CharacterRead(CharacterCreate):
-    """A character as returned by the API."""
+class CharacterRead(BaseModel):
+    """A character as returned by the API (plain types, see GuildRead)."""
 
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    game_version: str
+    region: str
+    realm_slug: str
+    name: str
+    class_name: str | None
+    active_spec: str | None
     guild_id: int | None
     created_at: datetime
     updated_at: datetime

@@ -5,7 +5,8 @@ Whoever calls the service (router, script, worker) controls the transaction,
 so several service calls can be combined into a single transaction.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -14,29 +15,44 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.wow.models import Character, Guild, SyncRun
 from app.modules.wow.schemas import CharacterCreate, GuildCreate
 
-# asyncpg allows at most 32767 bound parameters per statement. A character row has 6 columns,
+# The columns of the unique indexes defined in models.py. Every upsert names them in
+# ON CONFLICT, so "already exists" is decided by the same rule the database enforces
+# (version + region + realm + name ignoring case).
+GUILD_IDENTITY: list[Any] = [
+    Guild.game_version,
+    Guild.region,
+    Guild.realm_slug,
+    func.lower(Guild.name),
+]
+CHARACTER_IDENTITY: list[Any] = [
+    Character.game_version,
+    Character.region,
+    Character.realm_slug,
+    func.lower(Character.name),
+]
+
+# asyncpg allows at most 32767 bound parameters per statement. A character row has 7 columns,
 # so we insert in batches instead of one giant statement for a very large guild.
 CHARACTER_BATCH_SIZE = 1000
 
 
 async def upsert_guild(session: AsyncSession, data: GuildCreate) -> Guild:
-    """Create the guild, or just bump `updated_at` if it already exists.
+    """Create the guild, or refresh the existing one. Use this with CANONICAL data.
 
     "Upsert" = insert + update in a single statement. It is safe to re-run the parser and
     safe under concurrent requests (unlike "select first, insert later", where another
     process can slip in between the two steps).
+
+    On conflict the stored name is replaced by the given one: callers pass the spelling
+    returned by raider.io, so names converge to the canonical capitalization.
     """
-    statement = (
-        insert(Guild)
-        .values(**data.model_dump())
-        .on_conflict_do_update(
-            index_elements=[Guild.region, Guild.realm_slug, Guild.name],
-            # Even when there is nothing to change we need DO UPDATE (not DO NOTHING),
-            # otherwise RETURNING would not give us the existing row back.
-            set_={"updated_at": func.now()},
-        )
-        .returning(Guild)
-    )
+    new_row = insert(Guild).values(**data.model_dump())
+    statement = new_row.on_conflict_do_update(
+        index_elements=GUILD_IDENTITY,
+        # Even when nothing else changes we need DO UPDATE (not DO NOTHING),
+        # otherwise RETURNING would not give us the existing row back.
+        set_={"name": new_row.excluded.name, "updated_at": func.now()},
+    ).returning(Guild)
     result = await session.execute(statement, execution_options={"populate_existing": True})
     return result.scalar_one()
 
@@ -44,10 +60,13 @@ async def upsert_guild(session: AsyncSession, data: GuildCreate) -> Guild:
 async def track_guilds(session: AsyncSession, guilds: Sequence[GuildCreate]) -> int:
     """Create the given guilds (if missing) and mark all of them as tracked. Returns the count.
 
-    One statement is enough here: 4 columns per guild stays far below asyncpg's limit of
+    Unlike upsert_guild, an existing guild keeps its stored spelling: the names here come from
+    a human-written list, while the stored one may already be the canonical one from raider.io.
+
+    One statement is enough: 5 columns per guild stays far below asyncpg's limit of
     32767 bound parameters even for thousands of guilds.
     """
-    unique = {(g.region, g.realm_slug, g.name): g for g in guilds}
+    unique = {(g.game_version, g.region, g.realm_slug, g.name.lower()): g for g in guilds}
     if not unique:
         return 0
     rows = [{**g.model_dump(), "is_tracked": True} for g in unique.values()]
@@ -55,7 +74,7 @@ async def track_guilds(session: AsyncSession, guilds: Sequence[GuildCreate]) -> 
         insert(Guild)
         .values(rows)
         .on_conflict_do_update(
-            index_elements=[Guild.region, Guild.realm_slug, Guild.name],
+            index_elements=GUILD_IDENTITY,
             set_={"is_tracked": True, "updated_at": func.now()},
         )
     )
@@ -66,22 +85,28 @@ async def track_guilds(session: AsyncSession, guilds: Sequence[GuildCreate]) -> 
 async def list_guilds(
     session: AsyncSession,
     *,
+    game_version: str | None = None,
     tracked: bool | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> list[Guild]:
     statement = select(Guild)
-    if tracked is not None:  # optional filter: None means "do not filter"
+    if game_version is not None:  # optional filters: None means "do not filter"
+        statement = statement.where(Guild.game_version == game_version)
+    if tracked is not None:
         statement = statement.where(Guild.is_tracked == tracked)
     result = await session.execute(statement.order_by(Guild.id).limit(limit).offset(offset))
     return list(result.scalars())
 
 
-async def list_tracked_guilds(session: AsyncSession) -> list[Guild]:
+async def list_tracked_guilds(
+    session: AsyncSession, game_versions: Collection[str] | None = None
+) -> list[Guild]:
     """All tracked guilds, no pagination: the sync has to visit every one of them."""
-    result = await session.execute(
-        select(Guild).where(Guild.is_tracked.is_(True)).order_by(Guild.id)
-    )
+    statement = select(Guild).where(Guild.is_tracked.is_(True))
+    if game_versions is not None:
+        statement = statement.where(Guild.game_version.in_(game_versions))
+    result = await session.execute(statement.order_by(Guild.id))
     return list(result.scalars())
 
 
@@ -94,24 +119,26 @@ async def upsert_characters(
 ) -> int:
     """Bulk upsert: store many characters with a few statements. Returns how many were stored.
 
-    On conflict (the character already exists) we move it to `guild_id` and refresh class/spec.
+    A character is never duplicated and never deleted: if it already exists it is moved to
+    `guild_id` and its class/spec are refreshed. Pass `guild_id=None` for guildless characters.
     """
     # Postgres refuses an upsert that touches the same row twice in one statement
     # ("cannot affect row a second time"), so drop duplicates inside the batch first.
-    unique = {(c.region, c.realm_slug, c.name): c for c in characters}
+    unique = {(c.game_version, c.region, c.realm_slug, c.name.lower()): c for c in characters}
     rows = [{**c.model_dump(), "guild_id": guild_id} for c in unique.values()]
 
     for start in range(0, len(rows), CHARACTER_BATCH_SIZE):
         batch = rows[start : start + CHARACTER_BATCH_SIZE]
-        statement = insert(Character).values(batch)
-        statement = statement.on_conflict_do_update(
-            index_elements=[Character.region, Character.realm_slug, Character.name],
+        new_rows = insert(Character).values(batch)
+        statement = new_rows.on_conflict_do_update(
+            index_elements=CHARACTER_IDENTITY,
             set_={
                 # `excluded` is the row we tried to insert; Character.x is the row already there.
-                "guild_id": statement.excluded.guild_id,
+                "name": new_rows.excluded.name,  # adopt the canonical capitalization
+                "guild_id": new_rows.excluded.guild_id,
                 # coalesce(new, old): a missing value from raider.io must not erase what we know.
-                "class_name": func.coalesce(statement.excluded.class_name, Character.class_name),
-                "active_spec": func.coalesce(statement.excluded.active_spec, Character.active_spec),
+                "class_name": func.coalesce(new_rows.excluded.class_name, Character.class_name),
+                "active_spec": func.coalesce(new_rows.excluded.active_spec, Character.active_spec),
                 "updated_at": func.now(),
             },
         )
@@ -122,6 +149,7 @@ async def upsert_characters(
 async def list_characters(
     session: AsyncSession,
     *,
+    game_version: str | None = None,
     guild_id: int | None = None,
     class_name: str | None = None,
     limit: int = 50,
@@ -129,6 +157,8 @@ async def list_characters(
 ) -> list[Character]:
     statement = select(Character)
     # Filters are optional: each one is added to the query only when it was provided.
+    if game_version is not None:
+        statement = statement.where(Character.game_version == game_version)
     if guild_id is not None:
         statement = statement.where(Character.guild_id == guild_id)
     if class_name is not None:
