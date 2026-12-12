@@ -84,6 +84,9 @@ async def fetch_guild(
         response.raise_for_status()
         return RaiderIoGuild.model_validate(response.json())
     except httpx.HTTPStatusError as error:
-        raise RaiderIoError(f"raider.io returned {response.status_code}") from error
+        # raider.io answers 400 for things like a region/realm pair that does not exist
+        # (for example an EU realm requested with region "us"), so hint at the likely cause.
+        hint = " (check the region and realm)" if response.status_code == 400 else ""
+        raise RaiderIoError(f"raider.io returned {response.status_code}{hint}") from error
     except (ValueError, ValidationError) as error:
         raise RaiderIoError("Unexpected response format from raider.io") from error

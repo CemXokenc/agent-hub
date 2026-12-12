@@ -24,11 +24,14 @@ sync_runs_router = APIRouter(prefix="/sync-runs", tags=["wow: sync"])
 @guilds_router.get("", response_model=list[GuildRead])
 async def list_guilds(
     db: DbSession,
+    game_version: str | None = None,  # optional filter: ?game_version=retail
     tracked: bool | None = None,  # optional filter: ?tracked=true
     limit: Limit = 50,
     offset: Offset = 0,
 ) -> list[GuildRead]:
-    guilds = await service.list_guilds(db, tracked=tracked, limit=limit, offset=offset)
+    guilds = await service.list_guilds(
+        db, game_version=game_version, tracked=tracked, limit=limit, offset=offset
+    )
     return [GuildRead.model_validate(guild) for guild in guilds]
 
 
@@ -54,13 +57,19 @@ async def list_guild_characters(
 @characters_router.get("", response_model=list[CharacterRead])
 async def list_characters(
     db: DbSession,
+    game_version: str | None = None,  # optional filter: ?game_version=retail
     guild_id: int | None = None,  # optional filter: ?guild_id=1
     class_name: str | None = None,  # optional filter: ?class_name=Mage (case-insensitive)
     limit: Limit = 50,
     offset: Offset = 0,
 ) -> list[CharacterRead]:
     characters = await service.list_characters(
-        db, guild_id=guild_id, class_name=class_name, limit=limit, offset=offset
+        db,
+        game_version=game_version,
+        guild_id=guild_id,
+        class_name=class_name,
+        limit=limit,
+        offset=offset,
     )
     return [CharacterRead.model_validate(character) for character in characters]
 

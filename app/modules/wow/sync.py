@@ -20,6 +20,7 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.integrations.raider_io import RaiderIoError, RaiderIoGuild, fetch_guild
+from app.modules.wow.game_versions import DEFAULT_VERSION, SYNCABLE_VERSIONS, ensure_syncable
 from app.modules.wow.models import Guild, SyncRun, SyncStatus
 from app.modules.wow.schemas import CharacterCreate, GuildCreate
 from app.modules.wow.service import list_tracked_guilds, upsert_characters, upsert_guild
@@ -35,10 +36,13 @@ class SyncResult:
     characters_saved: int
 
 
-def _characters_from_profile(region: str, profile: RaiderIoGuild) -> list[CharacterCreate]:
+def _characters_from_profile(
+    game_version: str, region: str, profile: RaiderIoGuild
+) -> list[CharacterCreate]:
     """Translate raider.io's shape into our own schema; this is the anti-corruption boundary."""
     return [
         CharacterCreate(
+            game_version=game_version,
             region=region,
             realm_slug=member.character.realm,
             name=member.character.name,
@@ -50,35 +54,66 @@ def _characters_from_profile(region: str, profile: RaiderIoGuild) -> list[Charac
 
 
 async def sync_guild(
-    session: AsyncSession, client: httpx.AsyncClient, *, region: str, realm: str, name: str
+    session: AsyncSession,
+    client: httpx.AsyncClient,
+    *,
+    region: str,
+    realm: str,
+    name: str,
+    game_version: str = DEFAULT_VERSION.value,
+    track: bool = False,
 ) -> SyncResult:
     """Fetch a guild (by what the user typed) with its members and store everything.
 
-    Raises GuildNotFoundError / RaiderIoError. The network call happens BEFORE any database
-    write, so a failed fetch leaves the database untouched. Does not commit.
+    With `track=True` the guild is also marked as tracked, which is what "add this guild"
+    means: from now on every bulk sync refreshes it.
+
+    Raises UnsupportedGameVersionError / GuildNotFoundError / RaiderIoError. The network call
+    happens BEFORE any database write, so a failed fetch leaves the database untouched.
+    Does not commit.
     """
+    ensure_syncable(game_version)
     profile = await fetch_guild(client, region=region, realm=realm, name=name)
 
-    # Use the canonical name returned by raider.io, not what the user typed.
+    # Use the canonical name returned by raider.io, not what the user typed. Combined with the
+    # case-insensitive identity in the database, "grim", "GRIM" and "Grim" are one guild.
     guild = await upsert_guild(
-        session, GuildCreate(region=region, realm_slug=realm, name=profile.name)
+        session,
+        GuildCreate(game_version=game_version, region=region, realm_slug=realm, name=profile.name),
     )
-    saved = await upsert_characters(session, guild.id, _characters_from_profile(region, profile))
+    saved = await upsert_characters(
+        session, guild.id, _characters_from_profile(game_version, region, profile)
+    )
     guild.last_synced_at = datetime.now(UTC)
+    if track:
+        guild.is_tracked = True
     return SyncResult(guild=guild, characters_saved=saved)
 
 
 async def sync_known_guild(session: AsyncSession, client: httpx.AsyncClient, guild: Guild) -> int:
-    """Refresh the members of a guild that is already in our database. Does not commit.
-
-    Unlike sync_guild, we do not touch the guild row's name: it is the identity we already
-    store, and renaming it could collide with another row.
-    """
+    """Refresh the members of a guild that is already in our database. Does not commit."""
     profile = await fetch_guild(
         client, region=guild.region, realm=guild.realm_slug, name=guild.name
     )
+    if profile.name != guild.name:
+        if profile.name.lower() == guild.name.lower():
+            # Only the capitalization differs: adopt raider.io's spelling. Safe, because the
+            # identity of a guild ignores case.
+            guild.name = profile.name
+        else:
+            # raider.io answered with a different guild name than the one we asked for. This
+            # is how a duplicate or an alias in the guild list shows up, so make it visible.
+            logger.warning(
+                "Guild %s/%s/%s was resolved by raider.io as %r: possible duplicate or alias",
+                guild.region,
+                guild.realm_slug,
+                guild.name,
+                profile.name,
+            )
     saved = await upsert_characters(
-        session, guild.id, _characters_from_profile(guild.region, profile)
+        session,
+        guild.id,
+        _characters_from_profile(guild.game_version, guild.region, profile),
     )
     guild.last_synced_at = datetime.now(UTC)
     return saved
@@ -136,7 +171,8 @@ async def sync_tracked_guilds(
         and it is always finalized, even when something unexpected blows up.
     """
     async with session_factory.begin() as session:
-        guilds = await list_tracked_guilds(session)
+        syncable = [version.value for version in SYNCABLE_VERSIONS]
+        guilds = await list_tracked_guilds(session, game_versions=syncable)
         # Keep plain tuples: ORM objects must not be used after their session is gone.
         targets = [(g.id, g.region, g.realm_slug, g.name) for g in guilds]
         run = SyncRun(

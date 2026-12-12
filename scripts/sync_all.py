@@ -45,6 +45,8 @@ async def main() -> int:
     )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    # httpx logs one INFO line per request; with ~100 guilds that drowns our own messages.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
         return await run(args.max_failures)
     finally:
