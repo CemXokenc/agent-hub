@@ -7,27 +7,24 @@ describes data going in or out. This keeps the public API independent of the dat
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
+from app.modules.wow.utils import normalize_realm_slug
+
+# Reusable annotated types: validation rules are declared once and used in many schemas.
 Region = Annotated[
     str,
     StringConstraints(strip_whitespace=True, to_lower=True, min_length=2, max_length=8),
 ]
+RealmSlug = Annotated[str, AfterValidator(normalize_realm_slug)]
 
 
 class GuildCreate(BaseModel):
     """Data required to store a guild."""
 
     region: Region
-    realm_slug: str
+    realm_slug: RealmSlug
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
-
-    @field_validator("realm_slug")
-    @classmethod
-    def normalize_realm_slug(cls, value: str) -> str:
-        # Simplification: "Tarren Mill" -> "tarren-mill".
-        # TODO: verify against how raider.io writes realms with apostrophes and diacritics.
-        return value.strip().lower().replace(" ", "-")
 
 
 class GuildRead(GuildCreate):
@@ -37,5 +34,26 @@ class GuildRead(GuildCreate):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class CharacterCreate(BaseModel):
+    """Data required to store a character (the guild link is passed separately)."""
+
+    region: Region
+    realm_slug: RealmSlug
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
+    class_name: str | None = Field(default=None, max_length=50)
+    active_spec: str | None = Field(default=None, max_length=50)
+
+
+class CharacterRead(CharacterCreate):
+    """A character as returned by the API."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    guild_id: int | None
     created_at: datetime
     updated_at: datetime
