@@ -17,6 +17,52 @@ async def test_fetch_guild_ok() -> None:
         guild = await fetch_guild(client, region="eu", realm="hellscream", name="Grim")
 
     assert guild.name == "Grim"
+    assert guild.members == []  # `members` is optional in the response
+
+
+async def test_fetch_guild_parses_members() -> None:
+    payload = {
+        "name": "Grim",
+        "members": [
+            {
+                "rank": 0,
+                "character": {
+                    "name": "Alice",
+                    "realm": "Tarren Mill",
+                    "class": "Mage",
+                    "active_spec_name": "Frost",
+                    "extra": "ignored",
+                },
+            },
+            {"rank": 3, "character": {"name": "Bob", "realm": "Hellscream"}},
+        ],
+    }
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=payload))
+
+    async with make_client(transport) as client:
+        guild = await fetch_guild(client, region="eu", realm="hellscream", name="Grim")
+
+    alice, bob = (member.character for member in guild.members)
+    assert (alice.name, alice.realm, alice.class_name, alice.active_spec_name) == (
+        "Alice",
+        "Tarren Mill",
+        "Mage",
+        "Frost",
+    )
+    assert bob.class_name is None  # missing optional fields default to None
+
+
+async def test_fetch_guild_requests_members_field() -> None:
+    seen: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(request.url.params)
+        return httpx.Response(200, json={"name": "Grim"})
+
+    async with make_client(httpx.MockTransport(handler)) as client:
+        await fetch_guild(client, region="eu", realm="hellscream", name="Grim")
+
+    assert seen["fields"] == "members"
 
 
 async def test_fetch_guild_not_found() -> None:
