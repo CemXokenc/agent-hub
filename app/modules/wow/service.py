@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.wow.models import Character, Guild
+from app.modules.wow.models import Character, Guild, SyncRun
 from app.modules.wow.schemas import CharacterCreate, GuildCreate
 
 # asyncpg allows at most 32767 bound parameters per statement. A character row has 6 columns,
@@ -41,8 +41,47 @@ async def upsert_guild(session: AsyncSession, data: GuildCreate) -> Guild:
     return result.scalar_one()
 
 
-async def list_guilds(session: AsyncSession, *, limit: int = 50, offset: int = 0) -> list[Guild]:
-    result = await session.execute(select(Guild).order_by(Guild.id).limit(limit).offset(offset))
+async def track_guilds(session: AsyncSession, guilds: Sequence[GuildCreate]) -> int:
+    """Create the given guilds (if missing) and mark all of them as tracked. Returns the count.
+
+    One statement is enough here: 4 columns per guild stays far below asyncpg's limit of
+    32767 bound parameters even for thousands of guilds.
+    """
+    unique = {(g.region, g.realm_slug, g.name): g for g in guilds}
+    if not unique:
+        return 0
+    rows = [{**g.model_dump(), "is_tracked": True} for g in unique.values()]
+    statement = (
+        insert(Guild)
+        .values(rows)
+        .on_conflict_do_update(
+            index_elements=[Guild.region, Guild.realm_slug, Guild.name],
+            set_={"is_tracked": True, "updated_at": func.now()},
+        )
+    )
+    await session.execute(statement)
+    return len(rows)
+
+
+async def list_guilds(
+    session: AsyncSession,
+    *,
+    tracked: bool | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> list[Guild]:
+    statement = select(Guild)
+    if tracked is not None:  # optional filter: None means "do not filter"
+        statement = statement.where(Guild.is_tracked == tracked)
+    result = await session.execute(statement.order_by(Guild.id).limit(limit).offset(offset))
+    return list(result.scalars())
+
+
+async def list_tracked_guilds(session: AsyncSession) -> list[Guild]:
+    """All tracked guilds, no pagination: the sync has to visit every one of them."""
+    result = await session.execute(
+        select(Guild).where(Guild.is_tracked.is_(True)).order_by(Guild.id)
+    )
     return list(result.scalars())
 
 
@@ -95,4 +134,12 @@ async def list_characters(
     if class_name is not None:
         statement = statement.where(func.lower(Character.class_name) == class_name.lower())
     result = await session.execute(statement.order_by(Character.id).limit(limit).offset(offset))
+    return list(result.scalars())
+
+
+async def list_sync_runs(session: AsyncSession, *, limit: int = 20) -> list[SyncRun]:
+    """Newest runs first. `id` breaks ties between runs that started at the same instant."""
+    result = await session.execute(
+        select(SyncRun).order_by(SyncRun.started_at.desc(), SyncRun.id.desc()).limit(limit)
+    )
     return list(result.scalars())
