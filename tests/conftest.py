@@ -31,8 +31,7 @@ async def engine() -> AsyncIterator[AsyncEngine]:
     admin = create_async_engine(settings.make_url("postgres"), isolation_level="AUTOCOMMIT")
     async with admin.connect() as connection:
         exists = await connection.scalar(
-            text("SELECT 1 FROM pg_database WHERE datname = :name"),
-            {"name": TEST_DB_NAME},
+            text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": TEST_DB_NAME}
         )
         if not exists:
             await connection.execute(text(f'CREATE DATABASE "{TEST_DB_NAME}"'))
@@ -47,14 +46,24 @@ async def engine() -> AsyncIterator[AsyncEngine]:
 
 
 @pytest_asyncio.fixture
-async def session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
-    """A session for one test. Tables are truncated afterwards, so tests stay independent."""
-    session_factory = async_sessionmaker(engine, expire_on_commit=False)
-    async with session_factory() as db_session:
-        yield db_session
+async def session_factory(engine: AsyncEngine) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    """A session factory for code that opens its own sessions/transactions.
+
+    After each test every table is truncated, so tests stay independent of each other.
+    """
+    yield async_sessionmaker(engine, expire_on_commit=False)
     async with engine.begin() as connection:
         table_names = ", ".join(f'"{table.name}"' for table in Base.metadata.sorted_tables)
         await connection.execute(text(f"TRUNCATE {table_names} RESTART IDENTITY CASCADE"))
+
+
+@pytest_asyncio.fixture
+async def session(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> AsyncIterator[AsyncSession]:
+    """A single session for one test (cleanup is done by the session_factory fixture)."""
+    async with session_factory() as db_session:
+        yield db_session
 
 
 @pytest_asyncio.fixture
