@@ -79,3 +79,11 @@ async def test_fetch_guild_bad_format() -> None:
     async with make_client(transport) as client:
         with pytest.raises(RaiderIoError):
             await fetch_guild(client, region="eu", realm="x", name="Grim")
+
+
+async def test_fetch_guild_bad_request_hints_at_region_and_realm() -> None:
+    transport = httpx.MockTransport(lambda _: httpx.Response(400))
+
+    async with make_client(transport) as client:
+        with pytest.raises(RaiderIoError, match="check the region and realm"):
+            await fetch_guild(client, region="us", realm="galakrond", name="Grim")

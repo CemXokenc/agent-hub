@@ -33,3 +33,17 @@ def test_parse_guild_list_reports_the_bad_line(bad_line: str) -> None:
 
     with pytest.raises(ValueError, match="line 2"):
         parse_guild_list(text)
+
+
+def test_parse_guild_list_defaults_to_retail_and_reads_the_version() -> None:
+    guilds = parse_guild_list(
+        "region=eu&realm=Hellscream&name=Grim\n"
+        "region=eu&realm=Hellscream&name=Other&version=RETAIL\n"
+    )
+
+    assert [g.game_version for g in guilds] == ["retail", "retail"]
+
+
+def test_parse_guild_list_rejects_an_unknown_version() -> None:
+    with pytest.raises(ValueError, match="line 1"):
+        parse_guild_list("region=eu&realm=Hellscream&name=Grim&version=nonsense")
