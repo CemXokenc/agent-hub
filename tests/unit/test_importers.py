@@ -1,6 +1,6 @@
 import pytest
 
-from app.modules.wow.importers import parse_guild_list
+from app.modules.wow.importers import parse_character_list, parse_guild_list
 
 SAMPLE = """\ufeffregion=eu&realm=Tarren Mill&name=Wrong Tactics Folks
 region=eu&realm=Tarren Mill&name=Нехай Щастить
@@ -47,3 +47,40 @@ def test_parse_guild_list_defaults_to_retail_and_reads_the_version() -> None:
 def test_parse_guild_list_rejects_an_unknown_version() -> None:
     with pytest.raises(ValueError, match="line 1"):
         parse_guild_list("region=eu&realm=Hellscream&name=Grim&version=nonsense")
+
+
+# -------------------------------------------------------------- character lists
+
+CHARACTERS = (
+    "eu Summernight Tarren Mill\r\n"
+    "eu Áldaföðr Tarren Mill\r\n"
+    "\r\n"
+    "# comment\n"
+    "eu Yleni Twisting Nether\n"
+)
+
+
+def test_parse_character_list() -> None:
+    characters = parse_character_list(CHARACTERS)
+
+    assert [(c.region, c.name, c.realm_slug) for c in characters] == [
+        ("eu", "Summernight", "tarren-mill"),  # the realm is everything after the name
+        ("eu", "Áldaföðr", "tarren-mill"),  # accents survive, CRLF line endings are fine
+        ("eu", "Yleni", "twisting-nether"),
+    ]
+    assert {c.game_version for c in characters} == {"retail"}
+
+
+def test_parse_character_list_empty() -> None:
+    assert parse_character_list("\n  \n# only a comment\n") == []
+
+
+@pytest.mark.parametrize("bad_line", ["eu Mdsl", "justoneword", "eu"])
+def test_parse_character_list_reports_the_bad_line(bad_line: str) -> None:
+    with pytest.raises(ValueError, match="line 2"):
+        parse_character_list(f"eu Mdsl Tarren Mill\n{bad_line}\n")
+
+
+def test_parse_character_list_rejects_an_unknown_version() -> None:
+    with pytest.raises(ValueError, match="line 1"):
+        parse_character_list("eu Mdsl Tarren Mill", game_version="nonsense")

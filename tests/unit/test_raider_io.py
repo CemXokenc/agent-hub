@@ -3,7 +3,13 @@
 import httpx
 import pytest
 
-from app.integrations.raider_io import GuildNotFoundError, RaiderIoError, fetch_guild
+from app.integrations.raider_io import (
+    CharacterNotFoundError,
+    GuildNotFoundError,
+    RaiderIoError,
+    fetch_character,
+    fetch_guild,
+)
 
 
 def make_client(handler: httpx.MockTransport) -> httpx.AsyncClient:
@@ -87,3 +93,81 @@ async def test_fetch_guild_bad_request_hints_at_region_and_realm() -> None:
     async with make_client(transport) as client:
         with pytest.raises(RaiderIoError, match="check the region and realm"):
             await fetch_guild(client, region="us", realm="galakrond", name="Grim")
+
+
+# ------------------------------------------------------------ character profile
+
+
+async def test_fetch_character_with_a_guild() -> None:
+    payload = {
+        "name": "Mdsl",
+        "realm": "Tarren Mill",
+        "class": "Demon Hunter",
+        "active_spec_name": "Havoc",
+        "guild": {"name": "Grim", "realm": "Hellscream", "extra": 1},
+        "profile_url": "ignored",
+    }
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=payload))
+
+    async with make_client(transport) as client:
+        profile = await fetch_character(client, region="eu", realm="tarren-mill", name="mdsl")
+
+    assert (profile.name, profile.realm, profile.class_name) == (
+        "Mdsl",
+        "Tarren Mill",
+        "Demon Hunter",
+    )
+    assert profile.active_spec_name == "Havoc"
+    assert profile.guild is not None
+    assert (profile.guild.name, profile.guild.realm) == ("Grim", "Hellscream")
+
+
+@pytest.mark.parametrize(
+    "guild_part",
+    [{"guild": None}, {}],  # raider.io may send an explicit null, or omit the key entirely
+    ids=["explicit-null", "key-missing"],
+)
+async def test_fetch_character_without_a_guild(guild_part: dict[str, None]) -> None:
+    payload = {"name": "Mdsl", "realm": "Tarren Mill", "class": "Mage", **guild_part}
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=payload))
+
+    async with make_client(transport) as client:
+        profile = await fetch_character(client, region="eu", realm="tarren-mill", name="Mdsl")
+
+    assert profile.guild is None
+
+
+async def test_fetch_character_asks_for_the_guild_field() -> None:
+    seen: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(request.url.params)
+        seen["path"] = request.url.path
+        return httpx.Response(200, json={"name": "Mdsl", "realm": "Tarren Mill"})
+
+    async with make_client(httpx.MockTransport(handler)) as client:
+        await fetch_character(client, region="eu", realm="tarren-mill", name="Mdsl")
+
+    assert seen["fields"] == "guild"
+    assert seen["path"].endswith("/characters/profile")
+
+
+async def test_fetch_character_not_found() -> None:
+    transport = httpx.MockTransport(lambda _: httpx.Response(404))
+
+    async with make_client(transport) as client:
+        with pytest.raises(CharacterNotFoundError):
+            await fetch_character(client, region="eu", realm="x", name="Nobody")
+
+
+async def test_character_not_found_is_a_raider_io_error() -> None:
+    # callers that only care about "raider.io failed" can catch the base class
+    assert issubclass(CharacterNotFoundError, RaiderIoError)
+
+
+async def test_fetch_character_bad_format() -> None:
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json={"nope": True}))
+
+    async with make_client(transport) as client:
+        with pytest.raises(RaiderIoError):
+            await fetch_character(client, region="eu", realm="x", name="Mdsl")
