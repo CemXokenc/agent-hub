@@ -1,4 +1,4 @@
-# Local development environment: just the database for now.
+# Local development environment: database and the queue of the background worker.
 # Start:  docker compose up -d
 # Stop:   docker compose down          (data is kept)
 # Wipe everything including data: docker compose down -v
@@ -21,6 +21,17 @@ services:
     healthcheck:
       # The "healthy" status appears once the database is really ready to accept connections.
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-postgres} -d $${POSTGRES_DB:-agent_hub}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"  # no password, so never expose it beyond this machine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10

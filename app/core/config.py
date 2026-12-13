@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     raider_io_max_requests: int = Field(default=190, ge=1)
     raider_io_window_seconds: float = Field(default=120.0, gt=0)
 
+    # Background worker (app/worker.py).
+    # An IP address, not "localhost": Windows tries IPv6 first, which outlasts arq's 1 s timeout.
+    redis_url: str = "redis://127.0.0.1:6379/0"
+
     def make_url(self, database: str | None = None) -> URL:
         """Build the Postgres connection URL.
 
