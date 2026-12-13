@@ -1,0 +1,147 @@
+"""Per-character sync: scores with history, guild link, missing characters and the queue."""
+
+from typing import Any
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.modules.wow.models import (
+    Character,
+    CharacterScore,
+    CharacterScoreHistory,
+    Season,
+    SyncStatus,
+)
+from app.modules.wow.schemas import CharacterCreate, GuildCreate
+from app.modules.wow.service import upsert_characters, upsert_guild
+from app.modules.wow.sync import sync_characters
+
+Factory = async_sessionmaker[AsyncSession]
+
+
+def profile(score: float = 0, guild: dict[str, str] | None = None) -> dict[str, Any]:
+    scores = {"all": score, "dps": 0, "healer": 0, "tank": score, "spec_2": score}
+    return {
+        "name": "Kodidru",
+        "realm": "Tarren Mill",
+        "class": "Druid",
+        "active_spec_name": "Guardian",
+        "guild": guild,
+        "mythic_plus_scores_by_season": [{"season": "season-mn-2", "scores": scores}],
+    }
+
+
+def fake(*answers: httpx.Response) -> httpx.AsyncClient:
+    """raider.io giving the answers one after another."""
+    queue = iter(answers)
+    return httpx.AsyncClient(
+        base_url="https://raider.io/api/v1",
+        transport=httpx.MockTransport(lambda _: next(queue)),
+    )
+
+
+def ok(**kwargs: Any) -> httpx.Response:
+    return httpx.Response(200, json=profile(**kwargs))
+
+
+async def add(factory: Factory, *names: str, guild: GuildCreate | None = None) -> int | None:
+    async with factory.begin() as session:
+        guild_id = (await upsert_guild(session, guild)).id if guild else None
+        await upsert_characters(
+            session,
+            guild_id,
+            [CharacterCreate(region="eu", realm_slug="tarren-mill", name=n) for n in names],
+        )
+        return guild_id
+
+
+async def stored(factory: Factory, name: str = "Kodidru") -> Character:
+    async with factory() as session:
+        return (await session.scalars(select(Character).where(Character.name == name))).one()
+
+
+async def test_history_grows_only_when_a_score_changes(session_factory: Factory) -> None:
+    await add(session_factory, "Kodidru")
+
+    for score in (4143.3, 4143.3, 4200.0):
+        async with fake(ok(score=score)) as client:
+            run = await sync_characters(session_factory, client)
+
+    assert run.status == SyncStatus.SUCCESS
+    async with session_factory() as session:
+        current = (await session.scalars(select(CharacterScore))).one()
+        history = await session.scalars(
+            select(CharacterScoreHistory.score_all).order_by(CharacterScoreHistory.id)
+        )
+        season = (await session.scalars(select(Season))).one()
+        assert (current.score_all, current.score_spec_2, current.score_dps) == (4200, 4200, 0)
+        assert list(history) == [4143.3, 4200.0]
+        assert season.slug == "season-mn-2"
+
+
+async def test_a_character_without_a_score_gets_no_score_rows(session_factory: Factory) -> None:
+    await add(session_factory, "Kodidru")
+
+    async with fake(ok()) as client:
+        await sync_characters(session_factory, client)
+
+    async with session_factory() as session:
+        assert list(await session.scalars(select(CharacterScore))) == []
+    assert (await stored(session_factory)).last_synced_at is not None
+
+
+async def test_guild_link_follows_the_profile(session_factory: Factory) -> None:
+    home = GuildCreate(region="eu", realm_slug="quelthalas", name="Grim")
+    guild_id = await add(session_factory, "Kodidru", guild=home)
+
+    async with fake(ok(guild={"name": "Grim", "realm": "Quel'Thalas"})) as client:
+        await sync_characters(session_factory, client)
+    assert (await stored(session_factory)).guild_id == guild_id
+
+    async with fake(ok()) as client:
+        await sync_characters(session_factory, client)
+    assert (await stored(session_factory)).guild_id is None
+
+
+async def test_missing_character_is_marked_and_later_recovers(session_factory: Factory) -> None:
+    await add(session_factory, "Kodidru")
+    gone = {"statusCode": 400, "message": "Could not find requested character"}
+
+    async with fake(httpx.Response(400, json=gone)) as client:
+        run = await sync_characters(session_factory, client)
+    missing = await stored(session_factory)
+    assert (run.items_ok, run.items_failed) == (1, 0)
+    assert missing.missing_since is not None
+    assert missing.last_synced_at is None
+
+    async with fake(ok()) as client:
+        await sync_characters(session_factory, client)
+    assert (await stored(session_factory)).missing_since is None
+
+
+async def test_a_failing_character_moves_to_the_back_of_the_queue(
+    session_factory: Factory,
+) -> None:
+    await add(session_factory, "Broken", "Kodidru")
+
+    async with fake(httpx.Response(500)) as client:
+        first = await sync_characters(session_factory, client, limit=1)
+    async with fake(ok()) as client:
+        await sync_characters(session_factory, client, limit=1)
+
+    assert first.status == SyncStatus.FAILED
+    assert first.details[0]["character"] == "eu/tarren-mill/Broken"
+    assert (await stored(session_factory)).last_synced_at is not None
+    assert (await stored(session_factory, "Broken")).last_synced_at is None
+
+
+async def test_repeated_failures_abort_the_run(session_factory: Factory) -> None:
+    await add(session_factory, "A1", "A2", "A3")
+
+    async with fake(httpx.Response(500), httpx.Response(500)) as client:
+        run = await sync_characters(session_factory, client, max_consecutive_failures=2)
+
+    assert run.status == SyncStatus.FAILED
+    assert run.items_failed == 2
+    assert (await stored(session_factory, "A3")).sync_attempted_at is None

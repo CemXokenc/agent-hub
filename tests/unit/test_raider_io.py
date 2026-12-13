@@ -148,7 +148,7 @@ async def test_fetch_character_asks_for_the_guild_field() -> None:
     async with make_client(httpx.MockTransport(handler)) as client:
         await fetch_character(client, region="eu", realm="tarren-mill", name="Mdsl")
 
-    assert seen["fields"] == "guild"
+    assert seen["fields"] == "guild,mythic_plus_scores_by_season:current"
     assert seen["path"].endswith("/characters/profile")
 
 
@@ -171,3 +171,23 @@ async def test_fetch_character_bad_format() -> None:
     async with make_client(transport) as client:
         with pytest.raises(RaiderIoError):
             await fetch_character(client, region="eu", realm="x", name="Mdsl")
+
+
+async def test_fetch_character_reads_season_scores() -> None:
+    """The shape of a real raider.io answer (shortened)."""
+    scores = {"all": 4143.3, "dps": 0, "healer": 0, "tank": 4143.3, "spec_2": 4143.3}
+    payload = {
+        "name": "Kodidru",
+        "realm": "Tarren Mill",
+        "mythic_plus_scores_by_season": [
+            {"season": "season-mn-2", "scores": scores, "segments": {}}
+        ],
+    }
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=payload))
+
+    async with make_client(transport) as client:
+        result = await fetch_character(client, region="eu", realm="tarren-mill", name="Kodidru")
+
+    [season] = result.mythic_plus_scores_by_season
+    assert season.season == "season-mn-2"
+    assert (season.scores.score_all, season.scores.score_spec_2) == (4143.3, 4143.3)

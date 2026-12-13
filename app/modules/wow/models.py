@@ -126,8 +126,8 @@ class Character(TimestampMixin, Base):
         ForeignKey("guilds.id", ondelete="SET NULL"), index=True
     )
     # State of the per-character sync.
-    # Last time we asked raider.io and got a definitive answer. This orders the sync queue, so a
-    # character that is missing or keeps being rejected does not block the others.
+    # Last time we tried, successfully or not. This orders the sync queue, so a character that
+    # is missing or keeps failing does not block the others.
     sync_attempted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Last time the profile was actually fetched and stored (None = never).
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

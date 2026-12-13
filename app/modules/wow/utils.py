@@ -1,5 +1,7 @@
 """Small pure helpers shared by the WoW module (no database, no network)."""
 
+import unicodedata
+
 
 def normalize_realm_slug(value: str) -> str:
     """Turn a realm name into a slug: "Tarren Mill" -> "tarren-mill".
@@ -10,3 +12,12 @@ def normalize_realm_slug(value: str) -> str:
     TODO: verify against how raider.io writes realms with apostrophes and diacritics.
     """
     return value.strip().lower().replace(" ", "-")
+
+
+def realm_key(value: str) -> str:
+    """Loose form of a realm for COMPARING spellings: "Quel'Thalas" == "quelthalas".
+
+    Never store it: it is only for matching a display name from raider.io with a stored slug.
+    """
+    decomposed = unicodedata.normalize("NFKD", value)
+    return "".join(char for char in decomposed.lower() if char.isalnum())

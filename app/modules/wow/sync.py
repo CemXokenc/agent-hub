@@ -5,12 +5,14 @@ It lives in its own file so that the CLI scripts today and the background worker
 call exactly the same code.
 
 Transaction rules differ per function (see each docstring):
-  * sync_guild / sync_known_guild do NOT commit, the caller owns the transaction;
-  * sync_tracked_guilds opens its own transactions, because it has to commit guild by guild.
+  * sync_guild / sync_known_guild / add_character do NOT commit, the caller owns the transaction;
+  * sync_tracked_guilds / sync_characters open their own transactions, because they have to
+    commit item by item.
 """
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -20,6 +22,8 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.integrations.raider_io import (
+    CharacterNotFoundError,
+    RaiderIoCharacterProfile,
     RaiderIoError,
     RaiderIoGuild,
     fetch_character,
@@ -31,8 +35,11 @@ from app.modules.wow.regions import parse_region
 from app.modules.wow.schemas import CharacterCreate, GuildCreate
 from app.modules.wow.service import (
     find_character,
-    find_guild,
+    find_guild_by_display_realm,
+    get_or_create_season,
+    list_characters_to_sync,
     list_tracked_guilds,
+    record_scores,
     upsert_characters,
     upsert_guild,
 )
@@ -41,6 +48,7 @@ from app.modules.wow.utils import normalize_realm_slug
 logger = logging.getLogger(__name__)
 
 SYNC_KIND_GUILDS = "guilds"
+SYNC_KIND_CHARACTERS = "characters"
 
 
 @dataclass(frozen=True)
@@ -141,6 +149,54 @@ class AddCharacterResult:
     guild: Guild | None  # that guild as stored in OUR database (None: not one of ours)
 
 
+async def _current_guild(
+    session: AsyncSession,
+    profile: RaiderIoCharacterProfile,
+    *,
+    game_version: str,
+    region: str,
+    previous_guild_id: int | None,
+) -> Guild | None:
+    """Which of OUR guilds the profile says the character is in (None: none of them)."""
+    if profile.guild is None:
+        return None
+    guild = await find_guild_by_display_realm(
+        session,
+        game_version=game_version,
+        region=region,
+        realm=profile.guild.realm,
+        name=profile.guild.name,
+    )
+    if guild is None and previous_guild_id is not None:
+        # A realm spelling we cannot match must not unlink a member of the same guild.
+        previous = await session.get(Guild, previous_guild_id)
+        if previous is not None and previous.name.lower() == profile.guild.name.lower():
+            return previous
+    return guild
+
+
+async def _store_scores(
+    session: AsyncSession, character: Character, profile: RaiderIoCharacterProfile
+) -> None:
+    for entry in profile.mythic_plus_scores_by_season:
+        season_id = await get_or_create_season(
+            session, game_version=character.game_version, slug=entry.season
+        )
+        await record_scores(
+            session,
+            character_id=character.id,
+            season_id=season_id,
+            scores=entry.scores.model_dump(),
+        )
+
+
+def _mark_synced(character: Character) -> None:
+    now = datetime.now(UTC)
+    character.sync_attempted_at = now
+    character.last_synced_at = now
+    character.missing_since = None
+
+
 async def add_character(
     session: AsyncSession,
     client: httpx.AsyncClient,
@@ -170,15 +226,13 @@ async def add_character(
         session, game_version=game_version, region=region, realm_slug=realm_slug, name=profile.name
     )
 
-    guild: Guild | None = None
-    if profile.guild is not None:
-        guild = await find_guild(
-            session,
-            game_version=game_version,
-            region=region,
-            realm_slug=normalize_realm_slug(profile.guild.realm),
-            name=profile.guild.name,
-        )
+    guild = await _current_guild(
+        session,
+        profile,
+        game_version=game_version,
+        region=region,
+        previous_guild_id=existing.guild_id if existing is not None else None,
+    )
 
     await upsert_characters(
         session,
@@ -199,6 +253,8 @@ async def add_character(
     )
     if stored is None:  # cannot happen: we have just upserted it
         raise RuntimeError("character disappeared right after being stored")
+    _mark_synced(stored)
+    await _store_scores(session, stored, profile)
     return AddCharacterResult(
         character=stored,
         created=existing is None,
@@ -242,52 +298,49 @@ async def _finish_run(
         return run
 
 
-async def sync_tracked_guilds(
+async def _run_bulk(
     session_factory: async_sessionmaker[AsyncSession],
-    client: httpx.AsyncClient,
     *,
-    max_consecutive_failures: int = 10,
+    kind: str,
+    item: str,
+    targets: Sequence[tuple[int, str]],
+    process: Callable[[int], Awaitable[str]],
+    on_failure: Callable[[int], Awaitable[None]] | None = None,
+    max_consecutive_failures: int,
 ) -> SyncRun:
-    """Sync every tracked guild and record the outcome in a `sync_runs` row.
+    """Process items one by one and record the outcome in a `sync_runs` row.
 
     Design (all of it fixes weaknesses of the old script):
-      * every guild is saved in its OWN transaction: one bad guild never rolls back the others;
-      * a failed guild keeps its previously stored members, because we never delete anything;
+      * `process` saves every item in its OWN transaction: one bad item never rolls back others;
+      * a failed item keeps its previously stored data, because we never delete anything;
       * after `max_consecutive_failures` failures in a row we assume raider.io is down and abort
         instead of spending hours on retries (the idea comes from the old bot);
       * the run row is committed at the start, so a crash is visible as a stale "running" row,
         and it is always finalized, even when something unexpected blows up.
+
+    `targets` are (id, label) pairs; `process` returns a short note for the log.
     """
     async with session_factory.begin() as session:
-        syncable = [version.value for version in SYNCABLE_VERSIONS]
-        guilds = await list_tracked_guilds(session, game_versions=syncable)
-        # Keep plain tuples: ORM objects must not be used after their session is gone.
-        targets = [(g.id, g.region, g.realm_slug, g.name) for g in guilds]
-        run = SyncRun(
-            kind=SYNC_KIND_GUILDS, status=SyncStatus.RUNNING.value, items_total=len(targets)
-        )
+        run = SyncRun(kind=kind, status=SyncStatus.RUNNING.value, items_total=len(targets))
         session.add(run)
         await session.flush()  # assigns run.id without committing yet
         run_id = run.id
-    logger.info("Sync run %d started: %d tracked guilds", run_id, len(targets))
+    logger.info("Sync run %d started: %d %ss", run_id, len(targets), item)
 
     progress = _Progress()
     try:
-        for guild_id, region, realm, name in targets:
-            label = f"{region}/{realm}/{name}"
+        for item_id, label in targets:
             try:
-                async with session_factory.begin() as session:
-                    guild = await session.get(Guild, guild_id)
-                    if guild is None:  # deleted since the run started
-                        continue
-                    saved = await sync_known_guild(session, client, guild)
+                note = await process(item_id)
             except (RaiderIoError, ValidationError) as error:
                 progress.failed += 1
                 progress.consecutive_failures += 1
                 progress.failures.append(
-                    {"guild_id": guild_id, "guild": label, "error": str(error)[:500]}
+                    {f"{item}_id": item_id, item: label, "error": str(error)[:500]}
                 )
-                logger.warning("Guild %s failed: %s", label, error)
+                logger.warning("Failed %s %s: %s", item, label, error)
+                if on_failure is not None:
+                    await on_failure(item_id)
                 if progress.consecutive_failures >= max_consecutive_failures:
                     progress.error = (
                         f"Aborted after {progress.consecutive_failures} consecutive failures: "
@@ -298,7 +351,7 @@ async def sync_tracked_guilds(
             else:
                 progress.ok += 1
                 progress.consecutive_failures = 0
-                logger.info("Guild %s synced (%d characters)", label, saved)
+                logger.info("Synced %s %s (%s)", item, label, note)
     except (Exception, asyncio.CancelledError) as error:
         progress.error = f"Unexpected error: {error!r}"
         await _finish_run(session_factory, run_id, progress)
@@ -313,3 +366,108 @@ async def sync_tracked_guilds(
         run.items_failed,
     )
     return run
+
+
+async def sync_tracked_guilds(
+    session_factory: async_sessionmaker[AsyncSession],
+    client: httpx.AsyncClient,
+    *,
+    max_consecutive_failures: int = 10,
+) -> SyncRun:
+    """Refresh the rosters of all tracked guilds (see `_run_bulk` for the guarantees)."""
+    syncable = [version.value for version in SYNCABLE_VERSIONS]
+    async with session_factory() as session:
+        guilds = await list_tracked_guilds(session, game_versions=syncable)
+        # Keep plain tuples: ORM objects must not be used after their session is gone.
+        targets = [(g.id, f"{g.region}/{g.realm_slug}/{g.name}") for g in guilds]
+
+    async def process(guild_id: int) -> str:
+        async with session_factory.begin() as session:
+            guild = await session.get(Guild, guild_id)
+            if guild is None:  # deleted since the run started
+                return "no longer stored"
+            return f"{await sync_known_guild(session, client, guild)} characters"
+
+    return await _run_bulk(
+        session_factory,
+        kind=SYNC_KIND_GUILDS,
+        item="guild",
+        targets=targets,
+        process=process,
+        max_consecutive_failures=max_consecutive_failures,
+    )
+
+
+async def sync_characters(
+    session_factory: async_sessionmaker[AsyncSession],
+    client: httpx.AsyncClient,
+    *,
+    limit: int = 500,
+    max_consecutive_failures: int = 10,
+) -> SyncRun:
+    """Refresh the next `limit` characters of the queue: scores, class, spec and guild link.
+
+    One request per character. A character unknown to raider.io is marked as missing (and stays
+    tracked). Any other failure also moves the character to the back of the queue, so that
+    permanently broken ones cannot block the rest.
+    """
+    syncable = [version.value for version in SYNCABLE_VERSIONS]
+    async with session_factory() as session:
+        characters = await list_characters_to_sync(session, game_versions=syncable, limit=limit)
+        requests = {
+            c.id: {"region": c.region, "realm": c.realm_slug, "name": c.name} for c in characters
+        }
+    targets = [(key, "/".join(params.values())) for key, params in requests.items()]
+
+    async def process(character_id: int) -> str:
+        # The request runs outside of a transaction: the rate limiter may make it wait minutes.
+        try:
+            profile = await fetch_character(client, **requests[character_id])
+        except CharacterNotFoundError:
+            profile = None
+        async with session_factory.begin() as session:
+            character = await session.get(Character, character_id)
+            if character is None:
+                return "no longer stored"
+            if profile is None:
+                character.sync_attempted_at = datetime.now(UTC)
+                character.missing_since = character.missing_since or character.sync_attempted_at
+                return "missing on raider.io"
+            await _apply_profile(session, character, profile)
+            return "updated"
+
+    async def postpone(character_id: int) -> None:
+        async with session_factory.begin() as session:
+            character = await session.get(Character, character_id)
+            if character is not None:
+                character.sync_attempted_at = datetime.now(UTC)
+
+    return await _run_bulk(
+        session_factory,
+        kind=SYNC_KIND_CHARACTERS,
+        item="character",
+        targets=targets,
+        process=process,
+        on_failure=postpone,
+        max_consecutive_failures=max_consecutive_failures,
+    )
+
+
+async def _apply_profile(
+    session: AsyncSession, character: Character, profile: RaiderIoCharacterProfile
+) -> None:
+    """Update a STORED character from its profile. Its identity (realm, name) is not changed."""
+    if profile.name.lower() == character.name.lower():
+        character.name = profile.name  # only the capitalization can differ
+    character.class_name = profile.class_name or character.class_name
+    character.active_spec = profile.active_spec_name or character.active_spec
+    guild = await _current_guild(
+        session,
+        profile,
+        game_version=character.game_version,
+        region=character.region,
+        previous_guild_id=character.guild_id,
+    )
+    character.guild_id = guild.id if guild is not None else None
+    _mark_synced(character)
+    await _store_scores(session, character, profile)

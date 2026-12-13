@@ -13,8 +13,16 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.wow.models import Character, Guild, SyncRun
+from app.modules.wow.models import (
+    Character,
+    CharacterScore,
+    CharacterScoreHistory,
+    Guild,
+    Season,
+    SyncRun,
+)
 from app.modules.wow.schemas import CharacterCreate, GuildCreate
+from app.modules.wow.utils import realm_key
 
 # The columns of the unique indexes defined in models.py. Every upsert names them in
 # ON CONFLICT, so "already exists" is decided by the same rule the database enforces
@@ -207,6 +215,70 @@ async def find_character(
         execution_options={"populate_existing": True},
     )
     return result.scalar_one_or_none()
+
+
+async def find_guild_by_display_realm(
+    session: AsyncSession, *, game_version: str, region: str, realm: str, name: str
+) -> Guild | None:
+    """Find a guild when the realm is a display name ("Quel'Thalas"), not our stored slug."""
+    result = await session.execute(
+        select(Guild).where(
+            Guild.game_version == game_version,
+            Guild.region == region,
+            func.lower(Guild.name) == name.lower(),
+        )
+    )
+    wanted = realm_key(realm)
+    return next((g for g in result.scalars() if realm_key(g.realm_slug) == wanted), None)
+
+
+async def list_characters_to_sync(
+    session: AsyncSession, *, game_versions: Collection[str], limit: int
+) -> list[Character]:
+    """The next batch of the sync queue: never attempted first, then the longest waiting."""
+    result = await session.execute(
+        select(Character)
+        .where(Character.game_version.in_(game_versions))
+        .order_by(Character.sync_attempted_at.asc().nulls_first(), Character.id)
+        .limit(limit)
+    )
+    return list(result.scalars())
+
+
+async def get_or_create_season(session: AsyncSession, *, game_version: str, slug: str) -> int:
+    """Return the id of the season, registering it the first time it is seen."""
+    query = select(Season.id).where(Season.game_version == game_version, Season.slug == slug)
+    season_id = await session.scalar(query)
+    if season_id is None:
+        await session.execute(
+            insert(Season)
+            .values(game_version=game_version, slug=slug)
+            .on_conflict_do_nothing(index_elements=[Season.game_version, Season.slug])
+        )
+        season_id = (await session.execute(query)).scalar_one()
+    return season_id
+
+
+async def record_scores(
+    session: AsyncSession, *, character_id: int, season_id: int, scores: dict[str, float]
+) -> bool:
+    """Store the current scores and add a history snapshot, but only if something changed.
+
+    A character without any score yet gets no rows. Returns True if something was written.
+    """
+    current = await session.get(CharacterScore, (character_id, season_id))
+    if current is None:
+        if not any(scores.values()):
+            return False
+        session.add(CharacterScore(character_id=character_id, season_id=season_id, **scores))
+    else:
+        if all(getattr(current, column) == value for column, value in scores.items()):
+            return False
+        for column, value in scores.items():
+            setattr(current, column, value)
+    session.add(CharacterScoreHistory(character_id=character_id, season_id=season_id, **scores))
+    await session.flush()
+    return True
 
 
 @dataclass(frozen=True)

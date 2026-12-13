@@ -66,10 +66,33 @@ class RaiderIoGuildRef(BaseModel):
     realm: str  # display name, e.g. "Tarren Mill"
 
 
+class RaiderIoScores(BaseModel):
+    """Mythic+ scores of one season."""
+
+    model_config = ConfigDict(extra="ignore", validate_by_name=True, validate_by_alias=True)
+
+    score_all: float = Field(default=0, alias="all")
+    score_dps: float = Field(default=0, alias="dps")
+    score_healer: float = Field(default=0, alias="healer")
+    score_tank: float = Field(default=0, alias="tank")
+    score_spec_0: float = Field(default=0, alias="spec_0")
+    score_spec_1: float = Field(default=0, alias="spec_1")
+    score_spec_2: float = Field(default=0, alias="spec_2")
+    score_spec_3: float = Field(default=0, alias="spec_3")
+
+
+class RaiderIoSeasonScores(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    season: str  # e.g. "season-mn-2"
+    scores: RaiderIoScores
+
+
 class RaiderIoCharacterProfile(RaiderIoCharacter):
     """A character profile. The guild is None when the character has no guild."""
 
     guild: RaiderIoGuildRef | None = None
+    mythic_plus_scores_by_season: list[RaiderIoSeasonScores] = Field(default_factory=list)
 
 
 def make_client() -> httpx.AsyncClient:
@@ -83,6 +106,17 @@ def make_client() -> httpx.AsyncClient:
         limiter=RateLimiter(settings.raider_io_max_requests, settings.raider_io_window_seconds),
     )
     return httpx.AsyncClient(base_url=BASE_URL, timeout=30, transport=transport)
+
+
+def _says_not_found(response: httpx.Response) -> bool:
+    """raider.io may report a missing resource as HTTP 400 with "Could not find ..."."""
+    if response.status_code != 400:
+        return False
+    try:
+        message = response.json().get("message", "")
+    except (ValueError, AttributeError):
+        return False
+    return str(message).lower().startswith("could not find")
 
 
 async def _get_json(
@@ -103,7 +137,7 @@ async def _get_json(
     except httpx.HTTPError as error:
         raise RaiderIoError(f"Network error: {error}") from error
 
-    if response.status_code == 404:
+    if response.status_code == 404 or _says_not_found(response):
         raise not_found
     try:
         response.raise_for_status()
@@ -136,11 +170,16 @@ async def fetch_guild(
 async def fetch_character(
     client: httpx.AsyncClient, *, region: str, realm: str, name: str
 ) -> RaiderIoCharacterProfile:
-    """Fetch a character profile including the character's current guild (`fields=guild`)."""
+    """Fetch a character profile with the current guild and current season M+ scores."""
     payload = await _get_json(
         client,
         "/characters/profile",
-        {"region": region, "realm": realm, "name": name, "fields": "guild"},
+        {
+            "region": region,
+            "realm": realm,
+            "name": name,
+            "fields": "guild,mythic_plus_scores_by_season:current",
+        },
         not_found=CharacterNotFoundError(f"Character {name!r} ({region}/{realm}) not found"),
     )
     try:
