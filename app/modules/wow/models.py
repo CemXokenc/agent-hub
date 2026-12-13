@@ -1,7 +1,7 @@
 """Database tables of the WoW module.
 
 Tables are added one at a time, each in its own migration, when the code actually needs them.
-Still to come: score history, raid progress, uwf_*.
+Still to come: raid progress, uwf_*.
 
 Identity rule (the same for guilds and characters): a record is uniquely identified by
 game version + region + realm + name, where the name is compared CASE-INSENSITIVELY.
@@ -15,13 +15,16 @@ from typing import Any
 
 from sqlalchemy import (
     DDL,
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
+    Numeric,
     String,
     Table,
     Text,
+    UniqueConstraint,
     event,
     false,
     func,
@@ -122,8 +125,14 @@ class Character(TimestampMixin, Base):
     guild_id: Mapped[int | None] = mapped_column(
         ForeignKey("guilds.id", ondelete="SET NULL"), index=True
     )
-    # TODO (later): the guild_id of a character who left the guild goes stale until the
-    # per-character sync (which reads the character's current guild) is added.
+    # State of the per-character sync.
+    # Last time we asked raider.io and got a definitive answer. This orders the sync queue, so a
+    # character that is missing or keeps being rejected does not block the others.
+    sync_attempted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Last time the profile was actually fetched and stored (None = never).
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set when raider.io first answered "no such character", cleared when it is found again.
+    missing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 Index(
@@ -134,6 +143,80 @@ Index(
     func.lower(Character.name),
     unique=True,
 )
+
+
+# The sync queue: never attempted first, then the longest waiting.
+Index("ix_characters_sync_queue", Character.sync_attempted_at.asc().nulls_first(), Character.id)
+
+
+class Season(Base):
+    """A Mythic+ season, registered the first time raider.io mentions it."""
+
+    __tablename__ = "seasons"
+    __table_args__ = (
+        _allowed_values("game_version", GameVersion),
+        UniqueConstraint("game_version", "slug"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    game_version: Mapped[str] = mapped_column(String(16))
+    slug: Mapped[str] = mapped_column(String(64))  # raider.io's name, e.g. "season-tww-3"
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+def _score_column() -> Mapped[float]:
+    # NUMERIC keeps raider.io's one decimal exact, so "did the score change?" is reliable.
+    return mapped_column(Numeric(7, 1, asdecimal=False), default=0, server_default="0")
+
+
+class ScoreColumns:
+    """Mythic+ scores of one character in one season (the old bot's "rio_*" values).
+
+    `spec_0` .. `spec_3` follow raider.io's numbering of the class specializations.
+    """
+
+    score_all: Mapped[float] = _score_column()
+    score_dps: Mapped[float] = _score_column()
+    score_healer: Mapped[float] = _score_column()
+    score_tank: Mapped[float] = _score_column()
+    score_spec_0: Mapped[float] = _score_column()
+    score_spec_1: Mapped[float] = _score_column()
+    score_spec_2: Mapped[float] = _score_column()
+    score_spec_3: Mapped[float] = _score_column()
+
+
+class CharacterScore(ScoreColumns, Base):
+    """The CURRENT scores: one row per character and season, used for rankings."""
+
+    __tablename__ = "character_scores"
+
+    # RESTRICT: characters are never deleted, and the database protects that.
+    character_id: Mapped[int] = mapped_column(
+        ForeignKey("characters.id", ondelete="RESTRICT"), primary_key=True
+    )
+    season_id: Mapped[int] = mapped_column(
+        ForeignKey("seasons.id", ondelete="RESTRICT"), primary_key=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+Index("ix_character_scores_ranking", CharacterScore.season_id, CharacterScore.score_all.desc())
+
+
+class CharacterScoreHistory(ScoreColumns, Base):
+    """A snapshot written only when some score differs from the previous one."""
+
+    __tablename__ = "character_score_history"
+    __table_args__ = (Index(None, "character_id", "season_id", "recorded_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    character_id: Mapped[int] = mapped_column(ForeignKey("characters.id", ondelete="RESTRICT"))
+    season_id: Mapped[int] = mapped_column(ForeignKey("seasons.id", ondelete="RESTRICT"))
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 _normalize_realm_slug_on_write(Base.metadata.tables[Guild.__tablename__])
@@ -155,15 +238,15 @@ class SyncRun(Base):
     __tablename__ = "sync_runs"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    kind: Mapped[str] = mapped_column(String(32))  # what was synced, e.g. "guilds"
+    kind: Mapped[str] = mapped_column(String(32))  # what was synced: "guilds", "characters"
     status: Mapped[str] = mapped_column(String(16))  # a SyncStatus value
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    guilds_total: Mapped[int] = mapped_column(default=0)
-    guilds_ok: Mapped[int] = mapped_column(default=0)
-    guilds_failed: Mapped[int] = mapped_column(default=0)
+    items_total: Mapped[int] = mapped_column(default=0)
+    items_ok: Mapped[int] = mapped_column(default=0)
+    items_failed: Mapped[int] = mapped_column(default=0)
     error: Mapped[str | None] = mapped_column(Text)  # why the whole run was aborted, if it was
-    # One entry per failed guild: {"guild_id": ..., "guild": "eu/realm/name", "error": "..."}.
+    # One entry per failed item; for guilds: {"guild_id": ..., "guild": ..., "error": ...}.
     details: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)

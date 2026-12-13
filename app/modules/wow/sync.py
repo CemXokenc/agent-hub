@@ -235,8 +235,8 @@ async def _finish_run(
             raise RuntimeError(f"sync run {run_id} disappeared")
         run.status = _final_status(progress).value
         run.finished_at = datetime.now(UTC)
-        run.guilds_ok = progress.ok
-        run.guilds_failed = progress.failed
+        run.items_ok = progress.ok
+        run.items_failed = progress.failed
         run.error = progress.error
         run.details = progress.failures
         return run
@@ -264,7 +264,7 @@ async def sync_tracked_guilds(
         # Keep plain tuples: ORM objects must not be used after their session is gone.
         targets = [(g.id, g.region, g.realm_slug, g.name) for g in guilds]
         run = SyncRun(
-            kind=SYNC_KIND_GUILDS, status=SyncStatus.RUNNING.value, guilds_total=len(targets)
+            kind=SYNC_KIND_GUILDS, status=SyncStatus.RUNNING.value, items_total=len(targets)
         )
         session.add(run)
         await session.flush()  # assigns run.id without committing yet
@@ -309,7 +309,7 @@ async def sync_tracked_guilds(
         "Sync run %d finished: %s (%d ok, %d failed)",
         run.id,
         run.status,
-        run.guilds_ok,
-        run.guilds_failed,
+        run.items_ok,
+        run.items_failed,
     )
     return run

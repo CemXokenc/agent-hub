@@ -105,8 +105,8 @@ class SyncRunRead(BaseModel):
     status: str
     started_at: datetime
     finished_at: datetime | None
-    guilds_total: int
-    guilds_ok: int
-    guilds_failed: int
+    items_total: int
+    items_ok: int
+    items_failed: int
     error: str | None
     details: list[dict[str, Any]]

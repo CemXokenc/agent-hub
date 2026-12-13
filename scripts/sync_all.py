@@ -25,7 +25,7 @@ async def run(max_failures: int) -> int:
 
     print(
         f"Run {result.id}: {result.status} "
-        f"({result.guilds_ok}/{result.guilds_total} ok, {result.guilds_failed} failed)"
+        f"({result.items_ok}/{result.items_total} ok, {result.items_failed} failed)"
     )
     if result.error:
         print(result.error)

@@ -130,5 +130,5 @@ async def test_bulk_sync_skips_guilds_of_unsupported_versions(
         run = await sync_tracked_guilds(session_factory, client)
 
     assert requested == ["Retail"]  # the other version is stored and tracked, but not synced
-    assert run.guilds_total == 1
+    assert run.items_total == 1
     assert run.status == "success"

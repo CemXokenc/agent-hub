@@ -15,9 +15,9 @@ async def test_sync_runs_newest_first(client: AsyncClient, session: AsyncSession
                 kind="guilds",
                 status=status.value,
                 started_at=datetime(2026, 12, day, tzinfo=UTC),
-                guilds_total=10,
-                guilds_ok=7,
-                guilds_failed=3,
+                items_total=10,
+                items_ok=7,
+                items_failed=3,
                 details=[{"guild": "eu/x/y", "error": "boom"}],
             )
         )
@@ -29,7 +29,7 @@ async def test_sync_runs_newest_first(client: AsyncClient, session: AsyncSession
     runs = response.json()
     assert [run["status"] for run in runs] == ["partial", "failed", "success"]
     assert runs[0]["details"] == [{"guild": "eu/x/y", "error": "boom"}]
-    assert {"id", "kind", "started_at", "finished_at", "guilds_total", "error"} <= runs[0].keys()
+    assert {"id", "kind", "started_at", "finished_at", "items_total", "error"} <= runs[0].keys()
 
 
 async def test_sync_runs_limit(client: AsyncClient, session: AsyncSession) -> None:

@@ -65,7 +65,7 @@ async def test_syncs_only_tracked_guilds(session_factory: SessionFactory) -> Non
         run = await sync_tracked_guilds(session_factory, client)
 
     assert run.status == SyncStatus.SUCCESS
-    assert (run.guilds_total, run.guilds_ok, run.guilds_failed) == (2, 2, 0)
+    assert (run.items_total, run.items_ok, run.items_failed) == (2, 2, 0)
     assert run.finished_at is not None
     assert fake.requested == ["A", "B"]  # the untracked guild is never requested
     assert await count(session_factory, Character) == 4
@@ -89,7 +89,7 @@ async def test_one_failing_guild_does_not_stop_the_others(session_factory: Sessi
         run = await sync_tracked_guilds(session_factory, client)
 
     assert run.status == SyncStatus.PARTIAL
-    assert (run.guilds_ok, run.guilds_failed) == (2, 1)
+    assert (run.items_ok, run.items_failed) == (2, 1)
     assert fake.requested == ["A", "Missing", "C"]  # C was still synced after the failure
     [failure] = run.details
     assert failure["guild"] == "eu/hellscream/Missing"
@@ -120,7 +120,7 @@ async def test_aborts_after_too_many_consecutive_failures(session_factory: Sessi
     assert run.error is not None
     assert "Aborted" in run.error
     assert fake.requested == ["A", "B"]  # C and D were not even attempted
-    assert run.guilds_failed == 2
+    assert run.items_failed == 2
 
 
 async def test_a_success_resets_the_failure_streak(session_factory: SessionFactory) -> None:
@@ -157,5 +157,5 @@ async def test_no_tracked_guilds(session_factory: SessionFactory) -> None:
         run = await sync_tracked_guilds(session_factory, client)
 
     assert run.status == SyncStatus.SUCCESS
-    assert run.guilds_total == 0
+    assert run.items_total == 0
     assert fake.requested == []

@@ -5,7 +5,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.wow.models import Character, Guild
+from app.modules.wow.models import Character, CharacterScore, Guild, Season
 
 
 @pytest.mark.parametrize("model", [Guild, Character])
@@ -35,3 +35,15 @@ async def test_database_turns_the_realm_into_a_slug(session: AsyncSession, table
     updated = await session.scalar(text(f"SELECT realm_slug FROM {table}"))
 
     assert (inserted, updated) == ("tarren-mill", "twisting-nether")
+
+
+async def test_a_character_with_scores_cannot_be_deleted(session: AsyncSession) -> None:
+    character = Character(region="eu", realm_slug="x", name="Alice")
+    season = Season(game_version="retail", slug="season-test")
+    session.add_all([character, season])
+    await session.flush()
+    session.add(CharacterScore(character_id=character.id, season_id=season.id, score_all=2500.5))
+    await session.commit()
+
+    with pytest.raises(IntegrityError):
+        await session.execute(text("DELETE FROM characters"))
