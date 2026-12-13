@@ -36,6 +36,23 @@ RealmSlug = Annotated[str, AfterValidator(normalize_realm_slug)]
 GameVersionStr = Annotated[str, AfterValidator(_normalize_game_version)]
 
 
+class GuildAdd(BaseModel):
+    """Request body of POST /guilds: a guild as a person types it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    game_version: GameVersionStr = DEFAULT_VERSION.value
+    region: RegionStr
+    realm: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class CharacterAdd(GuildAdd):
+    """Request body of POST /characters."""
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
+
+
 class GuildCreate(BaseModel):
     """Data required to store a guild."""
 
@@ -93,6 +110,17 @@ class CharacterRead(BaseModel):
     guild_id: int | None
     created_at: datetime
     updated_at: datetime
+
+
+class GuildAddResult(BaseModel):
+    guild: GuildRead
+    characters_saved: int
+
+
+class CharacterAddResult(BaseModel):
+    character: CharacterRead
+    created: bool  # False: it was already known and has just been refreshed
+    guild_name: str | None  # as reported by raider.io, even if we do not store that guild
 
 
 class SyncRunRead(BaseModel):

@@ -5,11 +5,24 @@ The router is thin: parse the request, call the service, return the response.
 
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Response, status
 
 from app.core.database import DbSession
+from app.integrations.dependencies import RaiderIoClient
+from app.integrations.raider_io import CharacterNotFoundError, GuildNotFoundError, RaiderIoError
+from app.modules.auth.dependencies import CurrentUser
 from app.modules.wow import service
-from app.modules.wow.schemas import CharacterRead, GuildRead, SyncRunRead
+from app.modules.wow.game_versions import UnsupportedGameVersionError
+from app.modules.wow.schemas import (
+    CharacterAdd,
+    CharacterAddResult,
+    CharacterRead,
+    GuildAdd,
+    GuildAddResult,
+    GuildRead,
+    SyncRunRead,
+)
+from app.modules.wow.sync import add_character, sync_guild
 
 # Pagination parameters, declared once and reused by every list endpoint.
 # Without a limit, thousands of rows would produce a huge response.
@@ -19,6 +32,31 @@ Offset = Annotated[int, Query(ge=0)]
 guilds_router = APIRouter(prefix="/guilds", tags=["wow: guilds"])
 characters_router = APIRouter(prefix="/characters", tags=["wow: characters"])
 sync_runs_router = APIRouter(prefix="/sync-runs", tags=["wow: sync"])
+
+
+def _http_error(error: Exception) -> HTTPException:
+    """Translate domain errors into HTTP answers."""
+    if isinstance(error, GuildNotFoundError | CharacterNotFoundError):
+        return HTTPException(status_code=404, detail=str(error))
+    if isinstance(error, UnsupportedGameVersionError):
+        return HTTPException(status_code=422, detail=str(error))
+    return HTTPException(status_code=502, detail=str(error))  # raider.io itself failed
+
+
+@guilds_router.post("", response_model=GuildAddResult)
+async def add_guild(
+    body: GuildAdd, db: DbSession, client: RaiderIoClient, _: CurrentUser
+) -> GuildAddResult:
+    """Fetch a guild with its members and start tracking it. Safe to repeat."""
+    try:
+        result = await sync_guild(db, client, **body.model_dump(), track=True)
+    except (RaiderIoError, UnsupportedGameVersionError) as error:
+        raise _http_error(error) from error
+    await db.commit()
+    await db.refresh(result.guild)  # load values set by the database (updated_at)
+    return GuildAddResult(
+        guild=GuildRead.model_validate(result.guild), characters_saved=result.characters_saved
+    )
 
 
 @guilds_router.get("", response_model=list[GuildRead])
@@ -52,6 +90,34 @@ async def list_guild_characters(
         raise HTTPException(status_code=404, detail="Guild not found")
     characters = await service.list_characters(db, guild_id=guild_id, limit=limit, offset=offset)
     return [CharacterRead.model_validate(character) for character in characters]
+
+
+@characters_router.post(
+    "",
+    response_model=CharacterAddResult,
+    status_code=status.HTTP_201_CREATED,
+    responses={200: {"description": "The character was already known and is refreshed"}},
+)
+async def add_one_character(
+    body: CharacterAdd,
+    response: Response,
+    db: DbSession,
+    client: RaiderIoClient,
+    _: CurrentUser,
+) -> CharacterAddResult:
+    try:
+        result = await add_character(db, client, **body.model_dump())
+    except (RaiderIoError, UnsupportedGameVersionError) as error:
+        raise _http_error(error) from error
+    await db.commit()
+    await db.refresh(result.character)
+    if not result.created:
+        response.status_code = status.HTTP_200_OK
+    return CharacterAddResult(
+        character=CharacterRead.model_validate(result.character),
+        created=result.created,
+        guild_name=result.guild_name,
+    )
 
 
 @characters_router.get("", response_model=list[CharacterRead])

@@ -6,13 +6,16 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.core.database import engine
+from app.integrations.raider_io import make_client
 from app.modules.wow.router import characters_router, guilds_router, sync_runs_router
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     # Code before `yield` runs at startup, code after it runs at shutdown.
-    yield
+    async with make_client() as client:
+        application.state.raider_io = client
+        yield
     await engine.dispose()  # close database connections cleanly
 
 
