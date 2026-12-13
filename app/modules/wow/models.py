@@ -250,3 +250,61 @@ class SyncRun(Base):
     error: Mapped[str | None] = mapped_column(Text)  # why the whole run was aborted, if it was
     # One entry per failed item; for guilds: {"guild_id": ..., "guild": ..., "error": ...}.
     details: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+
+
+class UwfSeason(Base):
+    """A raid season of the Ukrainian World First history: expansion, number, final boss.
+
+    Ids grow in the order the seasons are added, which is their chronological order.
+    """
+
+    __tablename__ = "uwf_seasons"
+    __table_args__ = (_allowed_values("game_version", GameVersion),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    game_version: Mapped[str] = mapped_column(String(16))
+    expansion: Mapped[str] = mapped_column(String(64))
+    number: Mapped[int]
+    boss: Mapped[str] = mapped_column(String(100))
+
+
+Index(
+    "uq_uwf_seasons_identity",
+    UwfSeason.game_version,
+    func.lower(UwfSeason.expansion),
+    UwfSeason.number,
+    unique=True,
+)
+
+
+class UwfKill(TimestampMixin, Base):
+    """One guild's result in one season, entered by hand.
+
+    Guild name and realm are HISTORY (as they were then), so there is no link to `guilds`.
+    `renamed_to_*` records that the guild later continued under another name or realm.
+    """
+
+    __tablename__ = "uwf_kills"
+    __table_args__ = (_allowed_values("region", Region),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    season_id: Mapped[int] = mapped_column(ForeignKey("uwf_seasons.id", ondelete="RESTRICT"))
+    region: Mapped[str] = mapped_column(String(8))
+    realm_slug: Mapped[str] = mapped_column(String(64))
+    guild_name: Mapped[str] = mapped_column(String(100))
+    world_rank: Mapped[int]
+    pulls: Mapped[int | None]  # None: unknown
+    progress: Mapped[str | None] = mapped_column(String(16))  # e.g. "9/9 M"
+    renamed_to_name: Mapped[str | None] = mapped_column(String(100))
+    renamed_to_realm_slug: Mapped[str | None] = mapped_column(String(64))
+
+
+Index(
+    "uq_uwf_kills_identity",
+    UwfKill.season_id,
+    UwfKill.region,
+    UwfKill.realm_slug,
+    func.lower(UwfKill.guild_name),
+    unique=True,
+)
+_normalize_realm_slug_on_write(Base.metadata.tables[UwfKill.__tablename__])

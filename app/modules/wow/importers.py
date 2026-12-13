@@ -1,11 +1,12 @@
 """Parsers for importing data from the old bot's text files (one-off migration helpers)."""
 
+import re
 from urllib.parse import parse_qs
 
 from pydantic import ValidationError
 
 from app.modules.wow.game_versions import DEFAULT_VERSION
-from app.modules.wow.schemas import CharacterCreate, GuildCreate
+from app.modules.wow.schemas import CharacterCreate, GuildCreate, UwfKillCreate
 
 
 def parse_guild_list(text: str) -> list[GuildCreate]:
@@ -76,3 +77,60 @@ def parse_character_list(
         except ValidationError as error:
             raise ValueError(f"line {number}: cannot parse {line!r}") from error
     return characters
+
+
+_UWF_SEASON = re.compile(r"Season\s+(?P<number>\d+)\s*\((?P<boss>.+)\)")
+# "Guild, Realm, [9/9 M,] 608 rank, 486 pulls [---> New name, New realm]"
+_UWF_KILL = re.compile(
+    r"(?P<name>[^,]+),\s*(?P<realm>.+?),?\s+"  # the comma after the realm is sometimes missing
+    r"(?:(?P<progress>\d+/\d+\s*[A-Z]),\s*)?"
+    r"(?P<rank>\d+)\s+rank,\s*(?P<pulls>\d+|-)\s+pulls"
+    r"(?:\s*-+>\s*(?P<new_name>[^,]+),\s*(?P<new_realm>.+))?"
+)
+
+
+def parse_uwf(text: str, *, game_version: str = DEFAULT_VERSION.value) -> list[UwfKillCreate]:
+    """Parse the old `uwf.txt`: an expansion line, then season lines, each followed by results.
+
+        Midnight
+        Season 1 (Midnight Falls)
+        Grim, Hellscream, 9/9 M, 608 rank, 486 pulls
+
+    Fails fast with the line number, so a typo never silently drops or distorts a result.
+    """
+    kills: list[UwfKillCreate] = []
+    expansion: str | None = None
+    season: re.Match[str] | None = None
+    for number, raw_line in enumerate(text.splitlines(), start=1):
+        line = raw_line.strip().lstrip("\ufeff")
+        if not line or line.startswith("#"):
+            continue
+        if found := _UWF_SEASON.fullmatch(line):
+            season = found
+        elif found := _UWF_KILL.fullmatch(line):
+            if expansion is None or season is None:
+                raise ValueError(f"line {number}: result before an expansion and a season")
+            pulls = found["pulls"]
+            try:
+                kills.append(
+                    UwfKillCreate(
+                        game_version=game_version,
+                        expansion=expansion,
+                        season=int(season["number"]),
+                        boss=season["boss"],
+                        realm=found["realm"],
+                        guild_name=found["name"],
+                        world_rank=int(found["rank"]),
+                        pulls=None if pulls == "-" else int(pulls),
+                        progress=found["progress"],
+                        renamed_to_name=found["new_name"],
+                        renamed_to_realm=found["new_realm"],
+                    )
+                )
+            except ValidationError as error:
+                raise ValueError(f"line {number}: cannot parse {line!r}") from error
+        elif "," in line or line.startswith("Season"):
+            raise ValueError(f"line {number}: cannot parse {line!r}")
+        else:
+            expansion, season = line, None
+    return kills

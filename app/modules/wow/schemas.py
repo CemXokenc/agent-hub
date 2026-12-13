@@ -10,7 +10,7 @@ from typing import Annotated, Any
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
 from app.modules.wow.game_versions import DEFAULT_VERSION, GameVersion
-from app.modules.wow.regions import UnsupportedRegionError, parse_region
+from app.modules.wow.regions import Region, UnsupportedRegionError, parse_region
 from app.modules.wow.utils import normalize_realm_slug
 
 
@@ -138,3 +138,45 @@ class SyncRunRead(BaseModel):
     items_failed: int
     error: str | None
     details: list[dict[str, Any]]
+
+
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class UwfKillCreate(BaseModel):
+    """One hand-entered UWF result (request body of POST /uwf/kills and one line of uwf.txt)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    game_version: GameVersionStr = DEFAULT_VERSION.value
+    expansion: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+    season: int = Field(ge=1, le=20)
+    boss: ShortText | None = None  # required only for the first result of a new season
+    region: RegionStr = Region.EU.value
+    realm: Annotated[RealmSlug, Field(min_length=1, max_length=64)]
+    guild_name: ShortText
+    world_rank: int = Field(ge=1, le=1_000_000)
+    pulls: int | None = Field(default=None, ge=1, le=100_000)
+    progress: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=16)] | None
+    ) = None
+    renamed_to_name: ShortText | None = None
+    renamed_to_realm: Annotated[RealmSlug, Field(max_length=64)] | None = None
+
+
+class UwfKillRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    game_version: str
+    expansion: str
+    season: int
+    boss: str
+    region: str
+    realm_slug: str
+    guild_name: str
+    world_rank: int
+    pulls: int | None
+    progress: str | None
+    renamed_to_name: str | None
+    renamed_to_realm_slug: str | None

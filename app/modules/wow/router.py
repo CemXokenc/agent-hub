@@ -11,7 +11,7 @@ from app.core.database import DbSession
 from app.integrations.dependencies import RaiderIoClient
 from app.integrations.raider_io import CharacterNotFoundError, GuildNotFoundError, RaiderIoError
 from app.modules.auth.dependencies import CurrentUser
-from app.modules.wow import service
+from app.modules.wow import service, uwf
 from app.modules.wow.game_versions import UnsupportedGameVersionError
 from app.modules.wow.schemas import (
     CharacterAdd,
@@ -21,6 +21,8 @@ from app.modules.wow.schemas import (
     GuildAddResult,
     GuildRead,
     SyncRunRead,
+    UwfKillCreate,
+    UwfKillRead,
 )
 from app.modules.wow.sync import add_character, sync_guild
 
@@ -32,6 +34,7 @@ Offset = Annotated[int, Query(ge=0)]
 guilds_router = APIRouter(prefix="/guilds", tags=["wow: guilds"])
 characters_router = APIRouter(prefix="/characters", tags=["wow: characters"])
 sync_runs_router = APIRouter(prefix="/sync-runs", tags=["wow: sync"])
+uwf_router = APIRouter(prefix="/uwf", tags=["wow: uwf"])
 
 
 def _http_error(error: Exception) -> HTTPException:
@@ -145,3 +148,41 @@ async def list_sync_runs(db: DbSession, limit: Limit = 20) -> list[SyncRunRead]:
     """Recent bulk syncs, newest first. Handy to see when the data was last refreshed."""
     runs = await service.list_sync_runs(db, limit=limit)
     return [SyncRunRead.model_validate(run) for run in runs]
+
+
+@uwf_router.get("", response_model=list[UwfKillRead])
+async def list_uwf(
+    db: DbSession,
+    game_version: str | None = None,
+    expansion: str | None = None,
+    season: int | None = None,
+) -> list[UwfKillRead]:
+    """The whole history (it is small, so there is no pagination)."""
+    return await uwf.list_kills(db, game_version=game_version, expansion=expansion, season=season)
+
+
+@uwf_router.post(
+    "/kills",
+    response_model=UwfKillRead,
+    status_code=status.HTTP_201_CREATED,
+    responses={200: {"description": "The result existed and has been corrected"}},
+)
+async def add_uwf_kill(
+    body: UwfKillCreate, response: Response, db: DbSession, _: CurrentUser
+) -> UwfKillRead:
+    try:
+        kill_id, created = await uwf.save_kill(db, body)
+    except uwf.UnknownSeasonError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    await db.commit()
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    [saved] = await uwf.list_kills(db, kill_id=kill_id)
+    return saved
+
+
+@uwf_router.delete("/kills/{kill_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_uwf_kill(kill_id: int, db: DbSession, _: CurrentUser) -> None:
+    if not await uwf.delete_kill(db, kill_id):
+        raise HTTPException(status_code=404, detail="Result not found")
+    await db.commit()

@@ -7,7 +7,12 @@ from fastapi import FastAPI
 
 from app.core.database import engine
 from app.integrations.raider_io import make_client
-from app.modules.wow.router import characters_router, guilds_router, sync_runs_router
+from app.modules.wow.router import (
+    characters_router,
+    guilds_router,
+    sync_runs_router,
+    uwf_router,
+)
 
 
 @asynccontextmanager
@@ -25,6 +30,7 @@ app = FastAPI(title="agent-hub", lifespan=lifespan)
 app.include_router(guilds_router)
 app.include_router(characters_router)
 app.include_router(sync_runs_router)
+app.include_router(uwf_router)
 
 
 @app.get("/health", tags=["system"])
