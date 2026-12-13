@@ -1,4 +1,4 @@
-# Handoff (state after stage 13)
+# Handoff (stage 14 in progress)
 
 ## Goal
 1. UA WoW community platform: guilds and characters from raider.io (M+ scores, raid progress, UWF
@@ -22,15 +22,23 @@ Old Discord bot files are a spec only.
 - Worker (ARQ): guilds 05:30, all characters 00/06/12/18 (5 h timeout), machine local time.
   One worker only; do not run the sync scripts at the same time.
 
+## Stage 14: Discord bot (in progress)
+- app/bots/discord_bot: thin API client (config, api, replies, bot). No database access; its own
+  settings (DISCORD_TOKEN, optional DISCORD_GUILD_ID, API_URL). discord.py 2.7.
+- Done: /guilds, /uwf, /help. User texts are Ukrainian, code is English.
+- Run: API first, then `uv run python -m app.bots.discord_bot.bot`.
+- Left: /rank (needs a scores endpoint), /tournament, /about_us, /rules. Their behaviour and texts
+  come from the old bot, which is not in this repo.
+
 ## Not verified / known gaps
+- The bot has never connected to a real Discord server.
 - Worker on Windows after the 127.0.0.1 Redis fix; a full 19k pass.
 - Realm slugs of names with apostrophes may differ between sources ("quelthalas"/"quel'thalas").
 - arq is in maintenance-only mode. Schedule needs a real time zone (tzdata) before deploy.
 - README is outdated.
 
 ## Next
-14. Discord bot (thin API client; old commands: guilds, rank, tournament, uwf, about_us, rules,
-    help). Needs my OK for discord.py and a bot token in .env. Scores are not exposed by the API yet.
+14. Finish the Discord bot (see above). Scores are not exposed by the API yet.
     Then Telegram bot, website (Jinja2 + HTMX), Oracle deploy (Dockerfile, compose, Caddy).
 15+. Assistant: orchestrator (Pydantic AI), modules as MCP servers, approvals for risky actions,
     reminders, Telegram channel reader, free cloud LLMs with fallback (never private data), local
