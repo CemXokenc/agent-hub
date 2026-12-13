@@ -10,6 +10,7 @@ from typing import Annotated, Any
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
 from app.modules.wow.game_versions import DEFAULT_VERSION, GameVersion
+from app.modules.wow.regions import UnsupportedRegionError, parse_region
 from app.modules.wow.utils import normalize_realm_slug
 
 
@@ -21,10 +22,16 @@ def _normalize_game_version(value: str) -> str:
         raise ValueError(f"unknown game version {value!r}, expected one of: {allowed}") from error
 
 
+def _normalize_region(value: str) -> str:
+    try:
+        return parse_region(value).value
+    except UnsupportedRegionError as error:
+        # Pydantic only turns ValueError into a ValidationError.
+        raise ValueError(str(error)) from error
+
+
 # Reusable annotated types: validation rules are declared once and used in many schemas.
-Region = Annotated[
-    str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=2, max_length=8)
-]
+RegionStr = Annotated[str, AfterValidator(_normalize_region)]
 RealmSlug = Annotated[str, AfterValidator(normalize_realm_slug)]
 GameVersionStr = Annotated[str, AfterValidator(_normalize_game_version)]
 
@@ -33,7 +40,7 @@ class GuildCreate(BaseModel):
     """Data required to store a guild."""
 
     game_version: GameVersionStr = DEFAULT_VERSION.value
-    region: Region
+    region: RegionStr
     realm_slug: RealmSlug
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
@@ -64,7 +71,7 @@ class CharacterCreate(BaseModel):
     """Data required to store a character (the guild link is passed separately)."""
 
     game_version: GameVersionStr = DEFAULT_VERSION.value
-    region: Region
+    region: RegionStr
     realm_slug: RealmSlug
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
     class_name: str | None = Field(default=None, max_length=50)

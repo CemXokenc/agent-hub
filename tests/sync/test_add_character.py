@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.integrations.raider_io import CharacterNotFoundError
 from app.modules.wow.game_versions import UnsupportedGameVersionError
 from app.modules.wow.models import Character
+from app.modules.wow.regions import UnsupportedRegionError
 from app.modules.wow.schemas import CharacterCreate, GuildCreate
 from app.modules.wow.service import upsert_characters, upsert_guild
 from app.modules.wow.sync import add_character
@@ -124,5 +125,32 @@ async def test_unsupported_game_version_makes_no_request(session: AsyncSession) 
             await add_character(
                 session, client, region="eu", realm="x", name="Mdsl", game_version="forever"
             )
+
+    assert requests == []
+
+
+async def test_region_typed_in_any_case_finds_the_same_character(session: AsyncSession) -> None:
+    home = await upsert_guild(
+        session, GuildCreate(region="eu", realm_slug="hellscream", name="Grim")
+    )
+    client, _ = raider_io({**MDSL, "guild": {"name": "Grim", "realm": "Hellscream"}})
+
+    async with client:
+        await add_character(session, client, region="eu", realm="tarren-mill", name="Mdsl")
+        again = await add_character(
+            session, client, region=" EU ", realm="tarren-mill", name="Mdsl"
+        )
+
+    assert again.created is False
+    assert again.character.guild_id == home.id
+    assert await count(session) == 1
+
+
+async def test_an_unsupported_region_is_rejected_before_any_request(session: AsyncSession) -> None:
+    client, requests = raider_io(MDSL)
+
+    async with client:
+        with pytest.raises(UnsupportedRegionError):
+            await add_character(session, client, region="kr", realm="x", name="Mdsl")
 
     assert requests == []

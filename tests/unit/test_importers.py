@@ -84,3 +84,8 @@ def test_parse_character_list_reports_the_bad_line(bad_line: str) -> None:
 def test_parse_character_list_rejects_an_unknown_version() -> None:
     with pytest.raises(ValueError, match="line 1"):
         parse_character_list("eu Mdsl Tarren Mill", game_version="nonsense")
+
+
+def test_parse_guild_list_rejects_an_unsupported_region() -> None:
+    with pytest.raises(ValueError, match="line 1"):
+        parse_guild_list("region=kr&realm=Hellscream&name=Grim")

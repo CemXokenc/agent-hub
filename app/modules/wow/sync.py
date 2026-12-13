@@ -27,6 +27,7 @@ from app.integrations.raider_io import (
 )
 from app.modules.wow.game_versions import DEFAULT_VERSION, SYNCABLE_VERSIONS, ensure_syncable
 from app.modules.wow.models import Character, Guild, SyncRun, SyncStatus
+from app.modules.wow.regions import parse_region
 from app.modules.wow.schemas import CharacterCreate, GuildCreate
 from app.modules.wow.service import (
     find_character,
@@ -80,11 +81,12 @@ async def sync_guild(
     With `track=True` the guild is also marked as tracked, which is what "add this guild"
     means: from now on every bulk sync refreshes it.
 
-    Raises UnsupportedGameVersionError / GuildNotFoundError / RaiderIoError. The network call
-    happens BEFORE any database write, so a failed fetch leaves the database untouched.
-    Does not commit.
+    Raises UnsupportedGameVersionError / UnsupportedRegionError / GuildNotFoundError /
+    RaiderIoError. The network call happens BEFORE any database write, so a failed fetch leaves
+    the database untouched. Does not commit.
     """
     ensure_syncable(game_version)
+    region = parse_region(region).value
     profile = await fetch_guild(client, region=region, realm=realm, name=name)
 
     # Use the canonical name returned by raider.io, not what the user typed. Combined with the
@@ -154,9 +156,11 @@ async def add_character(
     link is set from it: a guild we know -> linked; no guild, or a guild we do not store ->
     unlinked. A character that already exists is updated in place, never duplicated.
 
-    Raises UnsupportedGameVersionError / CharacterNotFoundError / RaiderIoError.
+    Raises UnsupportedGameVersionError / UnsupportedRegionError / CharacterNotFoundError /
+    RaiderIoError.
     """
     ensure_syncable(game_version)
+    region = parse_region(region).value
     profile = await fetch_character(client, region=region, realm=realm, name=name)
 
     # Identity comes from raider.io's canonical realm and name, not from what was typed, so

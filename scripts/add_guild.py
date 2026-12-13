@@ -17,6 +17,7 @@ import sys
 from app.core.database import SessionLocal, engine
 from app.integrations.raider_io import GuildNotFoundError, RaiderIoError, make_client
 from app.modules.wow.game_versions import DEFAULT_VERSION, UnsupportedGameVersionError
+from app.modules.wow.regions import UnsupportedRegionError
 from app.modules.wow.sync import sync_guild
 
 
@@ -38,7 +39,7 @@ async def run(region: str, realm: str, name: str, game_version: str) -> int:
     except GuildNotFoundError:
         print("Guild not found on raider.io")
         return 1
-    except (RaiderIoError, UnsupportedGameVersionError) as error:
+    except (RaiderIoError, UnsupportedGameVersionError, UnsupportedRegionError) as error:
         print(f"Cannot add the guild: {error}")
         return 1
 
