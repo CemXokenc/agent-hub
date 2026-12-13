@@ -5,19 +5,16 @@ Pydantic validates them at startup: if something is missing, the app fails immed
 with a clear error instead of crashing halfway through a request.
 """
 
-from pathlib import Path
-
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
-# Resolve the .env path relative to this file, not to the terminal's current directory,
-# so commands behave the same no matter where they are launched from.
-BASE_DIR = Path(__file__).resolve().parents[2]
+from app.core.paths import BASE_DIR
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
+        # BASE_DIR makes the path independent of the terminal's current directory.
         env_file=BASE_DIR / ".env",
         env_file_encoding="utf-8",
         extra="ignore",  # unknown variables in .env are not an error
