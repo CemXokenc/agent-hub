@@ -1,6 +1,6 @@
 """Versions (flavors) of the game we store data for.
 
-Today only retail is supported. The version is part of every guild's and character's
+Today only retail has a data source. The version is part of every guild's and character's
 identity (together with region, realm and name), so records of different versions can never
 collide, and adding a version later does not require reshaping any table.
 """
@@ -10,11 +10,10 @@ from enum import StrEnum
 
 class GameVersion(StrEnum):
     RETAIL = "retail"
-    # To add another version of the game (e.g. "forever"), do three things:
-    #   1. add a member here, e.g.  FOREVER = "forever"
-    #   2. write a data-source client for it in app/integrations/
-    #   3. list it in SYNCABLE_VERSIONS below once that client works.
-    # Tables, API, importer and CLI scripts already carry `game_version` and need no changes.
+    FOREVER = "forever"  # can be stored and tracked, not synced yet (no data source)
+    # To make a version syncable: write a data-source client in app/integrations/ and list the
+    # version in SYNCABLE_VERSIONS below. A brand new member also needs a migration, because
+    # the database only accepts the known values (CHECK constraints).
 
 
 DEFAULT_VERSION = GameVersion.RETAIL

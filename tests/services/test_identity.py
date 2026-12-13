@@ -92,7 +92,7 @@ async def test_database_rejects_a_duplicate_guild_even_without_our_code(
 
 async def test_game_version_is_part_of_the_guild_identity(session: AsyncSession) -> None:
     session.add(Guild(game_version="retail", region="eu", realm_slug="x", name="Grim"))
-    session.add(Guild(game_version="another", region="eu", realm_slug="x", name="Grim"))
+    session.add(Guild(game_version="forever", region="eu", realm_slug="x", name="Grim"))
 
     await session.commit()  # no conflict: different game versions
 

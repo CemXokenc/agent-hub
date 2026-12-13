@@ -13,22 +13,68 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, false, func
+from sqlalchemy import (
+    DDL,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Table,
+    Text,
+    event,
+    false,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, TimestampMixin
-from app.modules.wow.game_versions import DEFAULT_VERSION
+from app.modules.wow.game_versions import DEFAULT_VERSION, GameVersion
+from app.modules.wow.regions import Region
+
+
+def _allowed_values(column: str, values: type[StrEnum]) -> CheckConstraint:
+    """CHECK (column IN (...)), named ck_<table>_<column>_allowed."""
+    allowed = ", ".join(f"'{member.value}'" for member in values)
+    return CheckConstraint(f"{column} IN ({allowed})", name=f"{column}_allowed")
+
+
+# Converts whatever is written to realm_slug into a slug ("Tarren Mill" -> "tarren-mill"), even
+# for manual SQL. It is the database twin of utils.normalize_realm_slug.
+NORMALIZE_REALM_SLUG_FUNCTION = """
+CREATE OR REPLACE FUNCTION normalize_realm_slug() RETURNS trigger AS $$
+BEGIN
+    NEW.realm_slug := lower(replace(btrim(NEW.realm_slug), ' ', '-'));
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql
+"""
+
+
+def _normalize_realm_slug_on_write(table: Table) -> None:
+    """Attach the trigger when tables are built from metadata (tests); see also migrations."""
+    trigger = f"""
+    CREATE TRIGGER trg_{table.name}_normalize_realm_slug
+    BEFORE INSERT OR UPDATE OF realm_slug ON {table.name}
+    FOR EACH ROW EXECUTE FUNCTION normalize_realm_slug()
+    """
+    for statement in (NORMALIZE_REALM_SLUG_FUNCTION, trigger):
+        event.listen(table, "after_create", DDL(statement))  # type: ignore[no-untyped-call]
 
 
 class Guild(TimestampMixin, Base):
     __tablename__ = "guilds"
+    __table_args__ = (
+        _allowed_values("game_version", GameVersion),
+        _allowed_values("region", Region),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     game_version: Mapped[str] = mapped_column(
         String(16), default=DEFAULT_VERSION.value, server_default=DEFAULT_VERSION.value
     )
-    region: Mapped[str] = mapped_column(String(8))  # "eu", "us", ...
+    region: Mapped[str] = mapped_column(String(8))  # a Region value
     realm_slug: Mapped[str] = mapped_column(String(100))  # "tarren-mill"
     name: Mapped[str] = mapped_column(String(100))
     # Replaces the old uaguildlist.txt: only tracked guilds are synced from raider.io.
@@ -52,6 +98,10 @@ Index(
 
 class Character(TimestampMixin, Base):
     __tablename__ = "characters"
+    __table_args__ = (
+        _allowed_values("game_version", GameVersion),
+        _allowed_values("region", Region),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     game_version: Mapped[str] = mapped_column(
@@ -84,6 +134,10 @@ Index(
     func.lower(Character.name),
     unique=True,
 )
+
+
+_normalize_realm_slug_on_write(Base.metadata.tables[Guild.__tablename__])
+_normalize_realm_slug_on_write(Base.metadata.tables[Character.__tablename__])
 
 
 class SyncStatus(StrEnum):
