@@ -241,9 +241,9 @@ async def find_guild_by_display_realm(
 
 
 async def list_characters_to_sync(
-    session: AsyncSession, *, game_versions: Collection[str], limit: int
+    session: AsyncSession, *, game_versions: Collection[str], limit: int | None
 ) -> list[Character]:
-    """The next batch of the sync queue: never attempted first, then the longest waiting."""
+    """The sync queue (limit=None: all of it): never attempted first, then the longest waiting."""
     result = await session.execute(
         select(Character)
         .where(Character.game_version.in_(game_versions))

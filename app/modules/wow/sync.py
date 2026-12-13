@@ -404,10 +404,10 @@ async def sync_characters(
     session_factory: async_sessionmaker[AsyncSession],
     client: httpx.AsyncClient,
     *,
-    limit: int = 500,
+    limit: int | None = 500,
     max_consecutive_failures: int = 10,
 ) -> SyncRun:
-    """Refresh the next `limit` characters of the queue: scores, class, spec and guild link.
+    """Refresh the next `limit` characters of the queue (None: all): scores, class, spec, guild.
 
     One request per character. A character unknown to raider.io is marked as missing (and stays
     tracked). Any other failure also moves the character to the back of the queue, so that
