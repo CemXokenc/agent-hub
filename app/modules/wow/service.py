@@ -6,6 +6,7 @@ so several service calls can be combined into a single transaction.
 """
 
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import func, select
@@ -173,3 +174,71 @@ async def list_sync_runs(session: AsyncSession, *, limit: int = 20) -> list[Sync
         select(SyncRun).order_by(SyncRun.started_at.desc(), SyncRun.id.desc()).limit(limit)
     )
     return list(result.scalars())
+
+
+async def find_guild(
+    session: AsyncSession, *, game_version: str, region: str, realm_slug: str, name: str
+) -> Guild | None:
+    """Look a guild up by its identity (the name is compared ignoring case)."""
+    result = await session.execute(
+        select(Guild).where(
+            Guild.game_version == game_version,
+            Guild.region == region,
+            Guild.realm_slug == realm_slug,
+            func.lower(Guild.name) == name.lower(),
+        )
+    )
+    return result.scalar_one_or_none()
+
+
+async def find_character(
+    session: AsyncSession, *, game_version: str, region: str, realm_slug: str, name: str
+) -> Character | None:
+    """Look a character up by its identity (the name is compared ignoring case)."""
+    result = await session.execute(
+        select(Character).where(
+            Character.game_version == game_version,
+            Character.region == region,
+            Character.realm_slug == realm_slug,
+            func.lower(Character.name) == name.lower(),
+        ),
+        # Re-read the row even if it is already in the session: a bulk upsert changes rows
+        # behind the ORM's back, and we must not return a stale copy.
+        execution_options={"populate_existing": True},
+    )
+    return result.scalar_one_or_none()
+
+
+@dataclass(frozen=True)
+class EnsureResult:
+    created: int  # characters that did not exist and were added
+    existing: int  # characters that were already in the database (left untouched)
+    duplicates_in_input: int  # repeated entries inside the given list itself
+
+
+async def ensure_characters(
+    session: AsyncSession, characters: Sequence[CharacterCreate]
+) -> EnsureResult:
+    """Make sure the given characters exist. Existing ones are NOT modified in any way.
+
+    This is the safe way to import a hand-written list: a character that is already known
+    (for example because it was found in a guild roster) keeps its guild, class and spelling;
+    only truly new characters are inserted, as guildless. Nothing is ever duplicated.
+    """
+    unique = {(c.game_version, c.region, c.realm_slug, c.name.lower()): c for c in characters}
+    rows = [c.model_dump() for c in unique.values()]
+
+    created = 0
+    for start in range(0, len(rows), CHARACTER_BATCH_SIZE):
+        statement = (
+            insert(Character)
+            .values(rows[start : start + CHARACTER_BATCH_SIZE])
+            .on_conflict_do_nothing(index_elements=CHARACTER_IDENTITY)
+            .returning(Character.id)  # only rows that were really inserted come back
+        )
+        created += len((await session.execute(statement)).all())
+    return EnsureResult(
+        created=created,
+        existing=len(rows) - created,
+        duplicates_in_input=len(characters) - len(rows),
+    )

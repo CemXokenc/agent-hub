@@ -4,6 +4,8 @@ This package is the only place that knows about raider.io. The rest of the appli
 works with our own schemas, so when raider.io changes its format only this file needs fixing.
 """
 
+from typing import Any
+
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -19,6 +21,10 @@ class RaiderIoError(Exception):
 
 class GuildNotFoundError(RaiderIoError):
     """raider.io does not know this guild (HTTP 404)."""
+
+
+class CharacterNotFoundError(RaiderIoError):
+    """raider.io does not know this character (HTTP 404)."""
 
 
 class RaiderIoCharacter(BaseModel):
@@ -51,6 +57,21 @@ class RaiderIoGuild(BaseModel):
     members: list[RaiderIoMember] = Field(default_factory=list)
 
 
+class RaiderIoGuildRef(BaseModel):
+    """The guild a character currently belongs to, as written in the character profile."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str
+    realm: str  # display name, e.g. "Tarren Mill"
+
+
+class RaiderIoCharacterProfile(RaiderIoCharacter):
+    """A character profile. The guild is None when the character has no guild."""
+
+    guild: RaiderIoGuildRef | None = None
+
+
 def make_client() -> httpx.AsyncClient:
     """Create an HTTP client with a request budget and automatic retries.
 
@@ -64,29 +85,65 @@ def make_client() -> httpx.AsyncClient:
     return httpx.AsyncClient(base_url=BASE_URL, timeout=30, transport=transport)
 
 
-async def fetch_guild(
-    client: httpx.AsyncClient, *, region: str, realm: str, name: str
-) -> RaiderIoGuild:
-    """Fetch a guild profile together with its members (`fields=members`)."""
+async def _get_json(
+    client: httpx.AsyncClient,
+    path: str,
+    params: dict[str, str],
+    *,
+    not_found: RaiderIoError,
+) -> Any:
+    """GET a JSON document, translating every failure into a RaiderIoError.
+
+    `not_found` is the exception to raise on HTTP 404 (it differs per resource type).
+    """
     # The client is passed in (not created here) so tests can inject a fake one
     # and never touch the real network.
     try:
-        response = await client.get(
-            "/guilds/profile",
-            params={"region": region, "realm": realm, "name": name, "fields": "members"},
-        )
+        response = await client.get(path, params=params)
     except httpx.HTTPError as error:
         raise RaiderIoError(f"Network error: {error}") from error
 
     if response.status_code == 404:
-        raise GuildNotFoundError(f"Guild {name!r} ({region}/{realm}) not found")
+        raise not_found
     try:
         response.raise_for_status()
-        return RaiderIoGuild.model_validate(response.json())
+        return response.json()
     except httpx.HTTPStatusError as error:
         # raider.io answers 400 for things like a region/realm pair that does not exist
         # (for example an EU realm requested with region "us"), so hint at the likely cause.
         hint = " (check the region and realm)" if response.status_code == 400 else ""
         raise RaiderIoError(f"raider.io returned {response.status_code}{hint}") from error
-    except (ValueError, ValidationError) as error:
+    except ValueError as error:
+        raise RaiderIoError("Unexpected response format from raider.io") from error
+
+
+async def fetch_guild(
+    client: httpx.AsyncClient, *, region: str, realm: str, name: str
+) -> RaiderIoGuild:
+    """Fetch a guild profile together with its members (`fields=members`)."""
+    payload = await _get_json(
+        client,
+        "/guilds/profile",
+        {"region": region, "realm": realm, "name": name, "fields": "members"},
+        not_found=GuildNotFoundError(f"Guild {name!r} ({region}/{realm}) not found"),
+    )
+    try:
+        return RaiderIoGuild.model_validate(payload)
+    except ValidationError as error:
+        raise RaiderIoError("Unexpected response format from raider.io") from error
+
+
+async def fetch_character(
+    client: httpx.AsyncClient, *, region: str, realm: str, name: str
+) -> RaiderIoCharacterProfile:
+    """Fetch a character profile including the character's current guild (`fields=guild`)."""
+    payload = await _get_json(
+        client,
+        "/characters/profile",
+        {"region": region, "realm": realm, "name": name, "fields": "guild"},
+        not_found=CharacterNotFoundError(f"Character {name!r} ({region}/{realm}) not found"),
+    )
+    try:
+        return RaiderIoCharacterProfile.model_validate(payload)
+    except ValidationError as error:
         raise RaiderIoError("Unexpected response format from raider.io") from error

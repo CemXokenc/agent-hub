@@ -19,11 +19,23 @@ import httpx
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.integrations.raider_io import RaiderIoError, RaiderIoGuild, fetch_guild
+from app.integrations.raider_io import (
+    RaiderIoError,
+    RaiderIoGuild,
+    fetch_character,
+    fetch_guild,
+)
 from app.modules.wow.game_versions import DEFAULT_VERSION, SYNCABLE_VERSIONS, ensure_syncable
-from app.modules.wow.models import Guild, SyncRun, SyncStatus
+from app.modules.wow.models import Character, Guild, SyncRun, SyncStatus
 from app.modules.wow.schemas import CharacterCreate, GuildCreate
-from app.modules.wow.service import list_tracked_guilds, upsert_characters, upsert_guild
+from app.modules.wow.service import (
+    find_character,
+    find_guild,
+    list_tracked_guilds,
+    upsert_characters,
+    upsert_guild,
+)
+from app.modules.wow.utils import normalize_realm_slug
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +129,78 @@ async def sync_known_guild(session: AsyncSession, client: httpx.AsyncClient, gui
     )
     guild.last_synced_at = datetime.now(UTC)
     return saved
+
+
+@dataclass(frozen=True)
+class AddCharacterResult:
+    character: Character
+    created: bool  # False: the character was already known and has just been refreshed
+    guild_name: str | None  # the guild raider.io reports for the character (None: no guild)
+    guild: Guild | None  # that guild as stored in OUR database (None: not one of ours)
+
+
+async def add_character(
+    session: AsyncSession,
+    client: httpx.AsyncClient,
+    *,
+    region: str,
+    realm: str,
+    name: str,
+    game_version: str = DEFAULT_VERSION.value,
+) -> AddCharacterResult:
+    """Add one character (guildless or not) after checking it on raider.io. Does not commit.
+
+    The character's own profile is the freshest truth about its guild, so the stored guild
+    link is set from it: a guild we know -> linked; no guild, or a guild we do not store ->
+    unlinked. A character that already exists is updated in place, never duplicated.
+
+    Raises UnsupportedGameVersionError / CharacterNotFoundError / RaiderIoError.
+    """
+    ensure_syncable(game_version)
+    profile = await fetch_character(client, region=region, realm=realm, name=name)
+
+    # Identity comes from raider.io's canonical realm and name, not from what was typed, so
+    # "mdsl" on "tarren mill" finds the same row as "Mdsl" on "Tarren Mill".
+    realm_slug = normalize_realm_slug(profile.realm)
+    existing = await find_character(
+        session, game_version=game_version, region=region, realm_slug=realm_slug, name=profile.name
+    )
+
+    guild: Guild | None = None
+    if profile.guild is not None:
+        guild = await find_guild(
+            session,
+            game_version=game_version,
+            region=region,
+            realm_slug=normalize_realm_slug(profile.guild.realm),
+            name=profile.guild.name,
+        )
+
+    await upsert_characters(
+        session,
+        guild.id if guild is not None else None,
+        [
+            CharacterCreate(
+                game_version=game_version,
+                region=region,
+                realm_slug=realm_slug,
+                name=profile.name,
+                class_name=profile.class_name,
+                active_spec=profile.active_spec_name,
+            )
+        ],
+    )
+    stored = await find_character(
+        session, game_version=game_version, region=region, realm_slug=realm_slug, name=profile.name
+    )
+    if stored is None:  # cannot happen: we have just upserted it
+        raise RuntimeError("character disappeared right after being stored")
+    return AddCharacterResult(
+        character=stored,
+        created=existing is None,
+        guild_name=profile.guild.name if profile.guild is not None else None,
+        guild=guild,
+    )
 
 
 @dataclass
