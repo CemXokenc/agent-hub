@@ -15,7 +15,7 @@ from app.modules.wow.models import (
 )
 from app.modules.wow.schemas import CharacterCreate, GuildCreate
 from app.modules.wow.service import upsert_characters, upsert_guild
-from app.modules.wow.sync import sync_characters
+from app.modules.wow.sync import add_character, sync_characters
 
 Factory = async_sessionmaker[AsyncSession]
 
@@ -145,3 +145,43 @@ async def test_repeated_failures_abort_the_run(session_factory: Factory) -> None
     assert run.status == SyncStatus.FAILED
     assert run.items_failed == 2
     assert (await stored(session_factory, "A3")).sync_attempted_at is None
+
+
+GRIM = GuildCreate(region="eu", realm_slug="hellscream", name="Grim")
+AREY = GuildCreate(region="eu", realm_slug="hellscream", name="Arey")
+IN_AREY = {"name": "Arey", "realm": "Hellscream"}
+
+
+async def test_a_stale_roster_does_not_override_the_profile(session_factory: Factory) -> None:
+    await add(session_factory, "Kodidru", guild=GRIM)
+    async with session_factory.begin() as session:
+        arey_id = (await upsert_guild(session, AREY)).id
+    async with fake(ok(guild=IN_AREY)) as client:
+        await sync_characters(session_factory, client)
+
+    await add(session_factory, "Kodidru", guild=GRIM)  # Grim's roster still lists the character
+
+    assert (await stored(session_factory)).guild_id == arey_id
+
+
+async def test_a_roster_links_a_character_missing_on_raider_io(session_factory: Factory) -> None:
+    await add(session_factory, "Kodidru")
+    async with fake(ok()) as client:
+        await sync_characters(session_factory, client)
+    async with fake(httpx.Response(404)) as client:
+        await sync_characters(session_factory, client)
+
+    grim_id = await add(session_factory, "Kodidru", guild=GRIM)
+
+    assert (await stored(session_factory)).guild_id == grim_id
+
+
+async def test_add_character_overrides_a_verified_guild(session_factory: Factory) -> None:
+    await add(session_factory, "Kodidru", guild=GRIM)
+    async with fake(ok(guild={"name": "Grim", "realm": "Hellscream"})) as client:
+        await sync_characters(session_factory, client)
+
+    async with fake(ok()) as client, session_factory.begin() as session:
+        await add_character(session, client, region="eu", realm="tarren-mill", name="Kodidru")
+
+    assert (await stored(session_factory)).guild_id is None

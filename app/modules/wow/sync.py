@@ -253,6 +253,8 @@ async def add_character(
     )
     if stored is None:  # cannot happen: we have just upserted it
         raise RuntimeError("character disappeared right after being stored")
+    # This data IS the profile, so it also overrides a previously verified guild link.
+    stored.guild_id = guild.id if guild is not None else None
     _mark_synced(stored)
     await _store_scores(session, stored, profile)
     return AddCharacterResult(

@@ -9,7 +9,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -128,9 +128,14 @@ async def upsert_characters(
 ) -> int:
     """Bulk upsert: store many characters with a few statements. Returns how many were stored.
 
-    A character is never duplicated and never deleted: if it already exists it is moved to
-    `guild_id` and its class/spec are refreshed. Pass `guild_id=None` for guildless characters.
+    A character is never duplicated and never deleted: if it already exists its class/spec are
+    refreshed and it is moved to `guild_id`, EXCEPT when its own profile has already told us its
+    guild (synced and not missing). A guild roster may be stale, so it never overrides that.
+    Pass `guild_id=None` for guildless characters.
     """
+    verified_by_profile = and_(
+        Character.last_synced_at.is_not(None), Character.missing_since.is_(None)
+    )
     # Postgres refuses an upsert that touches the same row twice in one statement
     # ("cannot affect row a second time"), so drop duplicates inside the batch first.
     unique = {(c.game_version, c.region, c.realm_slug, c.name.lower()): c for c in characters}
@@ -144,7 +149,10 @@ async def upsert_characters(
             set_={
                 # `excluded` is the row we tried to insert; Character.x is the row already there.
                 "name": new_rows.excluded.name,  # adopt the canonical capitalization
-                "guild_id": new_rows.excluded.guild_id,
+                "guild_id": case(
+                    (verified_by_profile, Character.guild_id),
+                    else_=new_rows.excluded.guild_id,
+                ),
                 # coalesce(new, old): a missing value from raider.io must not erase what we know.
                 "class_name": func.coalesce(new_rows.excluded.class_name, Character.class_name),
                 "active_spec": func.coalesce(new_rows.excluded.active_spec, Character.active_spec),
