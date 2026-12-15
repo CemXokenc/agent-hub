@@ -10,37 +10,100 @@ Windows + PowerShell, PyCharm, uv, Docker Desktop (Postgres 16, Redis 7), Python
 CemXokenc/agent-hub with CI. Deploy later: Oracle Cloud free ARM VM, Ubuntu 24.04.
 Old Discord bot files are a spec only.
 
+## Delivery of files
+- Every new or changed file goes in ONE zip archive that keeps the repo structure (paths relative
+  to the project root), so it can be unpacked over the repo. Only the files that changed, not the
+  whole repo. docs/HANDOFF.md is part of the archive when a stage is finished.
+- A zip cannot delete files: files to delete are listed in the reply (and as a PowerShell
+  `git rm` command).
+
 ## Done (stages 1-13)
 - Guilds, characters, tracking, sync_runs, rate-limited raider.io client (190 req / 120 s), importers.
 - Per-character sync with M+ score history (seasons, character_scores, character_score_history).
   Queue by sync_attempted_at; missing characters get missing_since.
+  `scripts.sync_characters --per-guild N` takes at most N characters of each guild (characters
+  without a guild are skipped); `--limit 0` means no limit. Used to fill test data quickly.
 - Guild link: the roster sets guild_id only until the character's own profile has verified it.
 - Auth: hashed API keys (header X-API-Key), scripts.api_keys.
 - API: GET /health /guilds /characters /sync-runs /uwf; POST /guilds /characters /uwf/kills;
   DELETE /uwf/kills/{id}.
 - UWF history (uwf_seasons, uwf_kills), scripts.import_uwf. Results are added by hand.
 - Worker (ARQ): guilds 05:30, all characters 00/06/12/18 (5 h timeout), machine local time.
-  One worker only; do not run the sync scripts at the same time.
+  One worker only (max_jobs = 1); do not run the sync scripts at the same time.
+  This schedule is replaced by the one below.
 
 ## Stage 14: Discord bot (in progress)
 - app/bots/discord_bot: thin API client (config, api, replies, roles, pagination, bot). No database
   access; own settings (DISCORD_TOKEN, optional DISCORD_GUILD_ID, API_URL). discord.py 2.7.
-- Done: /guilds (only a list of tracked guilds), /uwf (results, champions, stats), /about_us,
-  /rules, /help, the role request auto-reply. Long answers are one message with page buttons.
+- Done: /guilds (only a list of tracked guilds, to be replaced), /uwf (results, champions, stats),
+  /about_us, /rules, /help, the role request auto-reply. Long answers are one message with page
+  buttons. The commands that work were tried on a server by the owner.
 - All bot texts are English (the role request trigger stays Ukrainian).
 - The bot needs the privileged "Message Content Intent" enabled in the Developer Portal.
 - Run: API first, then `uv run python -m app.bots.discord_bot.bot`.
-- The old bot's output is the reference, its implementation is not. Left:
-  /guilds as a raid progression ranking (progress, world rank, pulls, best %; needs storage, sync
-  and an endpoint), /rank (filters by guilds, class/spec, role, rio; top 0.1% marker), /tournament
-  and tournament_custom (best players per role).
+- The old bot's output is the reference, its implementation is not: everything below is built
+  from scratch, by best practice.
+
+### Agreed decisions (all points were discussed and approved by the owner)
+1. **Constants.** Two levels. `Settings` (env) only for what differs between environments or is
+   tuned at deploy (tokens, URLs, request budget). `constants.py` in each package for code-level
+   numbers (page size, min score, timeouts, limits): typed, named, commented. Every process (bot,
+   each future agent, the orchestrator) has its own `config.py` + `constants.py`. No magic numbers
+   in new code; the existing ones are moved in a separate `refactor` commit at the end of stage 14.
+2. **Pagination.** Add "first" and "last" page buttons when there are 4 or more pages.
+3. **/uwf.** With an expansion chosen (view=results): no pagination, all its seasons in one message
+   (one embed per season), season 1 on top. Without an expansion: unchanged (newest first, pages).
+   champions/stats are unchanged. If the text does not fit Discord limits, the owner will report it.
+4. **/guilds = raid progression ranking** (progress, world rank, pulls, best %). Stored in a table
+   (raid slug, difficulty, killed/total, world rank, pulls, best %, updated_at) and refreshed by
+   the worker, never by the command itself (about 200 raider.io requests per refresh). Refresh
+   every 20 minutes between 20:00 and 02:40, ALL guilds each cycle (no skipping requests: fresh
+   data in the raid window is the point); outside the window the stored data is served. The embed
+   footer shows how old the data is. Pulls and best % come from raider.io live-tracking
+   boss-attempts (the owner verified the endpoint); keep the guards of the old code, make them
+   cleaner, no `100.0` sentinel for "no data" (use NULL). The raid comes from a slug, not from
+   hard-coded tiers 1/2/3.
+5. **/rank.** `GET /characters/ranking` (season, guilds, class, spec, role, min score, limit); the
+   bot only passes parameters. Spec is chosen by name (autocomplete); the (class, spec) -> raider.io
+   spec index map lives in code. The top 0.1% marker is the trophy emoji at the END of the line (so
+   the layout is not broken): the character's OVERALL score >= the cutoff, whatever column is
+   shown. The footer has a legend. Cutoffs: table `season_cutoffs` (season, region, value,
+   updated_at), refreshed daily at 07:00 by the worker. "Current season" = the latest row of
+   `seasons` (assumption, not verified on real data).
+6. **/tournament.** A separate route; the query itself is a function in service.py shared with
+   /rank; grouping by role and melee/ranged lives in the service, not in the bot. The guild is a
+   named constant in the bot's constants: eu / howling-fjord / "Фортеця" (check the exact name
+   in the DB). Two formats with self-explanatory choice names: "Tank / Healer / DPS" and "Tank /
+   Healer / Melee DPS / Ranged DPS". Melee/ranged is decided by (class, spec), not by the spec
+   name ("frost" exists in two classes). Minimum role score 1000 (a constant). A character may be
+   in several lists. **tournament_custom is removed** (obsolete).
+7. **Worker schedule** (machine local time; one worker, max_jobs = 1, so the raid window must
+   stay free of long jobs):
+
+   | Time | Job |
+   |---|---|
+   | 03:30 | characters, pass 1 (until ~07:00) |
+   | 07:00 | season cutoffs (a few requests) |
+   | 07:15 | guild rosters |
+   | 09:00 | characters, pass 2 (until ~12:30) |
+   | 14:30 | characters, pass 3 (until ~18:00) |
+   | 20:00-02:40, every 20 min | raid progress |
+
+   A pass takes about 3.5 h (estimate from ~19k characters at 190 req / 120 s).
+
+### Order of work
+1. Bot: first/last page buttons and /uwf with an expansion.
+2. Scores in the API, /rank, season cutoffs (migration, integration, worker job).
+3. /tournament (remove tournament_custom).
+4. Raid progress (migration, integration, use case in sync.py, worker job, endpoint) and /guilds.
+5. Constants refactor (separate commit), then update this file.
 
 ## Not verified / known gaps
-- The bot logs in (seen on a test application); the commands, page buttons and role reply of this
-  version have not been tried on a real server.
-- Worker on Windows after the 127.0.0.1 Redis fix; a full 19k pass.
+- The per-guild queue is tested against Postgres in tests only, not yet on the real database.
+- Worker on Windows after the 127.0.0.1 Redis fix; a full 19k pass; the new schedule.
 - Realm slugs of names with apostrophes may differ between sources ("quelthalas"/"quel'thalas").
-- arq is in maintenance-only mode. Schedule needs a real time zone (tzdata) before deploy.
+- arq is in maintenance-only mode. Schedule needs a real time zone (tzdata) before deploy; the
+  raid window 20:00-02:40 must be in the owner's time zone.
 - README is outdated.
 
 ## Next
@@ -49,4 +112,3 @@ Old Discord bot files are a spec only.
 15+. Assistant: orchestrator (Pydantic AI), modules as MCP servers, approvals for risky actions,
     reminders, Telegram channel reader, free cloud LLMs with fallback (never private data), local
     Qwen for private content. Users: me and a few friends.
-Open: raid progress has no stage yet; is /tournament a stored event or a top-N query?
