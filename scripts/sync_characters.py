@@ -2,6 +2,7 @@
 
 Usage (from the project root):
     uv run python -m scripts.sync_characters --limit 500
+    uv run python -m scripts.sync_characters --per-guild 20 --limit 0
 
 About 95 characters per minute. Do not run it at the same time as sync_all: each process has
 its own request budget, so together they would exceed the raider.io limit.
@@ -18,10 +19,14 @@ from app.modules.wow.models import SyncStatus
 from app.modules.wow.sync import sync_characters
 
 
-async def run(limit: int, max_failures: int) -> int:
+async def run(limit: int | None, per_guild: int | None, max_failures: int) -> int:
     async with make_client() as client:
         result = await sync_characters(
-            SessionLocal, client, limit=limit, max_consecutive_failures=max_failures
+            SessionLocal,
+            client,
+            limit=limit,
+            per_guild=per_guild,
+            max_consecutive_failures=max_failures,
         )
 
     print(
@@ -38,7 +43,18 @@ async def run(limit: int, max_failures: int) -> int:
 
 async def main() -> int:
     parser = argparse.ArgumentParser(description="Sync characters from raider.io")
-    parser.add_argument("--limit", type=int, default=500, help="batch size (default: 500)")
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=500,
+        help="batch size (default: 500, 0: no limit)",
+    )
+    parser.add_argument(
+        "--per-guild",
+        type=int,
+        default=None,
+        help="at most this many characters of each guild (characters without a guild are skipped)",
+    )
     parser.add_argument(
         "--max-failures",
         type=int,
@@ -46,13 +62,15 @@ async def main() -> int:
         help="abort after this many failures in a row (default: 10)",
     )
     args = parser.parse_args()
-    if args.limit < 1:
-        parser.error("--limit must be positive")
+    if args.limit < 0:
+        parser.error("--limit must not be negative")
+    if args.per_guild is not None and args.per_guild < 1:
+        parser.error("--per-guild must be positive")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     # httpx logs one INFO line per request, which drowns our own messages.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
-        return await run(args.limit, args.max_failures)
+        return await run(args.limit or None, args.per_guild, args.max_failures)
     finally:
         await engine.dispose()
 
