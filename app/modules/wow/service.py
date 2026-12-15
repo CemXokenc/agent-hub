@@ -241,15 +241,35 @@ async def find_guild_by_display_realm(
 
 
 async def list_characters_to_sync(
-    session: AsyncSession, *, game_versions: Collection[str], limit: int | None
+    session: AsyncSession,
+    *,
+    game_versions: Collection[str],
+    limit: int | None,
+    per_guild: int | None = None,
 ) -> list[Character]:
-    """The sync queue (limit=None: all of it): never attempted first, then the longest waiting."""
-    result = await session.execute(
-        select(Character)
-        .where(Character.game_version.in_(game_versions))
-        .order_by(Character.sync_attempted_at.asc().nulls_first(), Character.id)
-        .limit(limit)
-    )
+    """The sync queue (limit=None: all of it): never attempted first, then the longest waiting.
+
+    per_guild caps how many characters of one guild are taken (the first ones of its own queue),
+    so a small batch covers every guild instead of the first few. Characters without a guild
+    are skipped in that mode.
+    """
+    queue_order = (Character.sync_attempted_at.asc().nulls_first(), Character.id)
+    query = select(Character).where(Character.game_version.in_(game_versions))
+    if per_guild is not None:
+        position = (
+            func.row_number()
+            .over(partition_by=Character.guild_id, order_by=queue_order)
+            .label("position")
+        )
+        ranked = (
+            select(Character.id, position)
+            .where(Character.game_version.in_(game_versions), Character.guild_id.is_not(None))
+            .subquery()
+        )
+        query = query.join(ranked, ranked.c.id == Character.id).where(
+            ranked.c.position <= per_guild
+        )
+    result = await session.execute(query.order_by(*queue_order).limit(limit))
     return list(result.scalars())
 
 

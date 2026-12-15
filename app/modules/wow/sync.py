@@ -405,9 +405,12 @@ async def sync_characters(
     client: httpx.AsyncClient,
     *,
     limit: int | None = 500,
+    per_guild: int | None = None,
     max_consecutive_failures: int = 10,
 ) -> SyncRun:
     """Refresh the next `limit` characters of the queue (None: all): scores, class, spec, guild.
+
+    per_guild: at most this many characters of each guild (see `list_characters_to_sync`).
 
     One request per character. A character unknown to raider.io is marked as missing (and stays
     tracked). Any other failure also moves the character to the back of the queue, so that
@@ -415,7 +418,9 @@ async def sync_characters(
     """
     syncable = [version.value for version in SYNCABLE_VERSIONS]
     async with session_factory() as session:
-        characters = await list_characters_to_sync(session, game_versions=syncable, limit=limit)
+        characters = await list_characters_to_sync(
+            session, game_versions=syncable, limit=limit, per_guild=per_guild
+        )
         requests = {
             c.id: {"region": c.region, "realm": c.realm_slug, "name": c.name} for c in characters
         }
