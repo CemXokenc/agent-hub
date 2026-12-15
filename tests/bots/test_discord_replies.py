@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bots.discord_bot.api import PAGE_SIZE, ApiClient, ApiError
 from app.bots.discord_bot.replies import (
+    HELP_TEXT,
     MAX_DESCRIPTION,
     MAX_LINES,
     guilds_reply,
@@ -47,11 +48,11 @@ async def test_all_api_pages_of_guilds_are_read() -> None:
         offsets.append(offset)
         return httpx.Response(200, json=rows[offset : offset + PAGE_SIZE])
 
-    reply = await guilds_reply(fake_api(httpx.MockTransport(handler)), page=999)
+    reply = await guilds_reply(fake_api(httpx.MockTransport(handler)))
 
     assert offsets == [0, PAGE_SIZE]
-    assert reply.footer == f"Сторінка 11/11 · усього: {PAGE_SIZE + 1}"
-    assert "Guild 0200" in reply.description
+    assert len(reply.pages) == 11
+    assert "Guild 0200" in reply.pages[-1]
 
 
 async def test_names_cannot_inject_markdown() -> None:
@@ -59,7 +60,7 @@ async def test_names_cannot_inject_markdown() -> None:
 
     reply = await guilds_reply(fake_api(transport))
 
-    assert r"\*\*a\*\*\_b\_" in reply.description
+    assert r"\*\*a\*\*\_b\_" in reply.pages[0]
 
 
 @pytest.mark.parametrize(
@@ -88,12 +89,14 @@ async def test_an_unreachable_api_is_an_api_error() -> None:
 
 
 def test_pages_respect_both_discord_limits() -> None:
-    long_lines = paginate(["x" * 1000] * 10)
+    long_lines = paginate(["x" * 1000] * 10, header="Season")
     short_lines = paginate(["x"] * (MAX_LINES + 1))
 
     assert all(len(page) <= MAX_DESCRIPTION for page in long_lines)
+    assert all(page.startswith("Season\n") for page in long_lines)
     assert "".join(long_lines).count("x") == 10_000
     assert [len(page.splitlines()) for page in short_lines] == [MAX_LINES, 1]
+    assert len(HELP_TEXT) <= MAX_DESCRIPTION
 
 
 async def test_replies_work_with_the_real_api(client: AsyncClient, session: AsyncSession) -> None:
@@ -114,11 +117,12 @@ async def test_replies_work_with_the_real_api(client: AsyncClient, session: Asyn
                 realm="hellscream",
                 guild_name=name,
                 world_rank=rank,
+                renamed_to_name=renamed,
             )
-            for expansion, boss, name, rank in [
-                ("Dragonflight", "Raszageth", "Old", 10),
-                ("Midnight", "Midnight Falls", "Second", 200),
-                ("Midnight", "Midnight Falls", "First", 100),
+            for expansion, boss, name, rank, renamed in [
+                ("Dragonflight", "Raszageth", "Old", 10, None),
+                ("Midnight", "Midnight Falls", "Old", 200, "New"),
+                ("Midnight", "Midnight Falls", "First", 100, None),
             ]
         ],
     )
@@ -126,13 +130,21 @@ async def test_replies_work_with_the_real_api(client: AsyncClient, session: Asyn
     api = ApiClient(client)
 
     guilds = await guilds_reply(api)
-    latest = await uwf_reply(api)
+    results = await uwf_reply(api)
     older = await uwf_reply(api, expansion=" dragonflight ")
+    champions = await uwf_reply(api, view="champions")
+    stats = await uwf_reply(api, view="stats")
     nothing = await uwf_reply(api, season=9)
 
-    assert guilds.description.index("alpha") < guilds.description.index("Zeta")
-    assert latest.title == "UWF · Midnight, сезон 1: Midnight Falls"
-    assert latest.description.index("First") < latest.description.index("Second")
-    assert "Old" not in latest.description
-    assert "Old" in older.description
-    assert nothing.description == "Нічого не знайдено."
+    assert guilds.pages[0].index("alpha") < guilds.pages[0].index("Zeta")
+    newest, oldest = results.pages
+    assert newest.startswith("**Midnight · Season 1** - Midnight Falls")
+    assert newest.index("First") < newest.index("Old")
+    assert "200 rank → New" in newest
+    assert older.pages == (oldest,)
+    assert champions.pages[0].splitlines() == [
+        "1. **First** - wins: 1",
+        "2. **Old** - wins: 1",
+    ]
+    assert stats.pages[0].startswith("1. **Old** - entries: 2, best place: 1")
+    assert nothing.pages == ("Nothing found.",)
