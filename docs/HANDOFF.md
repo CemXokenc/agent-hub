@@ -23,15 +23,21 @@ Old Discord bot files are a spec only.
   One worker only; do not run the sync scripts at the same time.
 
 ## Stage 14: Discord bot (in progress)
-- app/bots/discord_bot: thin API client (config, api, replies, bot). No database access; its own
-  settings (DISCORD_TOKEN, optional DISCORD_GUILD_ID, API_URL). discord.py 2.7.
-- Done: /guilds, /uwf, /help. User texts are Ukrainian, code is English.
+- app/bots/discord_bot: thin API client (config, api, replies, roles, pagination, bot). No database
+  access; own settings (DISCORD_TOKEN, optional DISCORD_GUILD_ID, API_URL). discord.py 2.7.
+- Done: /guilds (only a list of tracked guilds), /uwf (results, champions, stats), /about_us,
+  /rules, /help, the role request auto-reply. Long answers are one message with page buttons.
+- All bot texts are English (the role request trigger stays Ukrainian).
+- The bot needs the privileged "Message Content Intent" enabled in the Developer Portal.
 - Run: API first, then `uv run python -m app.bots.discord_bot.bot`.
-- Left: /rank (needs a scores endpoint), /tournament, /about_us, /rules. Their behaviour and texts
-  come from the old bot, which is not in this repo.
+- The old bot's output is the reference, its implementation is not. Left:
+  /guilds as a raid progression ranking (progress, world rank, pulls, best %; needs storage, sync
+  and an endpoint), /rank (filters by guilds, class/spec, role, rio; top 0.1% marker), /tournament
+  and tournament_custom (best players per role).
 
 ## Not verified / known gaps
-- The bot has never connected to a real Discord server.
+- The bot logs in (seen on a test application); the commands, page buttons and role reply of this
+  version have not been tried on a real server.
 - Worker on Windows after the 127.0.0.1 Redis fix; a full 19k pass.
 - Realm slugs of names with apostrophes may differ between sources ("quelthalas"/"quel'thalas").
 - arq is in maintenance-only mode. Schedule needs a real time zone (tzdata) before deploy.
