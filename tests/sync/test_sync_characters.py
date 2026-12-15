@@ -150,6 +150,7 @@ async def test_repeated_failures_abort_the_run(session_factory: Factory) -> None
 GRIM = GuildCreate(region="eu", realm_slug="hellscream", name="Grim")
 AREY = GuildCreate(region="eu", realm_slug="hellscream", name="Arey")
 IN_AREY = {"name": "Arey", "realm": "Hellscream"}
+IN_GRIM = {"name": "Grim", "realm": "Hellscream"}
 
 
 async def test_a_stale_roster_does_not_override_the_profile(session_factory: Factory) -> None:
@@ -185,3 +186,43 @@ async def test_add_character_overrides_a_verified_guild(session_factory: Factory
         await add_character(session, client, region="eu", realm="tarren-mill", name="Kodidru")
 
     assert (await stored(session_factory)).guild_id is None
+
+
+async def test_per_guild_takes_the_first_characters_of_every_guild(
+    session_factory: Factory,
+) -> None:
+    await add(session_factory, "A1", "A2", "A3", guild=GRIM)
+    await add(session_factory, "B1", "B2", "B3", guild=AREY)
+    await add(session_factory, "Loner")  # no guild: skipped in this mode
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(request.url.params["name"])
+        return httpx.Response(200, json=profile())
+
+    async with httpx.AsyncClient(
+        base_url="https://raider.io/api/v1", transport=httpx.MockTransport(handler)
+    ) as client:
+        run = await sync_characters(session_factory, client, limit=None, per_guild=2)
+
+    assert sorted(requested) == ["A1", "A2", "B1", "B2"]
+    assert run.items_total == 4
+
+
+async def test_per_guild_continues_with_the_next_characters_on_a_rerun(
+    session_factory: Factory,
+) -> None:
+    await add(session_factory, "A1", "A2", "A3", guild=GRIM)
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(request.url.params["name"])
+        return httpx.Response(200, json=profile(guild=IN_GRIM))
+
+    async with httpx.AsyncClient(
+        base_url="https://raider.io/api/v1", transport=httpx.MockTransport(handler)
+    ) as client:
+        await sync_characters(session_factory, client, limit=None, per_guild=2)
+        await sync_characters(session_factory, client, limit=None, per_guild=2)
+
+    assert requested == ["A1", "A2", "A3", "A1"]
