@@ -13,6 +13,7 @@ import sys
 
 from app.core.database import SessionLocal, engine
 from app.integrations.raider_io import make_client
+from app.modules.wow.constants import MAX_CONSECUTIVE_FAILURES
 from app.modules.wow.models import SyncStatus
 from app.modules.wow.sync import sync_tracked_guilds
 
@@ -40,8 +41,8 @@ async def main() -> int:
     parser.add_argument(
         "--max-failures",
         type=int,
-        default=10,
-        help="abort after this many failed guilds in a row (default: 10)",
+        default=MAX_CONSECUTIVE_FAILURES,
+        help=f"abort after this many failed guilds in a row (default: {MAX_CONSECUTIVE_FAILURES})",
     )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")

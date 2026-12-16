@@ -15,6 +15,7 @@ import sys
 
 from app.core.database import SessionLocal, engine
 from app.integrations.raider_io import make_client
+from app.modules.wow.constants import CHARACTERS_BATCH_LIMIT, MAX_CONSECUTIVE_FAILURES
 from app.modules.wow.models import SyncStatus
 from app.modules.wow.sync import sync_characters
 
@@ -46,8 +47,8 @@ async def main() -> int:
     parser.add_argument(
         "--limit",
         type=int,
-        default=500,
-        help="batch size (default: 500, 0: no limit)",
+        default=CHARACTERS_BATCH_LIMIT,
+        help=f"batch size (default: {CHARACTERS_BATCH_LIMIT}, 0: no limit)",
     )
     parser.add_argument(
         "--per-guild",
@@ -58,8 +59,8 @@ async def main() -> int:
     parser.add_argument(
         "--max-failures",
         type=int,
-        default=10,
-        help="abort after this many failures in a row (default: 10)",
+        default=MAX_CONSECUTIVE_FAILURES,
+        help=f"abort after this many failures in a row (default: {MAX_CONSECUTIVE_FAILURES})",
     )
     args = parser.parse_args()
     if args.limit < 0:
