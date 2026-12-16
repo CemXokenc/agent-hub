@@ -1,16 +1,24 @@
 """Client of our own REST API. The bot gets all its data through this module."""
 
+from collections.abc import Sequence
 from typing import Any
 
 import httpx
 from pydantic import TypeAdapter, ValidationError
 
-from app.modules.wow.schemas import GuildRead, UwfKillRead
+from app.modules.wow.schemas import (
+    RaidProgressRead,
+    RaidRead,
+    RankingRead,
+    TournamentRead,
+    UwfKillRead,
+)
 
-PAGE_SIZE = 200  # the largest page the API allows
-
-_guilds = TypeAdapter(list[GuildRead])
+_raids = TypeAdapter(list[RaidRead])
+_raid_progress = TypeAdapter(RaidProgressRead)
 _kills = TypeAdapter(list[UwfKillRead])
+_ranking = TypeAdapter(RankingRead)
+_tournament = TypeAdapter(TournamentRead)
 
 
 class ApiError(Exception):
@@ -30,21 +38,6 @@ class ApiClient:
         except (httpx.HTTPError, ValueError) as error:  # ValueError: the body is not JSON
             raise ApiError(f"GET {path} failed: {error!r}") from error
 
-    async def tracked_guilds(self) -> list[GuildRead]:
-        """All tracked guilds: walks through every page of the API."""
-        guilds: list[GuildRead] = []
-        while True:
-            payload = await self._get(
-                "/guilds", {"tracked": True, "limit": PAGE_SIZE, "offset": len(guilds)}
-            )
-            try:
-                page = _guilds.validate_python(payload)
-            except ValidationError as error:
-                raise ApiError("Unexpected response format of /guilds") from error
-            guilds.extend(page)
-            if len(page) < PAGE_SIZE:
-                return guilds
-
     async def uwf_kills(self, *, game_version: str) -> list[UwfKillRead]:
         """The whole UWF history, seasons in chronological order."""
         payload = await self._get("/uwf", {"game_version": game_version})
@@ -52,3 +45,66 @@ class ApiClient:
             return _kills.validate_python(payload)
         except ValidationError as error:
             raise ApiError("Unexpected response format of /uwf") from error
+
+    async def ranking(
+        self,
+        *,
+        guilds: Sequence[str],
+        guildless: bool,
+        class_name: str | None,
+        spec: str | None,
+        role: str,
+        min_score: int,
+        limit: int,
+    ) -> RankingRead:
+        params: dict[str, Any] = {
+            "guild": list(guilds),
+            "guildless": guildless,
+            "role": role,
+            "min_score": min_score,
+            "limit": limit,
+        }
+        if class_name is not None:
+            params["class_name"] = class_name
+        if spec is not None:
+            params["spec"] = spec
+        payload = await self._get("/characters/ranking", params)
+        try:
+            return _ranking.validate_python(payload)
+        except ValidationError as error:
+            raise ApiError("Unexpected response format of /characters/ranking") from error
+
+    async def tournament(
+        self, *, region: str, realm: str, guild: str, tournament_format: str, top: int
+    ) -> TournamentRead:
+        payload = await self._get(
+            "/tournament",
+            {
+                "region": region,
+                "realm": realm,
+                "guild": guild,
+                "format": tournament_format,
+                "top": top,
+            },
+        )
+        try:
+            return _tournament.validate_python(payload)
+        except ValidationError as error:
+            raise ApiError("Unexpected response format of /tournament") from error
+
+    async def raids(self) -> list[RaidRead]:
+        payload = await self._get("/raids", {})
+        try:
+            return _raids.validate_python(payload)
+        except ValidationError as error:
+            raise ApiError("Unexpected response format of /raids") from error
+
+    async def raid_progress(self, *, raid: str | None, limit: int) -> RaidProgressRead:
+        params: dict[str, Any] = {"limit": limit}
+        if raid is not None:
+            params["raid"] = raid
+        payload = await self._get("/raids/progress", params)
+        try:
+            return _raid_progress.validate_python(payload)
+        except ValidationError as error:
+            raise ApiError("Unexpected response format of /raids/progress") from error
