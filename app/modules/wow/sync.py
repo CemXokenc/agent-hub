@@ -26,21 +26,33 @@ from app.integrations.raider_io import (
     RaiderIoCharacterProfile,
     RaiderIoError,
     RaiderIoGuild,
+    fetch_boss_attempts,
     fetch_character,
     fetch_guild,
+    fetch_guild_raids,
+    fetch_top_cutoff,
+)
+from app.modules.wow.constants import (
+    CHARACTERS_BATCH_LIMIT,
+    ERROR_TEXT_LIMIT,
+    MAX_CONSECUTIVE_FAILURES,
 )
 from app.modules.wow.game_versions import DEFAULT_VERSION, SYNCABLE_VERSIONS, ensure_syncable
 from app.modules.wow.models import Character, Guild, SyncRun, SyncStatus
-from app.modules.wow.regions import parse_region
+from app.modules.wow.raid_progress import upsert_raid_progress
+from app.modules.wow.raids import CURRENT_RAID, RAIDS, parse_summary, summarize_attempts
+from app.modules.wow.regions import Region, parse_region
 from app.modules.wow.schemas import CharacterCreate, GuildCreate
 from app.modules.wow.service import (
     find_character,
     find_guild_by_display_realm,
+    get_current_season,
     get_or_create_season,
     list_characters_to_sync,
     list_tracked_guilds,
     record_scores,
     upsert_characters,
+    upsert_cutoff,
     upsert_guild,
 )
 from app.modules.wow.utils import normalize_realm_slug
@@ -49,6 +61,8 @@ logger = logging.getLogger(__name__)
 
 SYNC_KIND_GUILDS = "guilds"
 SYNC_KIND_CHARACTERS = "characters"
+SYNC_KIND_CUTOFFS = "cutoffs"
+SYNC_KIND_RAID_PROGRESS = "raid_progress"
 
 
 @dataclass(frozen=True)
@@ -338,7 +352,7 @@ async def _run_bulk(
                 progress.failed += 1
                 progress.consecutive_failures += 1
                 progress.failures.append(
-                    {f"{item}_id": item_id, item: label, "error": str(error)[:500]}
+                    {f"{item}_id": item_id, item: label, "error": str(error)[:ERROR_TEXT_LIMIT]}
                 )
                 logger.warning("Failed %s %s: %s", item, label, error)
                 if on_failure is not None:
@@ -374,7 +388,7 @@ async def sync_tracked_guilds(
     session_factory: async_sessionmaker[AsyncSession],
     client: httpx.AsyncClient,
     *,
-    max_consecutive_failures: int = 10,
+    max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES,
 ) -> SyncRun:
     """Refresh the rosters of all tracked guilds (see `_run_bulk` for the guarantees)."""
     syncable = [version.value for version in SYNCABLE_VERSIONS]
@@ -404,9 +418,9 @@ async def sync_characters(
     session_factory: async_sessionmaker[AsyncSession],
     client: httpx.AsyncClient,
     *,
-    limit: int | None = 500,
+    limit: int | None = CHARACTERS_BATCH_LIMIT,
     per_guild: int | None = None,
-    max_consecutive_failures: int = 10,
+    max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES,
 ) -> SyncRun:
     """Refresh the next `limit` characters of the queue (None: all): scores, class, spec, guild.
 
@@ -456,6 +470,112 @@ async def sync_characters(
         targets=targets,
         process=process,
         on_failure=postpone,
+        max_consecutive_failures=max_consecutive_failures,
+    )
+
+
+async def sync_raid_progress(
+    session_factory: async_sessionmaker[AsyncSession],
+    client: httpx.AsyncClient,
+    *,
+    max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES,
+) -> SyncRun:
+    """Refresh the raid progress of ALL tracked guilds (see `_run_bulk` for the guarantees).
+
+    Two requests per guild: its profile (progress and world rank of every raid) and, for the
+    current raid only, the pulls of the boss it is progressing. The second one is optional: when
+    it fails the guild is still saved, just without pulls and best percent.
+    """
+    syncable = [version.value for version in SYNCABLE_VERSIONS]
+    async with session_factory() as session:
+        guilds = await list_tracked_guilds(session, game_versions=syncable)
+        # Plain tuples: ORM objects must not be used after their session is gone.
+        identities = {g.id: (g.region, g.realm_slug, g.name) for g in guilds}
+    targets = [(guild_id, "/".join(identity)) for guild_id, identity in identities.items()]
+
+    async def process(guild_id: int) -> str:
+        region, realm, name = identities[guild_id]
+        raids = await fetch_guild_raids(client, region=region, realm=realm, name=name)
+        saved = 0
+        for raid in RAIDS:
+            progress = raids.raid_progression.get(raid.slug)
+            parsed = parse_summary(progress.summary) if progress else None
+            if parsed is None:  # the guild has not started this raid
+                continue
+            killed, total, difficulty = parsed
+            rank = raids.raid_rankings.get(raid.slug, {}).get(difficulty.value)
+            pulls = best_percent = None
+            if raid is CURRENT_RAID:
+                try:
+                    percents = await fetch_boss_attempts(
+                        client,
+                        raid=raid.slug,
+                        difficulty=difficulty.value,
+                        region=region,
+                        realm=realm,
+                        guild=name,
+                    )
+                except RaiderIoError as error:
+                    logger.warning("No pulls of %s in %s: %s", name, raid.slug, error)
+                else:
+                    pulls, best_percent = summarize_attempts(percents, all_killed=killed >= total)
+            async with session_factory.begin() as session:
+                await upsert_raid_progress(
+                    session,
+                    guild_id=guild_id,
+                    raid_slug=raid.slug,
+                    difficulty=difficulty,
+                    bosses_killed=killed,
+                    bosses_total=total,
+                    world_rank=(rank.world or None) if rank else None,  # 0: not ranked
+                    pulls=pulls,
+                    best_percent=best_percent,
+                )
+            saved += 1
+        return f"{saved} raids"
+
+    return await _run_bulk(
+        session_factory,
+        kind=SYNC_KIND_RAID_PROGRESS,
+        item="guild",
+        targets=targets,
+        process=process,
+        max_consecutive_failures=max_consecutive_failures,
+    )
+
+
+async def sync_season_cutoffs(
+    session_factory: async_sessionmaker[AsyncSession],
+    client: httpx.AsyncClient,
+    *,
+    max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES,
+) -> SyncRun:
+    """Refresh the top 0.1% cutoff of the current season, one request per region.
+
+    A failed region keeps its previous value (a cutoff moves slowly), so the rankings never lose
+    the marker because of one bad night.
+    """
+    async with session_factory() as session:
+        wanted: list[tuple[int, str, str]] = []  # (season id, season slug, region)
+        for version in sorted(version.value for version in SYNCABLE_VERSIONS):
+            season = await get_current_season(session, game_version=version)
+            if season is not None:
+                wanted.extend((season.id, season.slug, region.value) for region in Region)
+    targets = [(index, f"{slug}/{region}") for index, (_, slug, region) in enumerate(wanted)]
+
+    async def process(index: int) -> str:
+        season_id, slug, region = wanted[index]
+        score = await fetch_top_cutoff(client, season=slug, region=region)
+        async with session_factory.begin() as session:
+            await upsert_cutoff(session, season_id=season_id, region=region, score=score)
+        return str(score)
+
+    return await _run_bulk(
+        session_factory,
+        kind=SYNC_KIND_CUTOFFS,
+        item="cutoff",
+        targets=targets,
+        process=process,
         max_consecutive_failures=max_consecutive_failures,
     )
 

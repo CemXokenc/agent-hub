@@ -112,6 +112,76 @@ class CharacterRead(BaseModel):
     updated_at: datetime
 
 
+class RankedCharacterRead(BaseModel):
+    """One line of a ranking."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    name: str
+    region: str
+    realm_slug: str
+    class_name: str | None
+    active_spec: str | None
+    guild_name: str | None
+    score: float  # the score the list is sorted by
+    score_all: float  # the overall score
+    in_top_cutoff: bool  # the overall score is in the top 0.1% of the region
+
+
+class RankingRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    season: str | None  # None: no scores have been collected yet
+    total: int  # how many characters match the filters, before the limit
+    entries: list[RankedCharacterRead]
+
+
+class TournamentCategoryRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    key: str  # tank, healer, dps, melee or ranged
+    entries: list[RankedCharacterRead]
+
+
+class TournamentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    season: str | None
+    guild_name: str
+    categories: list[TournamentCategoryRead]
+
+
+class RaidRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    slug: str
+    name: str
+    is_current: bool = False
+
+
+class RaidProgressEntryRead(BaseModel):
+    """One guild in the ranking of a raid."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    guild_name: str
+    region: str
+    realm_slug: str
+    difficulty: str  # normal, heroic or mythic
+    bosses_killed: int
+    bosses_total: int
+    world_rank: int | None
+    pulls: int | None  # on the boss being progressed; None: no data
+    best_percent: float | None  # boss health left on the best pull; None: not to be shown
+
+
+class RaidProgressRead(BaseModel):
+    raid: RaidRead
+    total: int
+    updated_at: datetime | None  # when the data was refreshed last; None: never
+    entries: list[RaidProgressEntryRead]
+
+
 class GuildAddResult(BaseModel):
     guild: GuildRead
     characters_saved: int

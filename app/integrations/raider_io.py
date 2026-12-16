@@ -10,6 +10,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.core.config import settings
+from app.integrations.constants import REQUEST_TIMEOUT_SECONDS
 from app.integrations.resilience import RateLimiter, ResilientTransport
 
 BASE_URL = "https://raider.io/api/v1"
@@ -95,6 +96,64 @@ class RaiderIoCharacterProfile(RaiderIoCharacter):
     mythic_plus_scores_by_season: list[RaiderIoSeasonScores] = Field(default_factory=list)
 
 
+class RaiderIoRaidProgress(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    summary: str = ""  # "3/9 H"
+
+
+class RaiderIoRaidRank(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    world: int | None = None  # 0 or None: not ranked
+
+
+class RaiderIoGuildRaids(BaseModel):
+    """Raid progress and rankings of a guild, by raid slug (and by difficulty for rankings)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str
+    raid_progression: dict[str, RaiderIoRaidProgress]
+    raid_rankings: dict[str, dict[str, RaiderIoRaidRank]]
+
+
+class _Attempt(BaseModel):
+    model_config = ConfigDict(extra="ignore", validate_by_name=True, validate_by_alias=True)
+
+    overall_percent: float | None = Field(default=None, alias="overallPercent")
+
+
+class _Attempts(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    attempts: list[_Attempt] = Field(default_factory=list)
+
+
+class _CutoffQuantile(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    quantile_min_value: float = Field(alias="quantileMinValue")
+
+
+class _CutoffGroup(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    overall: _CutoffQuantile = Field(alias="all")  # all factions together
+
+
+class _SeasonCutoffs(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    p999: _CutoffGroup
+
+
+class _SeasonCutoffsResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    cutoffs: _SeasonCutoffs
+
+
 def make_client() -> httpx.AsyncClient:
     """Create an HTTP client with a request budget and automatic retries.
 
@@ -105,7 +164,9 @@ def make_client() -> httpx.AsyncClient:
         httpx.AsyncHTTPTransport(),
         limiter=RateLimiter(settings.raider_io_max_requests, settings.raider_io_window_seconds),
     )
-    return httpx.AsyncClient(base_url=BASE_URL, timeout=30, transport=transport)
+    return httpx.AsyncClient(
+        base_url=BASE_URL, timeout=REQUEST_TIMEOUT_SECONDS, transport=transport
+    )
 
 
 def _says_not_found(response: httpx.Response) -> bool:
@@ -186,3 +247,74 @@ async def fetch_character(
         return RaiderIoCharacterProfile.model_validate(payload)
     except ValidationError as error:
         raise RaiderIoError("Unexpected response format from raider.io") from error
+
+
+async def fetch_top_cutoff(client: httpx.AsyncClient, *, season: str, region: str) -> float:
+    """The lowest overall M+ score of the top 0.1% (p999) of a region in a season."""
+    payload = await _get_json(
+        client,
+        "/mythic-plus/season-cutoffs",
+        {"season": season, "region": region},
+        not_found=RaiderIoError(f"No cutoffs for {season} in {region}"),
+    )
+    try:
+        return _SeasonCutoffsResponse.model_validate(
+            payload
+        ).cutoffs.p999.overall.quantile_min_value
+    except ValidationError as error:
+        raise RaiderIoError("Unexpected response format from raider.io") from error
+
+
+async def fetch_guild_raids(
+    client: httpx.AsyncClient, *, region: str, realm: str, name: str
+) -> RaiderIoGuildRaids:
+    """Fetch a guild profile with its raid progress and rankings."""
+    payload = await _get_json(
+        client,
+        "/guilds/profile",
+        {
+            "region": region,
+            "realm": realm,
+            "name": name,
+            "fields": "raid_rankings,raid_progression",
+        },
+        not_found=GuildNotFoundError(f"Guild {name!r} ({region}/{realm}) not found"),
+    )
+    try:
+        return RaiderIoGuildRaids.model_validate(payload)
+    except ValidationError as error:
+        raise RaiderIoError("Unexpected response format from raider.io") from error
+
+
+async def fetch_boss_attempts(
+    client: httpx.AsyncClient,
+    *,
+    raid: str,
+    difficulty: str,
+    region: str,
+    realm: str,
+    guild: str,
+) -> list[float | None]:
+    """The pulls of the boss the guild is progressing now (live tracking, until the kill).
+
+    One item per pull: the boss health left at its end, None when raider.io has no figure.
+    """
+    payload = await _get_json(
+        client,
+        "/live-tracking/guild/boss-attempts",
+        {
+            "raid": raid,
+            "boss": "latest",
+            "difficulty": difficulty,
+            "region": region,
+            "realm": realm,
+            "guild": guild,
+            "period": "until_kill",
+        },
+        not_found=RaiderIoError(f"No boss attempts of {guild!r} in {raid}"),
+    )
+    try:
+        attempts = _Attempts.model_validate(payload).attempts
+    except ValidationError as error:
+        raise RaiderIoError("Unexpected response format from raider.io") from error
+    return [attempt.overall_percent for attempt in attempts]

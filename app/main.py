@@ -10,7 +10,9 @@ from app.integrations.raider_io import make_client
 from app.modules.wow.router import (
     characters_router,
     guilds_router,
+    raids_router,
     sync_runs_router,
+    tournament_router,
     uwf_router,
 )
 
@@ -31,6 +33,8 @@ app.include_router(guilds_router)
 app.include_router(characters_router)
 app.include_router(sync_runs_router)
 app.include_router(uwf_router)
+app.include_router(tournament_router)
+app.include_router(raids_router)
 
 
 @app.get("/health", tags=["system"])

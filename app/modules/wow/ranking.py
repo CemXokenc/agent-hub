@@ -1,0 +1,253 @@
+"""Rankings of characters by Mythic+ score: the general ranking and the tournament lists.
+
+Service layer: reads the database, never commits. Both features share one query
+(`_ranked`), they differ only in the filters and in the score column that is sorted by.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+
+from sqlalchemy import ColumnElement, and_, func, or_, select, tuple_
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
+
+from app.modules.wow.constants import TOURNAMENT_MIN_SCORE
+from app.modules.wow.models import Character, CharacterScore, Guild, Season, SeasonCutoff
+from app.modules.wow.service import get_current_season, get_season
+from app.modules.wow.specs import (
+    Role,
+    UnknownSpecError,
+    canonical_class,
+    dps_spec_keys,
+    spec_index,
+)
+
+
+class UnknownSeasonError(Exception):
+    """The season is not known (no character has scores in it)."""
+
+
+class RankingRequestError(ValueError):
+    """The combination of filters makes no sense."""
+
+
+@dataclass(frozen=True)
+class RankedCharacter:
+    name: str
+    region: str
+    realm_slug: str
+    class_name: str | None
+    active_spec: str | None
+    guild_name: str | None
+    score: float  # the score the list is sorted by
+    score_all: float  # the overall score (what the top 0.1% marker is about)
+    in_top_cutoff: bool
+
+
+@dataclass(frozen=True)
+class Ranking:
+    season: str | None  # None: there are no scores at all yet
+    total: int  # how many characters match, before the limit
+    entries: list[RankedCharacter]
+
+
+class TournamentFormat(StrEnum):
+    THREE_ROLES = "three_roles"  # tank / healer / DPS
+    FOUR_ROLES = "four_roles"  # tank / healer / melee DPS / ranged DPS
+
+
+TOURNAMENT_CATEGORIES: dict[TournamentFormat, tuple[str, ...]] = {
+    TournamentFormat.THREE_ROLES: ("tank", "healer", "dps"),
+    TournamentFormat.FOUR_ROLES: ("tank", "healer", "melee", "ranged"),
+}
+
+
+@dataclass(frozen=True)
+class TournamentCategory:
+    key: str
+    entries: list[RankedCharacter]
+
+
+@dataclass(frozen=True)
+class Tournament:
+    season: str | None
+    guild_name: str
+    categories: list[TournamentCategory]
+
+
+async def _ranked(
+    session: AsyncSession,
+    *,
+    season: Season,
+    score: InstrumentedAttribute[float],
+    min_score: float,
+    conditions: Sequence[ColumnElement[bool]],
+    limit: int,
+) -> tuple[int, list[RankedCharacter]]:
+    """Characters with a score above zero, best first; returns (matching total, top `limit`)."""
+    statement = (
+        select(
+            Character.name,
+            Character.region,
+            Character.realm_slug,
+            Character.class_name,
+            Character.active_spec,
+            Guild.name.label("guild_name"),
+            score.label("score"),
+            CharacterScore.score_all,
+            func.coalesce(CharacterScore.score_all >= SeasonCutoff.score_p999, False).label(
+                "in_top_cutoff"
+            ),
+            func.count().over().label("total"),
+        )
+        .select_from(CharacterScore)
+        .join(Character, Character.id == CharacterScore.character_id)
+        .outerjoin(Guild, Guild.id == Character.guild_id)
+        .outerjoin(
+            SeasonCutoff,
+            and_(
+                SeasonCutoff.season_id == CharacterScore.season_id,
+                SeasonCutoff.region == Character.region,
+            ),
+        )
+        .where(
+            CharacterScore.season_id == season.id,
+            Character.game_version == season.game_version,
+            # raider.io no longer knows these: their scores are stale.
+            Character.missing_since.is_(None),
+            score > 0,
+            score >= min_score,
+            *conditions,
+        )
+        .order_by(score.desc(), Character.id)
+        .limit(limit)
+    )
+    rows = (await session.execute(statement)).all()
+    entries = [
+        RankedCharacter(
+            name=row.name,
+            region=row.region,
+            realm_slug=row.realm_slug,
+            class_name=row.class_name,
+            active_spec=row.active_spec,
+            guild_name=row.guild_name,
+            score=row.score,
+            score_all=row.score_all,
+            in_top_cutoff=row.in_top_cutoff,
+        )
+        for row in rows
+    ]
+    return (rows[0].total if rows else 0), entries
+
+
+async def _find_season(session: AsyncSession, game_version: str, slug: str | None) -> Season | None:
+    if slug is None:
+        return await get_current_season(session, game_version=game_version)
+    season = await get_season(session, game_version=game_version, slug=slug)
+    if season is None:
+        raise UnknownSeasonError(f"Unknown season {slug!r}")
+    return season
+
+
+async def rank_characters(
+    session: AsyncSession,
+    *,
+    game_version: str,
+    season: str | None = None,
+    guild_names: Sequence[str] = (),
+    include_guildless: bool = False,
+    class_name: str | None = None,
+    spec: str | None = None,
+    role: str = "all",
+    min_score: float = 0,
+    limit: int,
+) -> Ranking:
+    """The best characters of a season.
+
+    Sorted by the score of the spec if `spec` is given (it needs the class), else by the score of
+    the role, else by the overall score. No guild names and no `include_guildless` = everyone.
+    """
+    conditions: list[ColumnElement[bool]] = []
+    canonical = canonical_class(class_name) if class_name is not None else None
+    if canonical is not None:
+        conditions.append(func.lower(Character.class_name) == canonical.casefold())
+
+    score: InstrumentedAttribute[float] = CharacterScore.score_all
+    if spec is not None:
+        if canonical is None:
+            raise RankingRequestError("A spec needs a class")
+        score = getattr(CharacterScore, f"score_spec_{spec_index(canonical, spec)}")
+    elif role != "all":
+        score = getattr(CharacterScore, f"score_{Role(role).value}")
+
+    if guild_names or include_guildless:
+        wanted = [func.lower(Guild.name).in_([name.casefold() for name in guild_names])]
+        if include_guildless:
+            wanted.append(Character.guild_id.is_(None))
+        conditions.append(or_(*wanted))
+
+    found = await _find_season(session, game_version, season)
+    if found is None:
+        return Ranking(season=None, total=0, entries=[])
+    total, entries = await _ranked(
+        session, season=found, score=score, min_score=min_score, conditions=conditions, limit=limit
+    )
+    return Ranking(season=found.slug, total=total, entries=entries)
+
+
+async def tournament(
+    session: AsyncSession,
+    *,
+    guild: Guild,
+    tournament_format: TournamentFormat,
+    top: int,
+    season: str | None = None,
+) -> Tournament:
+    """The best players of one guild in every category of the format.
+
+    A character may appear in several lists (a tank and a healer score are separate). Melee and
+    ranged DPS are told apart by the (class, spec) the character plays now, see specs.py.
+    """
+    found = await _find_season(session, guild.game_version, season)
+    if found is None:
+        return Tournament(season=None, guild_name=guild.name, categories=[])
+    of_guild = Character.guild_id == guild.id
+    categories = []
+    for key in TOURNAMENT_CATEGORIES[tournament_format]:
+        conditions = [of_guild]
+        match key:
+            case "tank":
+                score = CharacterScore.score_tank
+            case "healer":
+                score = CharacterScore.score_healer
+            case "dps":
+                score = CharacterScore.score_dps
+            case _:
+                score = CharacterScore.score_dps
+                conditions.append(
+                    tuple_(func.lower(Character.class_name), func.lower(Character.active_spec)).in_(
+                        dps_spec_keys(ranged=key == "ranged")
+                    )
+                )
+        _, entries = await _ranked(
+            session,
+            season=found,
+            score=score,
+            min_score=TOURNAMENT_MIN_SCORE,
+            conditions=conditions,
+            limit=top,
+        )
+        categories.append(TournamentCategory(key=key, entries=entries))
+    return Tournament(season=found.slug, guild_name=guild.name, categories=categories)
+
+
+__all__ = [
+    "Ranking",
+    "RankingRequestError",
+    "TournamentFormat",
+    "UnknownSeasonError",
+    "UnknownSpecError",
+    "rank_characters",
+    "tournament",
+]

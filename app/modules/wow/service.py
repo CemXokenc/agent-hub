@@ -13,12 +13,18 @@ from sqlalchemy import and_, case, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.wow.constants import (
+    CHARACTER_BATCH_SIZE,
+    DEFAULT_PAGE_SIZE,
+    SYNC_RUNS_DEFAULT_LIMIT,
+)
 from app.modules.wow.models import (
     Character,
     CharacterScore,
     CharacterScoreHistory,
     Guild,
     Season,
+    SeasonCutoff,
     SyncRun,
 )
 from app.modules.wow.schemas import CharacterCreate, GuildCreate
@@ -39,10 +45,6 @@ CHARACTER_IDENTITY: list[Any] = [
     Character.realm_slug,
     func.lower(Character.name),
 ]
-
-# asyncpg allows at most 32767 bound parameters per statement. A character row has 7 columns,
-# so we insert in batches instead of one giant statement for a very large guild.
-CHARACTER_BATCH_SIZE = 1000
 
 
 async def upsert_guild(session: AsyncSession, data: GuildCreate) -> Guild:
@@ -96,7 +98,7 @@ async def list_guilds(
     *,
     game_version: str | None = None,
     tracked: bool | None = None,
-    limit: int = 50,
+    limit: int = DEFAULT_PAGE_SIZE,
     offset: int = 0,
 ) -> list[Guild]:
     statement = select(Guild)
@@ -169,7 +171,7 @@ async def list_characters(
     game_version: str | None = None,
     guild_id: int | None = None,
     class_name: str | None = None,
-    limit: int = 50,
+    limit: int = DEFAULT_PAGE_SIZE,
     offset: int = 0,
 ) -> list[Character]:
     statement = select(Character)
@@ -184,7 +186,9 @@ async def list_characters(
     return list(result.scalars())
 
 
-async def list_sync_runs(session: AsyncSession, *, limit: int = 20) -> list[SyncRun]:
+async def list_sync_runs(
+    session: AsyncSession, *, limit: int = SYNC_RUNS_DEFAULT_LIMIT
+) -> list[SyncRun]:
     """Newest runs first. `id` breaks ties between runs that started at the same instant."""
     result = await session.execute(
         select(SyncRun).order_by(SyncRun.started_at.desc(), SyncRun.id.desc()).limit(limit)
@@ -271,6 +275,35 @@ async def list_characters_to_sync(
         )
     result = await session.execute(query.order_by(*queue_order).limit(limit))
     return list(result.scalars())
+
+
+async def get_current_season(session: AsyncSession, *, game_version: str) -> Season | None:
+    """The newest season registered for the game version (the last one raider.io mentioned)."""
+    return await session.scalar(
+        select(Season)
+        .where(Season.game_version == game_version)
+        .order_by(Season.id.desc())
+        .limit(1)
+    )
+
+
+async def get_season(session: AsyncSession, *, game_version: str, slug: str) -> Season | None:
+    return await session.scalar(
+        select(Season).where(Season.game_version == game_version, Season.slug == slug)
+    )
+
+
+async def upsert_cutoff(
+    session: AsyncSession, *, season_id: int, region: str, score: float
+) -> None:
+    """Store the top 0.1% cutoff of a region, replacing the previous value."""
+    statement = insert(SeasonCutoff).values(season_id=season_id, region=region, score_p999=score)
+    await session.execute(
+        statement.on_conflict_do_update(
+            index_elements=[SeasonCutoff.season_id, SeasonCutoff.region],
+            set_={"score_p999": statement.excluded.score_p999, "updated_at": func.now()},
+        )
+    )
 
 
 async def get_or_create_season(session: AsyncSession, *, game_version: str, slug: str) -> int:

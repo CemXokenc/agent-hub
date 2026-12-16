@@ -3,7 +3,7 @@
 The router is thin: parse the request, call the service, return the response.
 """
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
 
@@ -11,8 +11,21 @@ from app.core.database import DbSession
 from app.integrations.dependencies import RaiderIoClient
 from app.integrations.raider_io import CharacterNotFoundError, GuildNotFoundError, RaiderIoError
 from app.modules.auth.dependencies import CurrentUser
-from app.modules.wow import service, uwf
-from app.modules.wow.game_versions import UnsupportedGameVersionError
+from app.modules.wow import raid_progress, ranking, service, uwf
+from app.modules.wow.constants import (
+    API_MAX_LIMIT,
+    DEFAULT_PAGE_SIZE,
+    MAX_SCORE_FILTER,
+    RAID_PROGRESS_DEFAULT_LIMIT,
+    RANKING_DEFAULT_LIMIT,
+    RANKING_MAX_LIMIT,
+    SYNC_RUNS_DEFAULT_LIMIT,
+    TOURNAMENT_DEFAULT_TOP,
+    TOURNAMENT_MAX_TOP,
+)
+from app.modules.wow.game_versions import DEFAULT_VERSION, UnsupportedGameVersionError
+from app.modules.wow.raids import CURRENT_RAID, RAIDS, find_raid
+from app.modules.wow.regions import UnsupportedRegionError, parse_region
 from app.modules.wow.schemas import (
     CharacterAdd,
     CharacterAddResult,
@@ -20,21 +33,30 @@ from app.modules.wow.schemas import (
     GuildAdd,
     GuildAddResult,
     GuildRead,
+    RaidProgressEntryRead,
+    RaidProgressRead,
+    RaidRead,
+    RankingRead,
     SyncRunRead,
+    TournamentRead,
     UwfKillCreate,
     UwfKillRead,
 )
+from app.modules.wow.specs import UnknownClassError, UnknownSpecError
 from app.modules.wow.sync import add_character, sync_guild
+from app.modules.wow.utils import normalize_realm_slug
 
 # Pagination parameters, declared once and reused by every list endpoint.
 # Without a limit, thousands of rows would produce a huge response.
-Limit = Annotated[int, Query(ge=1, le=200)]
+Limit = Annotated[int, Query(ge=1, le=API_MAX_LIMIT)]
 Offset = Annotated[int, Query(ge=0)]
 
 guilds_router = APIRouter(prefix="/guilds", tags=["wow: guilds"])
 characters_router = APIRouter(prefix="/characters", tags=["wow: characters"])
 sync_runs_router = APIRouter(prefix="/sync-runs", tags=["wow: sync"])
 uwf_router = APIRouter(prefix="/uwf", tags=["wow: uwf"])
+tournament_router = APIRouter(prefix="/tournament", tags=["wow: tournament"])
+raids_router = APIRouter(prefix="/raids", tags=["wow: raids"])
 
 
 def _http_error(error: Exception) -> HTTPException:
@@ -67,7 +89,7 @@ async def list_guilds(
     db: DbSession,
     game_version: str | None = None,  # optional filter: ?game_version=retail
     tracked: bool | None = None,  # optional filter: ?tracked=true
-    limit: Limit = 50,
+    limit: Limit = DEFAULT_PAGE_SIZE,
     offset: Offset = 0,
 ) -> list[GuildRead]:
     guilds = await service.list_guilds(
@@ -86,7 +108,7 @@ async def get_guild(guild_id: int, db: DbSession) -> GuildRead:
 
 @guilds_router.get("/{guild_id}/characters", response_model=list[CharacterRead])
 async def list_guild_characters(
-    guild_id: int, db: DbSession, limit: Limit = 50, offset: Offset = 0
+    guild_id: int, db: DbSession, limit: Limit = DEFAULT_PAGE_SIZE, offset: Offset = 0
 ) -> list[CharacterRead]:
     # Distinguish "guild does not exist" (404) from "guild exists but has no characters" ([]).
     if await service.get_guild(db, guild_id) is None:
@@ -123,13 +145,51 @@ async def add_one_character(
     )
 
 
+@characters_router.get("/ranking", response_model=RankingRead)
+async def character_ranking(
+    db: DbSession,
+    game_version: str = DEFAULT_VERSION.value,
+    season: str | None = None,  # raider.io's slug; default: the current season
+    guild: Annotated[list[str] | None, Query()] = None,  # repeatable: ?guild=A&guild=B
+    guildless: bool = False,  # also take characters without a guild
+    class_name: str | None = None,
+    spec: str | None = None,  # needs class_name
+    role: Literal["all", "dps", "healer", "tank"] = "all",
+    min_score: Annotated[float, Query(ge=0, le=MAX_SCORE_FILTER)] = 0,
+    limit: Annotated[int, Query(ge=1, le=RANKING_MAX_LIMIT)] = RANKING_DEFAULT_LIMIT,
+) -> RankingRead:
+    """The best characters of a season, by overall, role or spec score.
+
+    Without `guild` and `guildless` everybody is ranked. `in_top_cutoff` marks characters whose
+    OVERALL score is in the top 0.1% of their region, whichever score the list is sorted by.
+    """
+    try:
+        result = await ranking.rank_characters(
+            db,
+            game_version=game_version,
+            season=season,
+            guild_names=guild or [],
+            include_guildless=guildless,
+            class_name=class_name,
+            spec=spec,
+            role=role,
+            min_score=min_score,
+            limit=limit,
+        )
+    except (UnknownClassError, UnknownSpecError, ranking.RankingRequestError) as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    except ranking.UnknownSeasonError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    return RankingRead.model_validate(result)
+
+
 @characters_router.get("", response_model=list[CharacterRead])
 async def list_characters(
     db: DbSession,
     game_version: str | None = None,  # optional filter: ?game_version=retail
     guild_id: int | None = None,  # optional filter: ?guild_id=1
     class_name: str | None = None,  # optional filter: ?class_name=Mage (case-insensitive)
-    limit: Limit = 50,
+    limit: Limit = DEFAULT_PAGE_SIZE,
     offset: Offset = 0,
 ) -> list[CharacterRead]:
     characters = await service.list_characters(
@@ -144,7 +204,9 @@ async def list_characters(
 
 
 @sync_runs_router.get("", response_model=list[SyncRunRead])
-async def list_sync_runs(db: DbSession, limit: Limit = 20) -> list[SyncRunRead]:
+async def list_sync_runs(
+    db: DbSession, limit: Limit = SYNC_RUNS_DEFAULT_LIMIT
+) -> list[SyncRunRead]:
     """Recent bulk syncs, newest first. Handy to see when the data was last refreshed."""
     runs = await service.list_sync_runs(db, limit=limit)
     return [SyncRunRead.model_validate(run) for run in runs]
@@ -186,3 +248,64 @@ async def delete_uwf_kill(kill_id: int, db: DbSession, _: CurrentUser) -> None:
     if not await uwf.delete_kill(db, kill_id):
         raise HTTPException(status_code=404, detail="Result not found")
     await db.commit()
+
+
+@tournament_router.get("", response_model=TournamentRead)
+async def get_tournament(
+    db: DbSession,
+    region: str,
+    realm: str,
+    guild: str,
+    game_version: str = DEFAULT_VERSION.value,
+    tournament_format: Annotated[
+        ranking.TournamentFormat, Query(alias="format")
+    ] = ranking.TournamentFormat.THREE_ROLES,
+    top: Annotated[int, Query(ge=1, le=TOURNAMENT_MAX_TOP)] = TOURNAMENT_DEFAULT_TOP,
+) -> TournamentRead:
+    """The best players of one guild per role (see `format` for how the roles are split)."""
+    try:
+        found = await service.find_guild(
+            db,
+            game_version=game_version,
+            region=parse_region(region).value,
+            realm_slug=normalize_realm_slug(realm),
+            name=guild,
+        )
+    except UnsupportedRegionError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    if found is None:
+        raise HTTPException(status_code=404, detail="Guild not found")
+    try:
+        result = await ranking.tournament(
+            db, guild=found, tournament_format=tournament_format, top=top
+        )
+    except ranking.UnknownSeasonError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    return TournamentRead.model_validate(result)
+
+
+@raids_router.get("", response_model=list[RaidRead])
+async def list_raids() -> list[RaidRead]:
+    """The raids whose progress is tracked, oldest first."""
+    return [
+        RaidRead(slug=raid.slug, name=raid.name, is_current=raid is CURRENT_RAID) for raid in RAIDS
+    ]
+
+
+@raids_router.get("/progress", response_model=RaidProgressRead)
+async def get_raid_progress(
+    db: DbSession,
+    raid: str | None = None,  # a slug from GET /raids; default: the current raid
+    limit: Limit = RAID_PROGRESS_DEFAULT_LIMIT,
+) -> RaidProgressRead:
+    """Tracked guilds ranked by progress in a raid. Data is refreshed by the worker."""
+    found = CURRENT_RAID if raid is None else find_raid(raid)
+    if found is None:
+        raise HTTPException(status_code=404, detail="Unknown raid")
+    result = await raid_progress.list_raid_progress(db, raid_slug=found.slug, limit=limit)
+    return RaidProgressRead(
+        raid=RaidRead(slug=found.slug, name=found.name, is_current=found is CURRENT_RAID),
+        total=result.total,
+        updated_at=result.updated_at,
+        entries=[RaidProgressEntryRead.model_validate(entry) for entry in result.entries],
+    )
