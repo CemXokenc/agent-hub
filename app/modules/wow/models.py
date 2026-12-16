@@ -34,6 +34,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, TimestampMixin
 from app.modules.wow.game_versions import DEFAULT_VERSION, GameVersion
+from app.modules.wow.raids import RaidDifficulty
 from app.modules.wow.regions import Region
 
 
@@ -164,6 +165,25 @@ class Season(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class SeasonCutoff(Base):
+    """The lowest overall score that is still in the top 0.1% of a region in a season.
+
+    Refreshed daily from raider.io; the rankings compare `score_all` with it.
+    """
+
+    __tablename__ = "season_cutoffs"
+    __table_args__ = (_allowed_values("region", Region),)
+
+    season_id: Mapped[int] = mapped_column(
+        ForeignKey("seasons.id", ondelete="CASCADE"), primary_key=True
+    )
+    region: Mapped[str] = mapped_column(String(8), primary_key=True)
+    score_p999: Mapped[float] = mapped_column(Numeric(7, 1, asdecimal=False))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 def _score_column() -> Mapped[float]:
     # NUMERIC keeps raider.io's one decimal exact, so "did the score change?" is reliable.
     return mapped_column(Numeric(7, 1, asdecimal=False), default=0, server_default="0")
@@ -250,6 +270,39 @@ class SyncRun(Base):
     error: Mapped[str | None] = mapped_column(Text)  # why the whole run was aborted, if it was
     # One entry per failed item; for guilds: {"guild_id": ..., "guild": ..., "error": ...}.
     details: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+
+
+class GuildRaidProgress(Base):
+    """Where a guild stands in a raid: the best difficulty and how many bosses are dead.
+
+    Refreshed by the worker during the raid hours; the commands only read it. A guild with no
+    progress in a raid has no row for it.
+    """
+
+    __tablename__ = "guild_raid_progress"
+    __table_args__ = (
+        _allowed_values("difficulty", RaidDifficulty),
+        CheckConstraint(
+            "bosses_killed >= 0 AND bosses_killed <= bosses_total", name="bosses_valid"
+        ),
+        CheckConstraint("pulls >= 0", name="pulls_valid"),
+        CheckConstraint("best_percent >= 0 AND best_percent <= 100", name="best_percent_valid"),
+    )
+
+    guild_id: Mapped[int] = mapped_column(
+        ForeignKey("guilds.id", ondelete="CASCADE"), primary_key=True
+    )
+    raid_slug: Mapped[str] = mapped_column(String(64), primary_key=True)
+    difficulty: Mapped[str] = mapped_column(String(8))  # a RaidDifficulty value
+    bosses_killed: Mapped[int]
+    bosses_total: Mapped[int]
+    world_rank: Mapped[int | None]  # None: raider.io has not ranked the guild
+    # Pulls and the best boss health left, on the boss being progressed. None: no data / not shown.
+    pulls: Mapped[int | None]
+    best_percent: Mapped[float | None] = mapped_column(Numeric(5, 2, asdecimal=False))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
 
 
 class UwfSeason(Base):
