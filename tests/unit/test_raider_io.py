@@ -7,8 +7,11 @@ from app.integrations.raider_io import (
     CharacterNotFoundError,
     GuildNotFoundError,
     RaiderIoError,
+    fetch_boss_attempts,
     fetch_character,
     fetch_guild,
+    fetch_guild_raids,
+    fetch_top_cutoff,
 )
 
 
@@ -191,3 +194,100 @@ async def test_fetch_character_reads_season_scores() -> None:
     [season] = result.mythic_plus_scores_by_season
     assert season.season == "season-mn-2"
     assert (season.scores.score_all, season.scores.score_spec_2) == (4143.3, 4143.3)
+
+
+async def test_fetch_top_cutoff_reads_the_overall_p999_value() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        body = {
+            "cutoffs": {
+                "p999": {"all": {"quantileMinValue": 3157.5, "quantile": 0.999}, "horde": {}},
+                "p990": {"all": {"quantileMinValue": 2800.0}},
+            }
+        }
+        return httpx.Response(200, json=body)
+
+    async with make_client(httpx.MockTransport(handler)) as client:
+        value = await fetch_top_cutoff(client, season="season-mn-2", region="eu")
+
+    assert value == 3157.5
+    assert seen[0].url.path.endswith("/mythic-plus/season-cutoffs")
+    assert dict(seen[0].url.params) == {"season": "season-mn-2", "region": "eu"}
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(404),
+        httpx.Response(500),
+        httpx.Response(200, json={"cutoffs": {}}),
+        httpx.Response(200, text="<html>"),
+    ],
+)
+async def test_fetch_top_cutoff_failures_are_raider_io_errors(response: httpx.Response) -> None:
+    async with make_client(httpx.MockTransport(lambda _: response)) as client:
+        with pytest.raises(RaiderIoError):
+            await fetch_top_cutoff(client, season="season-mn-2", region="eu")
+
+
+async def test_fetch_guild_raids_reads_progress_and_ranks() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        body = {
+            "name": "Grim",
+            "realm": "Hellscream",
+            "raid_progression": {"tier-mn-1": {"summary": "3/9 H", "total_bosses": 9}},
+            "raid_rankings": {
+                "tier-mn-1": {"heroic": {"world": 120, "region": 20}, "mythic": {"world": 0}}
+            },
+        }
+        return httpx.Response(200, json=body)
+
+    async with make_client(httpx.MockTransport(handler)) as client:
+        raids = await fetch_guild_raids(client, region="eu", realm="hellscream", name="Grim")
+
+    assert raids.raid_progression["tier-mn-1"].summary == "3/9 H"
+    assert raids.raid_rankings["tier-mn-1"]["heroic"].world == 120
+    assert seen[0].url.params["fields"] == "raid_rankings,raid_progression"
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(404),
+        httpx.Response(200, json={"name": "Grim", "raid_progression": {}}),  # no rankings
+    ],
+)
+async def test_fetch_guild_raids_failures(response: httpx.Response) -> None:
+    async with make_client(httpx.MockTransport(lambda _: response)) as client:
+        with pytest.raises(RaiderIoError):
+            await fetch_guild_raids(client, region="eu", realm="hellscream", name="Grim")
+
+
+async def test_fetch_boss_attempts_reads_one_percent_per_pull() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        attempts = [{"overallPercent": 55.5}, {"overallPercent": None}, {"other": 1}]
+        return httpx.Response(200, json={"attempts": attempts})
+
+    async with make_client(httpx.MockTransport(handler)) as client:
+        percents = await fetch_boss_attempts(
+            client, raid="tier-mn-1", difficulty="mythic", region="eu", realm="x", guild="Grim"
+        )
+
+    assert percents == [55.5, None, None]
+    assert dict(seen[0].url.params) == {
+        "raid": "tier-mn-1",
+        "boss": "latest",
+        "difficulty": "mythic",
+        "region": "eu",
+        "realm": "x",
+        "guild": "Grim",
+        "period": "until_kill",
+    }

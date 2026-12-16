@@ -7,7 +7,7 @@ import discord
 import httpx
 import pytest
 
-from app.bots.discord_bot.bot import API_DOWN, Bot
+from app.bots.discord_bot.bot import API_DOWN, Bot, spec_choices
 from app.bots.discord_bot.config import BotSettings
 from app.bots.discord_bot.pagination import Paginator
 from app.bots.discord_bot.replies import RULES_URL, Reply
@@ -17,7 +17,15 @@ from app.bots.discord_bot.roles import TRIGGER, RoleAnswer, role_request_answer
 def make_bot(status: int = 200) -> Bot:
     bot = Bot(BotSettings(discord_token="test", _env_file=None))
     # Replace the transport of the already created client: no real API is involved.
-    bot.http_client._transport = httpx.MockTransport(lambda _: httpx.Response(status, json=[]))
+    empty_ranking = {
+        "raid": {"slug": "raid", "name": "The Raid", "is_current": True},
+        "total": 0,
+        "updated_at": None,
+        "entries": [],
+    }
+    bot.http_client._transport = httpx.MockTransport(
+        lambda _: httpx.Response(status, json=empty_ranking)
+    )
     bot.http_client._mounts = {}  # ignore proxy variables of the machine
     return bot
 
@@ -35,13 +43,13 @@ async def test_a_command_answers_with_an_embed_or_an_apology(status: int, failed
     finally:
         await bot.close()
 
-    assert names == ["about_us", "guilds", "help", "rules", "uwf"]
+    assert names == ["about_us", "guilds", "help", "rank", "rules", "tournament", "uwf"]
     interaction.response.defer.assert_awaited_once()
     sent: Any = interaction.followup.send.await_args
     if failed:
         assert sent.args == (API_DOWN,)
     else:
-        assert sent.kwargs["embed"].title == "Tracked guilds"
+        assert sent.kwargs["embed"].title == "Guilds · The Raid"
 
 
 async def test_buttons_switch_pages_only_for_the_author() -> None:
@@ -94,3 +102,72 @@ async def test_a_wrong_role_request_gets_the_rules() -> None:
 
     message.add_reaction.assert_awaited_once_with("⛔")
     assert message.reply.await_args.args == (RULES_URL,)
+
+
+@pytest.mark.parametrize(("pages", "has_edges"), [(3, False), (4, True), (10, True)])
+async def test_first_and_last_buttons_appear_from_four_pages(pages: int, has_edges: bool) -> None:
+    view = Paginator(Reply("Title", tuple(str(n) for n in range(pages))), owner_id=1)
+    labels = [item.label for item in view.children if isinstance(item, discord.ui.Button)]
+
+    assert labels == (["⏮", "◀", "▶", "⏭"] if has_edges else ["◀", "▶"])
+
+
+async def test_first_and_last_buttons_jump_to_the_ends() -> None:
+    view = Paginator(Reply("Title", tuple(str(n) for n in range(6))), owner_id=1)
+    author = MagicMock()
+    author.response.edit_message = AsyncMock()
+
+    assert view.first.disabled and view.previous.disabled
+    await view.last.callback(author)
+    assert view.page == 5
+    assert view.last.disabled and view.next.disabled and not view.first.disabled
+    await view.first.callback(author)
+    assert view.page == 0
+
+
+def test_spec_suggestions_follow_the_chosen_class() -> None:
+    assert [c.value for c in spec_choices("death knight", "")] == ["Blood", "Frost", "Unholy"]
+    assert [c.value for c in spec_choices("Mage", "FR")] == ["Frost"]
+    assert spec_choices(None, "") == []
+    assert spec_choices("Jedi", "") == []
+
+
+async def test_rank_and_tournament_options_are_named_for_the_user() -> None:
+    bot = make_bot()
+    try:
+        rank: Any = bot.tree.get_command("rank")
+        tournament: Any = bot.tree.get_command("tournament")
+        rank_options = {option.display_name: option for option in rank.parameters}
+        tournament_options = {option.display_name: option for option in tournament.parameters}
+    finally:
+        await bot.close()
+
+    assert list(rank_options) == ["top", "guilds", "class", "spec", "role", "rio"]
+    assert len(rank_options["class"].choices) == 13
+    assert [c.name for c in tournament_options["format"].choices] == [
+        "Tank / Healer / DPS",
+        "Tank / Healer / Melee DPS / Ranged DPS",
+    ]
+    assert rank_options["spec"].autocomplete
+
+
+async def test_raid_suggestions_name_the_newest_raid_first() -> None:
+    raids = [
+        {"slug": "old-raid", "name": "Old Raid", "is_current": False},
+        {"slug": "new-raid", "name": "New Raid", "is_current": True},
+    ]
+    bot = make_bot()
+    bot.http_client._transport = httpx.MockTransport(lambda _: httpx.Response(200, json=raids))
+    try:
+        command: Any = bot.tree.get_command("guilds")
+        autocomplete = command._params["raid"].autocomplete
+        everything = await autocomplete(MagicMock(), "")
+        filtered = await autocomplete(MagicMock(), "old")
+    finally:
+        await bot.close()
+
+    assert [(c.name, c.value) for c in everything] == [
+        ("New Raid", "new-raid"),
+        ("Old Raid", "old-raid"),
+    ]
+    assert [c.value for c in filtered] == ["old-raid"]

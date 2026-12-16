@@ -1,0 +1,181 @@
+"""GET /characters/ranking: filters, the score that is sorted by, the top 0.1% marker."""
+
+from typing import Any
+
+from httpx import AsyncClient
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modules.wow.models import Character
+from app.modules.wow.service import get_or_create_season
+from tests.ranking_data import add_guild, add_player, set_cutoff
+
+
+async def seed(session: AsyncSession) -> None:
+    await get_or_create_season(session, game_version="retail", slug="season-mn-1")  # older
+    fortress = await add_guild(session, "Fortress")
+    other = await add_guild(session, "Other")
+    await add_player(
+        session, "Aaa", guild_id=fortress, class_name="Mage", spec="Frost",
+        score_all=3300, score_dps=3300, score_spec_2=3300,
+    )  # fmt: skip
+    await add_player(
+        session, "Bbb", guild_id=fortress, class_name="Priest", spec="Holy",
+        score_all=3000, score_healer=3000, score_spec_1=3000,
+    )  # fmt: skip
+    await add_player(
+        session, "Ccc", guild_id=other, class_name="Druid", spec="Guardian",
+        score_all=2800, score_tank=2800, score_dps=900, score_spec_2=2800,
+    )  # fmt: skip
+    await add_player(
+        session, "Ddd", guild_id=None, class_name="Warrior", spec="Arms",
+        score_all=2500, score_dps=2500, score_spec_0=2500,
+    )  # fmt: skip
+    await add_player(
+        session, "Low", guild_id=fortress, class_name="Rogue", spec="Outlaw",
+        score_all=1500, score_dps=1500, score_spec_1=1500,
+    )  # fmt: skip
+    # A paladin whose overall score is in the top 0.1%, but whose DPS score is modest.
+    await add_player(
+        session, "Hybrid", guild_id=fortress, class_name="Paladin", spec="Retribution",
+        score_all=3250, score_healer=3250, score_dps=2000, score_spec_2=2000,
+    )  # fmt: skip
+    await add_player(  # an American: no cutoff is stored for us
+        session, "Usa", guild_id=None, class_name="Mage", spec="Fire", region="us",
+        score_all=3500, score_dps=3500, score_spec_1=3500,
+    )  # fmt: skip
+    await add_player(  # a score of an older season must never show up in the current one
+        session, "Aaa", guild_id=fortress, class_name="Mage", spec="Frost", season="season-mn-1",
+        score_all=9000, score_dps=9000,
+    )  # fmt: skip
+    await set_cutoff(session, "eu", 3200)
+    await session.commit()
+
+
+async def ranking(client: AsyncClient, **params: Any) -> dict[str, Any]:
+    response = await client.get("/characters/ranking", params=params)
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def names(body: dict[str, Any]) -> list[str]:
+    return [entry["name"] for entry in body["entries"]]
+
+
+async def test_the_overall_ranking_of_the_current_season(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    await seed(session)
+
+    body = await ranking(client)
+
+    assert body["season"] == "season-mn-2"
+    assert names(body) == ["Usa", "Aaa", "Hybrid", "Bbb", "Ccc", "Ddd", "Low"]
+    assert body["total"] == 7
+    assert body["entries"][1]["score"] == body["entries"][1]["score_all"] == 3300
+    top = {entry["name"] for entry in body["entries"] if entry["in_top_cutoff"]}
+    assert top == {"Aaa", "Hybrid"}  # Usa: no cutoff of its region is known
+
+
+async def test_the_marker_is_about_the_overall_score_not_the_shown_one(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    await seed(session)
+
+    body = await ranking(client, role="dps", guild="fortress", class_name="paladin")
+
+    [hybrid] = body["entries"]
+    assert (hybrid["name"], hybrid["score"], hybrid["score_all"]) == ("Hybrid", 2000, 3250)
+    assert hybrid["in_top_cutoff"] is True
+
+
+async def test_roles_and_specs_choose_the_score_to_sort_by(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    await seed(session)
+
+    healers = await ranking(client, role="healer")
+    tanks = await ranking(client, role="tank")
+    frost_mages = await ranking(client, class_name="MAGE", spec="frost")
+    fire_mages = await ranking(client, class_name="mage", spec="Fire")
+
+    assert [(e["name"], e["score"]) for e in healers["entries"]] == [
+        ("Hybrid", 3250),
+        ("Bbb", 3000),
+    ]
+    assert names(tanks) == ["Ccc"]
+    assert [(e["name"], e["score"]) for e in frost_mages["entries"]] == [("Aaa", 3300)]
+    assert names(fire_mages) == ["Usa"]
+    assert tanks["entries"][0]["class_name"] == "Druid"
+
+
+async def test_guild_filters_ignore_case_and_can_include_guildless(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    await seed(session)
+
+    fortress = await ranking(client, guild="FORTRESS")
+    two = await ranking(client, guild=["fortress", "other"])
+    guildless = await ranking(client, guildless="true")
+    both = await ranking(client, guild="other", guildless="true")
+
+    assert names(fortress) == ["Aaa", "Hybrid", "Bbb", "Low"]
+    assert fortress["entries"][0]["guild_name"] == "Fortress"
+    assert "Ccc" in names(two)
+    assert names(guildless) == ["Usa", "Ddd"]
+    assert guildless["entries"][0]["guild_name"] is None
+    assert names(both) == ["Usa", "Ccc", "Ddd"]
+
+
+async def test_min_score_limit_and_total(client: AsyncClient, session: AsyncSession) -> None:
+    await seed(session)
+
+    body = await ranking(client, min_score=2800, limit=2)
+
+    assert names(body) == ["Usa", "Aaa"]
+    assert body["total"] == 5  # Usa, Aaa, Hybrid, Bbb, Ccc
+
+
+async def test_missing_characters_are_not_ranked(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    await seed(session)
+    await session.execute(
+        update(Character).where(Character.name == "Aaa").values(missing_since=Character.created_at)
+    )
+    await session.commit()
+
+    assert "Aaa" not in names(await ranking(client))
+
+
+async def test_an_older_season_can_be_asked_for(client: AsyncClient, session: AsyncSession) -> None:
+    await seed(session)
+
+    older = await ranking(client, season="season-mn-1")
+    missing = await client.get("/characters/ranking", params={"season": "season-x"})
+
+    assert [(e["name"], e["score"]) for e in older["entries"]] == [("Aaa", 9000)]
+    assert missing.status_code == 404
+
+
+async def test_no_scores_yet(client: AsyncClient) -> None:
+    body = await ranking(client)
+
+    assert body == {"season": None, "total": 0, "entries": []}
+
+
+async def test_bad_requests(client: AsyncClient, session: AsyncSession) -> None:
+    await seed(session)
+    bad: list[dict[str, Any]] = [
+        {"spec": "frost"},  # a spec needs a class
+        {"class_name": "mage", "spec": "holy"},  # the class has no such spec
+        {"class_name": "jedi"},
+        {"role": "bard"},
+        {"limit": 51},
+        {"min_score": -1},
+    ]
+
+    for params in bad:
+        response = await client.get("/characters/ranking", params=params)
+        assert response.status_code == 422, params
