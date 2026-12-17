@@ -48,8 +48,13 @@ Old Discord bot files are a spec only.
   everybody by default (up to 200), in pages of 20 lines.
 - Answers that must be seen at once: /tournament is ONE embed (one background) with a list per
   role, cut with "... and N more" if the lists do not fit 4096 characters. /uwf with an expansion
-  is one embed per season in ONE message (6000 characters); the embeds have different widths, if
-  that bothers, make it one embed too (budget drops to 4096).
+  is one embed per season in ONE message (6000 characters). Discord has no width setting, so every
+  season embed ends with an invisible line of `UWF_PAD_WIDTH` non-breaking spaces + U+200B.
+- Realms: `realm_slug` drops apostrophes and keeps diacritics ("pozzo-delleternità"), in Python
+  (utils.py) and in the database trigger (migration 2654f9f36ce6, irreversible for the data).
+  Guild and character names are stored as raider.io writes them. API answers also carry
+  `realm_name` from app/modules/wow/realms.py (hand-written dictionary, else title-cased slug);
+  sync logs "add it to REALM_NAMES" for a realm it cannot spell.
 - A trophy at the end of a line: /rank = overall score in the top 0.1% of the region (the footer
   shows the cutoff of every region), /guilds = the raid is cleared on mythic.
 
@@ -96,10 +101,12 @@ scores in the DB). Do not run them while the worker is running.
   expected to fit one message, to be confirmed on real data.
 - Worker on Windows after the 127.0.0.1 Redis fix; a full 19k pass; the new schedule; the cron
   times need a real time zone (tzdata) before deploy, and the raid window must be in the owner's.
-- Realm slugs of names with apostrophes: raider.io answers 400 for `quel'thalas` and
-  `pozzo-dell'eternità` (seen in the first per-guild sync). Probably it wants the slug without the
-  apostrophe; not fixed yet. About 14 characters get 403 from raider.io (reason unknown, maybe
-  hidden profiles); they fail on every pass and do not break the run.
+- After migration 2654f9f36ce6: check that the characters which failed with 400 now sync. The
+  raider.io API accepted `quelthalas` and `pozzo-delleternità`; other realms were not tried.
+  Capitalization in REALM_NAMES is checked against raider.io only for these two.
+- The /uwf width is not tried in Discord (desktop and phone); a long padding line may wrap.
+- About 14 characters get 403 from raider.io (reason unknown, maybe hidden profiles); they fail
+  on every pass and do not break the run.
 - arq is in maintenance-only mode. README is outdated.
 
 ## Next
