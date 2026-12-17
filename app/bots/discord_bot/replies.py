@@ -47,7 +47,8 @@ HELP_TEXT = f"""**/guilds** - Raid progress ranking of our guilds: bosses, world
 best %. Refreshed every 20 minutes in the evening (20:00-03:00), the rest of the day you see \
 the last result.
 - `raid`: which raid (default: the current one)
-- `limit`: how many guilds to show
+- `limit`: how many guilds to show (default: all, in pages)
+- {TOP_MARKER} marks the guilds that cleared the whole raid on mythic
 
 **/uwf** - Ukrainian World First: raid ranking history of Ukrainian guilds.
 - `view`: `results` (default), `champions` (guilds that finished 1st at least once) \
@@ -127,7 +128,12 @@ async def guilds_reply(
             parts.append(f"{entry.pulls} pulls")
         if entry.best_percent is not None:
             parts.append(f"{entry.best_percent:g}% best")
-        lines.append(", ".join(parts))
+        line = ", ".join(parts)
+        cleared = (
+            entry.difficulty == RaidDifficulty.MYTHIC and entry.bosses_killed == entry.bosses_total
+        )
+        # At the end of the line, like in /rank: a mythic full clear of the raid.
+        lines.append(f"{line} {TOP_MARKER}" if cleared else line)
     footer = [f"Showing {len(lines)} of {result.total}"] if result.total > len(lines) else []
     if result.updated_at is not None:
         footer.append(f"Updated {age_text(result.updated_at, now or datetime.now(UTC))}")
@@ -320,7 +326,12 @@ async def rank_reply(
         + (f" · Spec: {spec.strip()}" if spec else f" · Role: {role}")
         + f" · Guilds: {guilds.strip()} · RIO ≥ {min_score}"
     )
-    summary = f"{ranking.season} · {TOP_MARKER} top 0.1% by overall rating"
+    cutoffs = ", ".join(
+        f"{region.upper()} {score:g}" for region, score in sorted(ranking.cutoffs.items())
+    )
+    summary = f"{ranking.season} · {TOP_MARKER} top 0.1% by overall rating" + (
+        f": {cutoffs}" if cutoffs else ""
+    )
     return Reply(title, tuple(paginate(lines, header=escape_markdown(header))), summary)
 
 
@@ -337,6 +348,8 @@ def _ranked_line(number: int, entry: RankedCharacterRead, shown_score: str) -> s
 
 
 TournamentFormatChoice = Literal["three_roles", "four_roles"]
+
+TOURNAMENT_SEPARATOR = "\n\n"  # a blank line between the lists of a tournament
 
 _TOURNAMENT_LABELS = {
     "tank": "Tanks",
@@ -363,9 +376,9 @@ async def tournament_reply(
     filled = [category for category in result.categories if category.entries]
     if not filled:
         return Reply(title, ("Nothing found.",))
-    # The lists share the budget of one message: a list that does not fit says so.
-    budget = min(MAX_DESCRIPTION, (EMBED_TOTAL_LIMIT - len(title) - len(summary)) // len(filled))
-    pages = []
+    # All lists are ONE embed (one background); they share its description.
+    budget = (MAX_DESCRIPTION - len(TOURNAMENT_SEPARATOR) * (len(filled) - 1)) // len(filled)
+    sections = []
     for category in filled:
         lines = [
             f"{number}. {escape_markdown(entry.name)} - "
@@ -374,5 +387,5 @@ async def tournament_reply(
             for number, entry in enumerate(category.entries, start=1)
         ]
         header = f"**{_TOURNAMENT_LABELS[category.key]}**"
-        pages.append(fit_lines(header, lines, budget))
-    return Reply(title, tuple(pages), summary, all_at_once=True)
+        sections.append(fit_lines(header, lines, budget))
+    return Reply(title, (TOURNAMENT_SEPARATOR.join(sections),), summary)

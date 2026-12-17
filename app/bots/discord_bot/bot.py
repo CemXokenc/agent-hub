@@ -161,7 +161,7 @@ def _register_commands(tree: app_commands.CommandTree, api: ApiClient) -> None:
     @tree.command(name="guilds", description="Raid progress ranking of our guilds")
     @app_commands.describe(
         raid="Which raid (default: the current one)",
-        limit="How many guilds to show",
+        limit="How many guilds to show (default: all, in pages)",
     )
     async def guilds(
         interaction: discord.Interaction,
