@@ -1,5 +1,7 @@
 # Handoff (stage 14 almost done)
 
+Code map: docs/ARCHITECTURE.md (read it to pick which files to open).
+
 ## Goal
 1. UA WoW community platform: guilds and characters from raider.io (M+ scores, raid progress, UWF
    history, tournaments). One REST API; Discord bot, Telegram bot and website are thin clients.
