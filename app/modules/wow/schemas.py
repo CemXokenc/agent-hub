@@ -7,9 +7,17 @@ describes data going in or out. This keeps the public API independent of the dat
 from datetime import datetime
 from typing import Annotated, Any
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    computed_field,
+)
 
 from app.modules.wow.game_versions import DEFAULT_VERSION, GameVersion
+from app.modules.wow.realms import display_realm_name
 from app.modules.wow.regions import Region, UnsupportedRegionError, parse_region
 from app.modules.wow.utils import normalize_realm_slug
 
@@ -34,6 +42,17 @@ def _normalize_region(value: str) -> str:
 RegionStr = Annotated[str, AfterValidator(_normalize_region)]
 RealmSlug = Annotated[str, AfterValidator(normalize_realm_slug)]
 GameVersionStr = Annotated[str, AfterValidator(_normalize_game_version)]
+
+
+class _WithRealmName(BaseModel):
+    """Adds `realm_name` (for people) next to `realm_slug` (the identifier)."""
+
+    realm_slug: str
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def realm_name(self) -> str:
+        return display_realm_name(self.realm_slug)
 
 
 class GuildAdd(BaseModel):
@@ -62,7 +81,7 @@ class GuildCreate(BaseModel):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
 
-class GuildRead(BaseModel):
+class GuildRead(_WithRealmName):
     """A guild as returned by the API.
 
     Deliberately NOT a subclass of GuildCreate: input rules (normalization, allowed game
@@ -76,7 +95,6 @@ class GuildRead(BaseModel):
     id: int
     game_version: str
     region: str
-    realm_slug: str
     name: str
     is_tracked: bool
     last_synced_at: datetime | None
@@ -95,7 +113,7 @@ class CharacterCreate(BaseModel):
     active_spec: str | None = Field(default=None, max_length=50)
 
 
-class CharacterRead(BaseModel):
+class CharacterRead(_WithRealmName):
     """A character as returned by the API (plain types, see GuildRead)."""
 
     model_config = ConfigDict(from_attributes=True)
@@ -103,7 +121,6 @@ class CharacterRead(BaseModel):
     id: int
     game_version: str
     region: str
-    realm_slug: str
     name: str
     class_name: str | None
     active_spec: str | None
@@ -112,14 +129,13 @@ class CharacterRead(BaseModel):
     updated_at: datetime
 
 
-class RankedCharacterRead(BaseModel):
+class RankedCharacterRead(_WithRealmName):
     """One line of a ranking."""
 
     model_config = ConfigDict(from_attributes=True)
 
     name: str
     region: str
-    realm_slug: str
     class_name: str | None
     active_spec: str | None
     guild_name: str | None
@@ -161,14 +177,13 @@ class RaidRead(BaseModel):
     is_current: bool = False
 
 
-class RaidProgressEntryRead(BaseModel):
+class RaidProgressEntryRead(_WithRealmName):
     """One guild in the ranking of a raid."""
 
     model_config = ConfigDict(from_attributes=True)
 
     guild_name: str
     region: str
-    realm_slug: str
     difficulty: str  # normal, heroic or mythic
     bosses_killed: int
     bosses_total: int
@@ -236,7 +251,7 @@ class UwfKillCreate(BaseModel):
     renamed_to_realm: Annotated[RealmSlug, Field(max_length=64)] | None = None
 
 
-class UwfKillRead(BaseModel):
+class UwfKillRead(_WithRealmName):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -245,10 +260,15 @@ class UwfKillRead(BaseModel):
     season: int
     boss: str
     region: str
-    realm_slug: str
     guild_name: str
     world_rank: int
     pulls: int | None
     progress: str | None
     renamed_to_name: str | None
     renamed_to_realm_slug: str | None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def renamed_to_realm_name(self) -> str | None:
+        slug = self.renamed_to_realm_slug
+        return display_realm_name(slug) if slug else None
