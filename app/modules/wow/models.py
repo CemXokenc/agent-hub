@@ -49,7 +49,9 @@ def _allowed_values(column: str, values: type[StrEnum]) -> CheckConstraint:
 NORMALIZE_REALM_SLUG_FUNCTION = """
 CREATE OR REPLACE FUNCTION normalize_realm_slug() RETURNS trigger AS $$
 BEGIN
-    NEW.realm_slug := lower(replace(btrim(NEW.realm_slug), ' ', '-'));
+    NEW.realm_slug := replace(
+        translate(lower(btrim(NEW.realm_slug)), chr(39) || chr(8217), ''), ' ', '-'
+    );
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql

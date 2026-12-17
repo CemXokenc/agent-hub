@@ -4,14 +4,15 @@ import unicodedata
 
 
 def normalize_realm_slug(value: str) -> str:
-    """Turn a realm name into a slug: "Tarren Mill" -> "tarren-mill".
+    """Turn a realm name into a slug: "Tarren Mill" -> "tarren-mill", "Quel'Thalas" -> "quelthalas".
+
+    Apostrophes are dropped (raider.io answers 400 for them), diacritics are kept.
+    The database trigger in models.py applies the same rule.
 
     One function used by every schema that has a realm, so guilds and characters
     always end up with the same representation of the same realm.
-
-    TODO: verify against how raider.io writes realms with apostrophes and diacritics.
     """
-    return value.strip().lower().replace(" ", "-")
+    return value.strip().lower().replace("'", "").replace("\u2019", "").replace(" ", "-")
 
 
 def realm_key(value: str) -> str:
