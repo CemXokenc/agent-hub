@@ -50,6 +50,7 @@ class Ranking:
     season: str | None  # None: there are no scores at all yet
     total: int  # how many characters match, before the limit
     entries: list[RankedCharacter]
+    cutoffs: dict[str, float]  # region -> the lowest overall score of the top 0.1%
 
 
 class TournamentFormat(StrEnum):
@@ -189,11 +190,18 @@ async def rank_characters(
 
     found = await _find_season(session, game_version, season)
     if found is None:
-        return Ranking(season=None, total=0, entries=[])
+        return Ranking(season=None, total=0, entries=[], cutoffs={})
     total, entries = await _ranked(
         session, season=found, score=score, min_score=min_score, conditions=conditions, limit=limit
     )
-    return Ranking(season=found.slug, total=total, entries=entries)
+    cutoffs = await session.execute(
+        select(SeasonCutoff.region, SeasonCutoff.score_p999).where(
+            SeasonCutoff.season_id == found.id
+        )
+    )
+    return Ranking(
+        season=found.slug, total=total, entries=entries, cutoffs=dict(cutoffs.tuples().all())
+    )
 
 
 async def tournament(

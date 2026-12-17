@@ -134,6 +134,8 @@ class RankingRead(BaseModel):
     season: str | None  # None: no scores have been collected yet
     total: int  # how many characters match the filters, before the limit
     entries: list[RankedCharacterRead]
+    # region -> the lowest overall score of the top 0.1% (what in_top_cutoff is compared with)
+    cutoffs: dict[str, float] = Field(default_factory=dict)
 
 
 class TournamentCategoryRead(BaseModel):
