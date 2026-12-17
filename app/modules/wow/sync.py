@@ -15,6 +15,7 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import cache
 from typing import Any
 
 import httpx
@@ -41,6 +42,7 @@ from app.modules.wow.game_versions import DEFAULT_VERSION, SYNCABLE_VERSIONS, en
 from app.modules.wow.models import Character, Guild, SyncRun, SyncStatus
 from app.modules.wow.raid_progress import upsert_raid_progress
 from app.modules.wow.raids import CURRENT_RAID, RAIDS, parse_summary, summarize_attempts
+from app.modules.wow.realms import display_realm_name, matches_display_name
 from app.modules.wow.regions import Region, parse_region
 from app.modules.wow.schemas import CharacterCreate, GuildCreate
 from app.modules.wow.service import (
@@ -71,10 +73,22 @@ class SyncResult:
     characters_saved: int
 
 
+@cache  # one warning per realm and process, not one per character
+def _check_realm_name(name: str) -> None:
+    if not matches_display_name(name):
+        logger.warning(
+            "Realm %r would be shown as %r: add it to REALM_NAMES in realms.py",
+            name,
+            display_realm_name(normalize_realm_slug(name)),
+        )
+
+
 def _characters_from_profile(
     game_version: str, region: str, profile: RaiderIoGuild
 ) -> list[CharacterCreate]:
     """Translate raider.io's shape into our own schema; this is the anti-corruption boundary."""
+    for member in profile.members:
+        _check_realm_name(member.character.realm)
     return [
         CharacterCreate(
             game_version=game_version,
@@ -109,6 +123,7 @@ async def sync_guild(
     """
     ensure_syncable(game_version)
     region = parse_region(region).value
+    realm = normalize_realm_slug(realm)
     profile = await fetch_guild(client, region=region, realm=realm, name=name)
 
     # Use the canonical name returned by raider.io, not what the user typed. Combined with the
@@ -231,7 +246,9 @@ async def add_character(
     """
     ensure_syncable(game_version)
     region = parse_region(region).value
-    profile = await fetch_character(client, region=region, realm=realm, name=name)
+    profile = await fetch_character(
+        client, region=region, realm=normalize_realm_slug(realm), name=name
+    )
 
     # Identity comes from raider.io's canonical realm and name, not from what was typed, so
     # "mdsl" on "tarren mill" finds the same row as "Mdsl" on "Tarren Mill".
@@ -584,6 +601,7 @@ async def _apply_profile(
     session: AsyncSession, character: Character, profile: RaiderIoCharacterProfile
 ) -> None:
     """Update a STORED character from its profile. Its identity (realm, name) is not changed."""
+    _check_realm_name(profile.realm)
     if profile.name.lower() == character.name.lower():
         character.name = profile.name  # only the capitalization can differ
     character.class_name = profile.class_name or character.class_name
