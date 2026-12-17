@@ -92,3 +92,18 @@ async def test_character_response_shape(client: AsyncClient, session: AsyncSessi
 async def test_characters_pagination_validation(client: AsyncClient) -> None:
     assert (await client.get("/characters", params={"limit": 0})).status_code == 422
     assert (await client.get("/characters", params={"limit": 201})).status_code == 422
+
+
+async def test_character_has_a_realm_name_for_people(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    await upsert_characters(
+        session, None, [CharacterCreate(region="eu", realm_slug="Quel'Thalas", name="Dana")]
+    )
+    await session.commit()
+
+    response = await client.get("/characters")
+
+    assert response.status_code == 200
+    [character] = response.json()
+    assert (character["realm_slug"], character["realm_name"]) == ("quelthalas", "Quel'Thalas")

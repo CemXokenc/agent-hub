@@ -9,7 +9,12 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bots.discord_bot.api import ApiClient, ApiError
-from app.bots.discord_bot.constants import EMBED_TOTAL_LIMIT, MAX_DESCRIPTION, MAX_LINES
+from app.bots.discord_bot.constants import (
+    EMBED_TOTAL_LIMIT,
+    MAX_DESCRIPTION,
+    MAX_LINES,
+    UWF_PAD_WIDTH,
+)
 from app.bots.discord_bot.pagination import build_embeds
 from app.bots.discord_bot.replies import (
     HELP_TEXT,
@@ -250,7 +255,8 @@ async def test_replies_work_with_the_real_api(client: AsyncClient, session: Asyn
     assert newest.startswith("**Midnight · Season 1** - Midnight Falls")
     assert newest.index("First") < newest.index("Old")
     assert "200 rank → New" in newest
-    assert older.pages == (oldest,)
+    [only] = older.pages
+    assert only.rpartition("\n")[0] == oldest  # plus the invisible line that sets the width
     assert older.all_at_once
     assert champions.pages[0].splitlines() == [
         "1. **First** - wins: 1",
@@ -291,7 +297,10 @@ async def test_an_expansion_shows_all_its_seasons_at_once(
         "**Midnight · Season 3** - Boss 3",
     ]
     # 60 long lines per season cannot fit: every season is cut, and says how much is missing.
-    assert all(page.splitlines()[-1].startswith("… and ") for page in reply.pages)
+    assert all(page.splitlines()[-2].startswith("… and ") for page in reply.pages)
+    # The same invisible last line makes all embeds equally wide, and it fits the budget.
+    padding = "\u00a0" * UWF_PAD_WIDTH + "\u200b"
+    assert [page.splitlines()[-1] for page in reply.pages] == [padding] * 3
     assert len(embeds) == 3
     assert sum(len(embed) for embed in embeds) <= EMBED_TOTAL_LIMIT
     assert embeds[0].title == reply.title

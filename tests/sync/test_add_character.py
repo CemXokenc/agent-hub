@@ -154,3 +154,16 @@ async def test_an_unsupported_region_is_rejected_before_any_request(session: Asy
             await add_character(session, client, region="kr", realm="x", name="Mdsl")
 
     assert requests == []
+
+
+async def test_apostrophes_are_dropped_from_the_request_and_the_stored_realm(
+    session: AsyncSession, caplog: pytest.LogCaptureFixture
+) -> None:
+    client, requests = raider_io({**MDSL, "realm": "Quel'Thalas"})
+
+    async with client:
+        result = await add_character(session, client, region="eu", realm="Quel'Thalas", name="Mdsl")
+
+    assert requests[0].url.params["realm"] == "quelthalas"
+    assert result.character.realm_slug == "quelthalas"
+    assert "add it to REALM_NAMES" not in caplog.text  # it is already listed
