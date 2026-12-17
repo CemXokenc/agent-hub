@@ -25,7 +25,7 @@ from app.modules.wow.raids import CURRENT_RAID, RaidDifficulty
 from app.modules.wow.schemas import GuildCreate, UwfKillCreate
 from app.modules.wow.service import track_guilds, upsert_guild
 from app.modules.wow.uwf import import_kills
-from tests.ranking_data import add_guild, add_player, set_cutoff
+from tests.ranking_data import add_guild, add_player, add_player_with, set_cutoff
 
 
 def fake_api(handler: httpx.MockTransport) -> ApiClient:
@@ -63,6 +63,34 @@ async def test_guilds_reply_shows_progress_rank_pulls_and_best_percent() -> None
 
     assert reply.title == "Guilds · The Raid"
     assert reply.pages == ("1. **Grim**, Tarren Mill, 3/9 H, 120 rank, 45 pulls, 12.5% best",)
+    assert reply.summary == "Updated 12 min ago"
+
+
+@pytest.mark.parametrize(
+    ("difficulty", "killed", "marked"),
+    [("mythic", 9, True), ("mythic", 8, False), ("heroic", 9, False)],
+)
+async def test_guilds_reply_marks_a_full_mythic_clear_at_the_end(
+    difficulty: str, killed: int, marked: bool
+) -> None:
+    row = progress(difficulty=difficulty, bosses_killed=killed, pulls=None, best_percent=None)
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=row))
+
+    reply = await guilds_reply(fake_api(transport), limit=10, now=NOW)
+
+    assert reply.pages[0].endswith(" 🏆") is marked
+
+
+async def test_guilds_reply_is_paginated_when_there_are_many_guilds() -> None:
+    body = progress()
+    body["entries"] = [{**body["entries"][0], "guild_name": f"Guild {n}"} for n in range(45)]
+    body["total"] = 45
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=body))
+
+    reply = await guilds_reply(fake_api(transport), limit=200, now=NOW)
+
+    assert len(reply.pages) == 3  # 20 + 20 + 5 lines
+    assert reply.pages[1].startswith("21. **Guild 20**")
     assert reply.summary == "Updated 12 min ago"
 
 
@@ -307,7 +335,7 @@ async def test_rank_reply_marks_the_top_at_the_end_of_the_line(
     assert lines[2] == "2. **Bbb** (\\*Other\\*, Howling Fjord) - Holy Priest - RIO all: 3000.0"
     assert lines[3] == "3. **Ccc** (no guild, Howling Fjord) - Arms Warrior - RIO all: 2500.0"
     assert len(lines) == 4  # Ddd is below the minimal rating
-    assert reply.summary == "season-mn-2 · 🏆 top 0.1% by overall rating"
+    assert reply.summary == "season-mn-2 · 🏆 top 0.1% by overall rating: EU 3200"
     assert not reply.all_at_once
 
 
@@ -350,7 +378,7 @@ async def test_rank_reply_explains_a_wrong_spec_without_asking_the_api() -> None
     assert unknown.pages == ("Unknown class 'jedi'.",)
 
 
-async def test_tournament_reply_has_one_embed_per_filled_list(
+async def test_tournament_reply_is_one_embed_with_a_list_per_role(
     client: AsyncClient, session: AsyncSession
 ) -> None:
     await seed_scores(session)
@@ -359,15 +387,47 @@ async def test_tournament_reply_has_one_embed_per_filled_list(
     four = await tournament_reply(ApiClient(client), top=15, tournament_format="four_roles")
 
     assert reply.title == "Tournament · Фортеця"
-    assert reply.all_at_once
-    # Bbb plays another guild, Ccc has none: only the guild's DPS and tank are listed.
+    # ONE page = one embed = one background. Bbb plays another guild, Ccc has none.
+    assert not reply.all_at_once
     assert reply.pages == (
-        "**Tanks**\n1. Ddd - Guardian Druid - 1500.0",
-        "**DPS**\n1. Aaa - Frost Mage - 3300.0",
+        "**Tanks**\n1. Ddd - Guardian Druid - 1500.0\n\n**DPS**\n1. Aaa - Frost Mage - 3300.0",
     )
-    assert [page.splitlines()[0] for page in four.pages] == ["**Tanks**", "**Ranged DPS**"]
+    assert [line for line in four.pages[0].splitlines() if line.startswith("**")] == [
+        "**Tanks**",
+        "**Ranged DPS**",
+    ]
     assert reply.summary == "season-mn-2 · lowest rating: 1000"
+    assert len(build_embeds(reply)) == 1
+
+
+async def test_four_long_tournament_lists_fit_into_one_embed(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    fortress = await add_guild(session, "Фортеця")
+    roles = [
+        ("Druid", "Guardian", "score_tank"),
+        ("Priest", "Holy", "score_healer"),
+        ("Death Knight", "Frost", "score_dps"),
+        ("Mage", "Frost", "score_dps"),
+    ]
+    for class_name, spec, column in roles:
+        for number in range(25):
+            await add_player_with(
+                session,
+                f"{spec[:2]}{class_name[:2]}Player{number:02}",
+                guild_id=fortress,
+                class_name=class_name,
+                spec=spec,
+                scores={"score_all": 2000 + number, column: 2000 + number},
+            )
+    await session.commit()
+
+    reply = await tournament_reply(ApiClient(client), top=20, tournament_format="four_roles")
+
+    assert len(reply.pages) == 1
+    assert len(reply.pages[0]) <= MAX_DESCRIPTION
     assert sum(len(embed) for embed in build_embeds(reply)) <= EMBED_TOTAL_LIMIT
+    assert reply.pages[0].count("**Melee DPS**") == reply.pages[0].count("**Ranged DPS**") == 1
 
 
 async def test_a_tournament_without_data_says_so(

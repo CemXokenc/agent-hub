@@ -71,6 +71,7 @@ async def test_the_overall_ranking_of_the_current_season(
     body = await ranking(client)
 
     assert body["season"] == "season-mn-2"
+    assert body["cutoffs"] == {"eu": 3200.0}  # what the marker is compared with
     assert names(body) == ["Usa", "Aaa", "Hybrid", "Bbb", "Ccc", "Ddd", "Low"]
     assert body["total"] == 7
     assert body["entries"][1]["score"] == body["entries"][1]["score_all"] == 3300
@@ -162,7 +163,7 @@ async def test_an_older_season_can_be_asked_for(client: AsyncClient, session: As
 async def test_no_scores_yet(client: AsyncClient) -> None:
     body = await ranking(client)
 
-    assert body == {"season": None, "total": 0, "entries": []}
+    assert body == {"season": None, "total": 0, "entries": [], "cutoffs": {}}
 
 
 async def test_bad_requests(client: AsyncClient, session: AsyncSession) -> None:

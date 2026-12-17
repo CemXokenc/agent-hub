@@ -44,13 +44,18 @@ Old Discord bot files are a spec only.
 - Run: API first, then `uv run python -m app.bots.discord_bot.bot`.
 - Commands: /guilds, /rank, /tournament, /uwf, /about_us, /rules, /help + the role request reply.
   tournament_custom was dropped (obsolete).
-- Long answers: one message with page buttons (first/last buttons from 4 pages). Answers that must
-  be seen at once (/uwf with an expansion, /tournament) are several embeds of ONE message, cut with
-  "... and N more" if they do not fit Discord limits (6000 characters per message).
+- Long answers: one message with page buttons (first/last buttons from 4 pages). /guilds shows
+  everybody by default (up to 200), in pages of 20 lines.
+- Answers that must be seen at once: /tournament is ONE embed (one background) with a list per
+  role, cut with "... and N more" if the lists do not fit 4096 characters. /uwf with an expansion
+  is one embed per season in ONE message (6000 characters); the embeds have different widths, if
+  that bothers, make it one embed too (budget drops to 4096).
+- A trophy at the end of a line: /rank = overall score in the top 0.1% of the region (the footer
+  shows the cutoff of every region), /guilds = the raid is cleared on mythic.
 
 ### API added in stage 14
 - `GET /characters/ranking` (season, guild (repeatable), guildless, class_name, spec, role,
-  min_score, limit): sorted by the spec, role or overall score; `in_top_cutoff` = the OVERALL score
+  min_score, limit): sorted by the spec, role or overall score; `cutoffs` = region -> the top 0.1% cutoff; `in_top_cutoff` = the OVERALL score
   is in the top 0.1% of the region (whatever is shown). Missing characters are not ranked.
 - `GET /tournament` (region, realm, guild, format = three_roles | four_roles, top <= 20): best
   players of one guild per role, min role score 1000; melee/ranged by (class, spec); one
@@ -91,7 +96,10 @@ scores in the DB). Do not run them while the worker is running.
   expected to fit one message, to be confirmed on real data.
 - Worker on Windows after the 127.0.0.1 Redis fix; a full 19k pass; the new schedule; the cron
   times need a real time zone (tzdata) before deploy, and the raid window must be in the owner's.
-- Realm slugs of names with apostrophes may differ between sources ("quelthalas"/"quel'thalas").
+- Realm slugs of names with apostrophes: raider.io answers 400 for `quel'thalas` and
+  `pozzo-dell'eternità` (seen in the first per-guild sync). Probably it wants the slug without the
+  apostrophe; not fixed yet. About 14 characters get 403 from raider.io (reason unknown, maybe
+  hidden profiles); they fail on every pass and do not break the run.
 - arq is in maintenance-only mode. README is outdated.
 
 ## Next

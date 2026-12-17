@@ -171,3 +171,30 @@ async def test_raid_suggestions_name_the_newest_raid_first() -> None:
         ("Old Raid", "old-raid"),
     ]
     assert [c.value for c in filtered] == ["old-raid"]
+
+
+async def test_guilds_shows_everybody_by_default() -> None:
+    asked: list[httpx.QueryParams] = []
+    empty = {
+        "raid": {"slug": "raid", "name": "The Raid", "is_current": True},
+        "total": 0,
+        "updated_at": None,
+        "entries": [],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.params)
+        return httpx.Response(200, json=empty)
+
+    bot = make_bot()
+    bot.http_client._transport = httpx.MockTransport(handler)
+    interaction = MagicMock()
+    interaction.response.defer = AsyncMock()
+    interaction.followup.send = AsyncMock()
+    try:
+        command: Any = bot.tree.get_command("guilds")
+        await command.callback(interaction)
+    finally:
+        await bot.close()
+
+    assert asked[0]["limit"] == "200"  # the most the API gives: pages are made by the bot
