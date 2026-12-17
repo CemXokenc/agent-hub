@@ -23,6 +23,7 @@ from app.bots.discord_bot.constants import (
     NO_GUILD_WORD,
     TOP_MARKER,
     TOURNAMENT_GUILD,
+    UWF_PAD_WIDTH,
 )
 from app.modules.wow.constants import TOURNAMENT_MIN_SCORE
 from app.modules.wow.game_versions import DEFAULT_VERSION
@@ -119,7 +120,7 @@ async def guilds_reply(
         letter = LETTER_OF_DIFFICULTY[RaidDifficulty(entry.difficulty)]
         parts = [
             f"{number}. **{escape_markdown(entry.guild_name)}**",
-            escape_markdown(_realm_name(entry.realm_slug)),
+            escape_markdown(entry.realm_name),
             f"{entry.bosses_killed}/{entry.bosses_total} {letter}",
         ]
         if entry.world_rank:
@@ -197,10 +198,6 @@ async def uwf_reply(
     return Reply(f"{title} · Guild statistics", tuple(paginate(lines)))
 
 
-def _realm_name(slug: str) -> str:
-    return slug.replace("-", " ").title()
-
-
 def _expansion_reply(title: str, seasons: Sequence[Sequence[UwfKillRead]]) -> Reply:
     """All seasons of one expansion in one message, the first season on top.
 
@@ -210,7 +207,11 @@ def _expansion_reply(title: str, seasons: Sequence[Sequence[UwfKillRead]]) -> Re
     summary = "Oldest season first"
     # The embeds of a message share one budget; the title and the footer take their part of it.
     budget = (EMBED_TOTAL_LIMIT - len(title) - len(summary)) // len(seasons)
-    pages = tuple(_season_page(rows, min(budget, MAX_DESCRIPTION)) for rows in seasons)
+    # Discord has no embed width setting: the widest line decides it. So every embed ends with an
+    # invisible line of the same width. The zero-width space keeps it from being trimmed.
+    padding = "\n" + "\u00a0" * UWF_PAD_WIDTH + "\u200b"
+    limit = min(budget, MAX_DESCRIPTION) - len(padding)
+    pages = tuple(_season_page(rows, limit) + padding for rows in seasons)
     return Reply(title, pages, summary, all_at_once=True)
 
 
@@ -246,7 +247,7 @@ def _season_lines(rows: Sequence[UwfKillRead]) -> list[str]:
     for place, kill in enumerate(rows, start=1):
         parts = [
             f"{place}. **{escape_markdown(kill.guild_name)}**",
-            escape_markdown(_realm_name(kill.realm_slug)),
+            escape_markdown(kill.realm_name),
         ]
         if kill.progress:
             parts.append(escape_markdown(kill.progress))
@@ -256,8 +257,8 @@ def _season_lines(rows: Sequence[UwfKillRead]) -> list[str]:
         line = ", ".join(parts)
         if kill.renamed_to_name:
             line += f" → {escape_markdown(kill.renamed_to_name)}"
-            if kill.renamed_to_realm_slug:
-                line += f", {escape_markdown(_realm_name(kill.renamed_to_realm_slug))}"
+            if kill.renamed_to_realm_name:
+                line += f", {escape_markdown(kill.renamed_to_realm_name)}"
         lines.append(line)
     return lines
 
@@ -337,7 +338,7 @@ async def rank_reply(
 
 def _ranked_line(number: int, entry: RankedCharacterRead, shown_score: str) -> str:
     guild = escape_markdown(entry.guild_name) if entry.guild_name else "no guild"
-    realm = escape_markdown(_realm_name(entry.realm_slug))
+    realm = escape_markdown(entry.realm_name)
     playing = " ".join(part for part in (entry.active_spec, entry.class_name) if part)
     line = (
         f"{number}. **{escape_markdown(entry.name)}** ({guild}, {realm}) - "

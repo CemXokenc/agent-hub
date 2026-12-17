@@ -28,6 +28,10 @@ UWF_MAX_SEASON = 20
 # Room kept for the "... and N more" note at the end of a season that had to be cut.
 MORE_NOTE_RESERVE = 20
 
+# /uwf with an expansion: the number of non-breaking spaces in the invisible last line of every
+# embed, so that all of them are equally wide. The font is proportional: tune it by eye.
+UWF_PAD_WIDTH = 120
+
 # The "first" and "last" page buttons appear from this number of pages.
 FIRST_LAST_MIN_PAGES = 4
 
