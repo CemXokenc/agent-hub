@@ -36,16 +36,17 @@ Old Discord bot files are a spec only.
 - UWF history (uwf_seasons, uwf_kills), scripts.import_uwf. Results are added by hand.
 - Worker (ARQ): guilds 05:30, all characters 00/06/12/18 (5 h timeout), machine local time.
   One worker only (max_jobs = 1); do not run the sync scripts at the same time.
-  This schedule is replaced by the one below.
+  This schedule was replaced by the one of stage 14 (decision 7); the code is in
+  app/worker_constants.py.
 
 ## Stage 14: Discord bot (in progress)
 - app/bots/discord_bot: thin API client (config, api, replies, roles, pagination, bot). No database
   access; own settings (DISCORD_TOKEN, optional DISCORD_GUILD_ID, API_URL). discord.py 2.7.
-- Done: /guilds (only a list of tracked guilds, to be replaced), /uwf (results, champions, stats),
-  /about_us, /rules, /help, the role request auto-reply. Long answers are one message with page
+- Done: /guilds (raid progression ranking), /rank, /tournament, /uwf (results, champions,
+  stats), /about_us, /rules, /help, the role request auto-reply. Long answers are one message with page
   buttons; "first" / "last" page buttons appear from 4 pages. /uwf with an expansion shows all
-  its seasons in one message, season 1 on top (no pagination). The commands that work were tried
-  on a server by the owner.
+  its seasons in one message, season 1 on top (no pagination). All slash commands were tried
+  on a server by the owner and work as agreed.
 - All bot texts are English (the role request trigger stays Ukrainian).
 - The bot needs the privileged "Message Content Intent" enabled in the Developer Portal.
 - Run: API first, then `uv run python -m app.bots.discord_bot.bot`.
@@ -68,7 +69,9 @@ Old Discord bot files are a spec only.
    (raid slug, difficulty, killed/total, world rank, pulls, best %, updated_at) and refreshed by
    the worker, never by the command itself (about 200 raider.io requests per refresh). Refresh
    every 20 minutes between 20:00 and 02:40, ALL guilds each cycle (no skipping requests: fresh
-   data in the raid window is the point); outside the window the stored data is served. The embed
+   data in the raid window is the point); outside the window the stored data is served.
+   Done: table `guild_raid_progress`, `GET /raids` and `GET /raids/progress`, the raids are listed
+   in raids.py (the LAST one is the current raid). The embed
    footer shows how old the data is. Pulls and best % come from raider.io live-tracking
    boss-attempts (the owner verified the endpoint); keep the guards of the old code, make them
    cleaner, no `100.0` sentinel for "no data" (use NULL). The raid comes from a slug, not from
@@ -77,9 +80,11 @@ Old Discord bot files are a spec only.
    bot only passes parameters. Spec is chosen by name (autocomplete); the (class, spec) -> raider.io
    spec index map lives in code. The top 0.1% marker is the trophy emoji at the END of the line (so
    the layout is not broken): the character's OVERALL score >= the cutoff, whatever column is
-   shown. The footer has a legend. Cutoffs: table `season_cutoffs` (season, region, value,
-   updated_at), refreshed daily at 07:00 by the worker. "Current season" = the latest row of
-   `seasons` (assumption, not verified on real data).
+   shown. The footer has a legend. Cutoffs: table `season_cutoffs` (season_id FK to
+   `seasons`, region, score_p999, updated_at; PK season_id + region), refreshed daily at 07:00 by
+   the worker (`sync_season_cutoffs`; a failed region keeps its old value). "Current season" =
+   the newest row of `seasons` of the game version (confirmed in use by the owner). Known
+   limit: when a new season appears, /rank shows no top 0.1% markers until the next 07:00 run.
 6. **/tournament.** A separate route; the query itself is a function in service.py shared with
    /rank; grouping by role and melee/ranged lives in the service, not in the bot. The guild is a
    named constant in the bot's constants: eu / howling-fjord / "Фортеця" (check the exact name
@@ -103,10 +108,12 @@ Old Discord bot files are a spec only.
 
 ### Order of work
 1. ~~Bot: first/last page buttons and /uwf with an expansion.~~ Done, verified by the owner.
-2. Scores in the API, /rank, season cutoffs (migration, integration, worker job).
-3. /tournament (remove tournament_custom).
-4. Raid progress (migration, integration, use case in sync.py, worker job, endpoint) and /guilds.
-5. Constants refactor (separate commit), then update this file.
+2. ~~Scores in the API, /rank, season cutoffs (migration, integration, worker job).~~ Done,
+   verified by the owner.
+3. ~~/tournament (remove tournament_custom).~~ Done, verified by the owner.
+4. ~~Raid progress (migration, integration, use case in sync.py, worker job, endpoint) and
+   /guilds.~~ Done, verified by the owner.
+5. Constants refactor (separate commit), then update this file. NEXT.
 
 ## Schema normalization (decided, no migration)
 Audit of models.py: target level 3NF, the schema already meets it. Deliberate exceptions and
@@ -121,10 +128,11 @@ Revisit only if a raid reference or realm data has to be stored in the database.
   migration of 17.12. Other realms with apostrophes are not checked one by one.
 - arq is in maintenance-only mode. Schedule needs a real time zone (tzdata) before deploy; the
   raid window 20:00-02:40 must be in the owner's time zone.
+- A new season: cutoffs (and so the top 0.1% markers) arrive only with the next 07:00 run.
 - README is outdated.
 
 ## Next
-14. Finish the Discord bot (see above). Scores are not exposed by the API yet.
+14. Finish the Discord bot: only the constants refactor (step 5) is left.
     Then Telegram bot, website (Jinja2 + HTMX), Oracle deploy (Dockerfile, compose, Caddy).
 15+. Assistant: orchestrator (Pydantic AI), modules as MCP servers, approvals for risky actions,
     reminders, Telegram channel reader, free cloud LLMs with fallback (never private data), local
