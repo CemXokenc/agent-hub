@@ -120,6 +120,70 @@ async def test_missing_character_is_marked_and_later_recovers(session_factory: F
     assert (await stored(session_factory)).missing_since is None
 
 
+def private() -> httpx.Response:
+    return httpx.Response(
+        403, json={"statusCode": 403, "error": "Forbidden", "message": "Profile is private"}
+    )
+
+
+async def test_a_private_profile_is_not_a_failure(session_factory: Factory) -> None:
+    await add(session_factory, "Hidden", "Kodidru")
+
+    async with fake(private(), ok()) as client:
+        run = await sync_characters(session_factory, client)
+
+    assert run.status == SyncStatus.SUCCESS
+    assert (run.items_ok, run.items_failed, run.details) == (2, 0, [])
+    hidden = await stored(session_factory, "Hidden")
+    assert hidden.sync_attempted_at is not None  # asked, so it goes to the back of the queue
+    assert (hidden.last_synced_at, hidden.missing_since) == (None, None)
+    assert (await stored(session_factory)).last_synced_at is not None
+
+
+async def test_private_profiles_never_abort_the_run(session_factory: Factory) -> None:
+    await add(session_factory, "A1", "A2", "A3", "Kodidru")
+
+    async with fake(private(), private(), private(), ok()) as client:
+        run = await sync_characters(session_factory, client, max_consecutive_failures=2)
+
+    assert (run.status, run.error, run.items_ok) == (SyncStatus.SUCCESS, None, 4)
+    assert (await stored(session_factory)).last_synced_at is not None
+
+
+async def test_a_private_profile_moves_to_the_back_of_the_queue(session_factory: Factory) -> None:
+    await add(session_factory, "Hidden", "Kodidru")
+
+    async with fake(private()) as client:
+        await sync_characters(session_factory, client, limit=1)
+    async with fake(ok()) as client:  # the next run reaches the character behind it
+        await sync_characters(session_factory, client, limit=1)
+
+    assert (await stored(session_factory)).last_synced_at is not None
+    assert (await stored(session_factory, "Hidden")).last_synced_at is None
+
+
+async def test_a_profile_that_is_opened_later_is_synced(session_factory: Factory) -> None:
+    await add(session_factory, "Kodidru")
+
+    async with fake(private()) as client:
+        await sync_characters(session_factory, client)
+    assert (await stored(session_factory)).last_synced_at is None
+
+    async with fake(ok(score=3000)) as client:
+        await sync_characters(session_factory, client)
+    assert (await stored(session_factory)).last_synced_at is not None
+
+
+async def test_any_other_403_is_still_a_failure(session_factory: Factory) -> None:
+    await add(session_factory, "Kodidru")
+
+    async with fake(httpx.Response(403, json={"message": "Forbidden"})) as client:
+        run = await sync_characters(session_factory, client)
+
+    assert (run.status, run.items_failed) == (SyncStatus.FAILED, 1)
+    assert run.details[0]["error"].startswith("raider.io returned 403")
+
+
 async def test_a_failing_character_moves_to_the_back_of_the_queue(
     session_factory: Factory,
 ) -> None:

@@ -22,12 +22,13 @@ CHARACTER = {"region": "eu", "realm": "Tarren Mill", "name": "mdsl"}
 class FakeRaiderIo:
     def __init__(self) -> None:
         self.status = 200
+        self.body: dict[str, Any] | None = None  # JSON of a non-200 answer
         self.requests = 0
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests += 1
         if self.status != 200:
-            return httpx.Response(self.status)
+            return httpx.Response(self.status, json=self.body)
         if request.url.path.endswith("/guilds/profile"):
             member = {"character": {"name": "Mdsl", "realm": "Tarren Mill"}}
             return httpx.Response(200, json={"name": "Grim", "members": [member]})
@@ -123,6 +124,18 @@ async def test_raider_io_errors_are_translated(
     response = await client.post("/characters", json=CHARACTER, headers=headers)
 
     assert response.status_code == expected
+
+
+async def test_a_private_profile_is_a_422_not_a_403(
+    client: AsyncClient, raider_io: FakeRaiderIo, headers: dict[str, str]
+) -> None:
+    raider_io.status = 403
+    raider_io.body = {"statusCode": 403, "error": "Forbidden", "message": "Profile is private"}
+
+    response = await client.post("/characters", json=CHARACTER, headers=headers)
+
+    assert response.status_code == 422
+    assert "private" in response.json()["detail"]
 
 
 @pytest.mark.parametrize("change", [{"region": "kr"}, {"game_version": "forever"}, {"extra": 1}])

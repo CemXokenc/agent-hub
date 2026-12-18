@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.integrations.raider_io import CharacterNotFoundError
+from app.integrations.raider_io import CharacterNotFoundError, CharacterPrivateError
 from app.modules.wow.game_versions import UnsupportedGameVersionError
 from app.modules.wow.models import Character
 from app.modules.wow.regions import UnsupportedRegionError
@@ -113,6 +113,20 @@ async def test_character_not_found_stores_nothing(session: AsyncSession) -> None
     async with client:
         with pytest.raises(CharacterNotFoundError):
             await add_character(session, client, region="eu", realm="x", name="Nobody")
+
+    assert await count(session) == 0
+
+
+async def test_a_private_profile_stores_nothing(session: AsyncSession) -> None:
+    body = {"statusCode": 403, "error": "Forbidden", "message": "Profile is private"}
+    client = httpx.AsyncClient(
+        base_url="https://raider.io/api/v1",
+        transport=httpx.MockTransport(lambda _: httpx.Response(403, json=body)),
+    )
+
+    async with client:
+        with pytest.raises(CharacterPrivateError):
+            await add_character(session, client, region="eu", realm="x", name="Hidden")
 
     assert await count(session) == 0
 

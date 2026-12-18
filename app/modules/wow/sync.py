@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.integrations.raider_io import (
     CharacterNotFoundError,
+    CharacterPrivateError,
     RaiderIoCharacterProfile,
     RaiderIoError,
     RaiderIoGuild,
@@ -242,7 +243,7 @@ async def add_character(
     unlinked. A character that already exists is updated in place, never duplicated.
 
     Raises UnsupportedGameVersionError / UnsupportedRegionError / CharacterNotFoundError /
-    RaiderIoError.
+    CharacterPrivateError (nothing is stored: a hidden profile has no data) / RaiderIoError.
     """
     ensure_syncable(game_version)
     region = parse_region(region).value
@@ -444,8 +445,10 @@ async def sync_characters(
     per_guild: at most this many characters of each guild (see `list_characters_to_sync`).
 
     One request per character. A character unknown to raider.io is marked as missing (and stays
-    tracked). Any other failure also moves the character to the back of the queue, so that
-    permanently broken ones cannot block the rest.
+    tracked). A private profile is not a failure: raider.io answered correctly, the data is just
+    hidden, so the character only moves to the back of the queue (the owner may open the profile
+    later, so it is asked again on the next pass). Any other failure also moves the character to
+    the back of the queue, so that permanently broken ones cannot block the rest.
     """
     syncable = [version.value for version in SYNCABLE_VERSIONS]
     async with session_factory() as session:
@@ -456,13 +459,25 @@ async def sync_characters(
             c.id: {"region": c.region, "realm": c.realm_slug, "name": c.name} for c in characters
         }
     targets = [(key, "/".join(params.values())) for key, params in requests.items()]
+    private = 0
+
+    async def postpone(character_id: int) -> None:
+        async with session_factory.begin() as session:
+            character = await session.get(Character, character_id)
+            if character is not None:
+                character.sync_attempted_at = datetime.now(UTC)
 
     async def process(character_id: int) -> str:
+        nonlocal private
         # The request runs outside of a transaction: the rate limiter may make it wait minutes.
         try:
             profile = await fetch_character(client, **requests[character_id])
         except CharacterNotFoundError:
             profile = None
+        except CharacterPrivateError:
+            private += 1
+            await postpone(character_id)
+            return "private profile"
         async with session_factory.begin() as session:
             character = await session.get(Character, character_id)
             if character is None:
@@ -474,13 +489,7 @@ async def sync_characters(
             await _apply_profile(session, character, profile)
             return "updated"
 
-    async def postpone(character_id: int) -> None:
-        async with session_factory.begin() as session:
-            character = await session.get(Character, character_id)
-            if character is not None:
-                character.sync_attempted_at = datetime.now(UTC)
-
-    return await _run_bulk(
+    run = await _run_bulk(
         session_factory,
         kind=SYNC_KIND_CHARACTERS,
         item="character",
@@ -489,6 +498,9 @@ async def sync_characters(
         on_failure=postpone,
         max_consecutive_failures=max_consecutive_failures,
     )
+    if private:
+        logger.info("Sync run %d: %d private profiles (counted as ok)", run.id, private)
+    return run
 
 
 async def sync_raid_progress(

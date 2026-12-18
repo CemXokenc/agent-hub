@@ -9,7 +9,12 @@ from fastapi import APIRouter, HTTPException, Query, Response, status
 
 from app.core.database import DbSession
 from app.integrations.dependencies import RaiderIoClient
-from app.integrations.raider_io import CharacterNotFoundError, GuildNotFoundError, RaiderIoError
+from app.integrations.raider_io import (
+    CharacterNotFoundError,
+    CharacterPrivateError,
+    GuildNotFoundError,
+    RaiderIoError,
+)
 from app.modules.auth.dependencies import CurrentUser
 from app.modules.wow import raid_progress, ranking, service, uwf
 from app.modules.wow.constants import (
@@ -63,7 +68,8 @@ def _http_error(error: Exception) -> HTTPException:
     """Translate domain errors into HTTP answers."""
     if isinstance(error, GuildNotFoundError | CharacterNotFoundError):
         return HTTPException(status_code=404, detail=str(error))
-    if isinstance(error, UnsupportedGameVersionError):
+    # 422, not 403: 403 would look like a refusal of OUR API key.
+    if isinstance(error, UnsupportedGameVersionError | CharacterPrivateError):
         return HTTPException(status_code=422, detail=str(error))
     return HTTPException(status_code=502, detail=str(error))  # raider.io itself failed
 
