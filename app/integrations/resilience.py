@@ -14,14 +14,15 @@ from collections.abc import Awaitable, Callable, Sequence
 
 import httpx
 
+from app.integrations.constants import (
+    MAX_RETRY_AFTER_SECONDS,
+    RETRY_DELAYS_SECONDS,
+    RETRY_STATUSES,
+)
+
 # Clock and sleep are injectable so tests can run instantly with a fake clock.
 Clock = Callable[[], float]
 Sleep = Callable[[float], Awaitable[None]]
-
-# Statuses worth retrying: rate limited (429) and temporary server-side failures.
-RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
-# Never wait longer than this for a server-provided Retry-After value.
-MAX_RETRY_AFTER_SECONDS = 120.0
 
 
 class RateLimiter:
@@ -71,7 +72,7 @@ class ResilientTransport(httpx.AsyncBaseTransport):
         inner: httpx.AsyncBaseTransport,
         *,
         limiter: RateLimiter,
-        retry_delays: Sequence[float] = (5, 20, 60),
+        retry_delays: Sequence[float] = RETRY_DELAYS_SECONDS,
         sleep: Sleep = asyncio.sleep,
     ) -> None:
         self._inner = inner

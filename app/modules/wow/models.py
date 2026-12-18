@@ -33,6 +33,28 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, TimestampMixin
+from app.modules.wow.constants import (
+    BOSS_NAME_MAX_LENGTH,
+    CHARACTER_NAME_MAX_LENGTH,
+    CLASS_NAME_MAX_LENGTH,
+    EXPANSION_MAX_LENGTH,
+    GAME_VERSION_MAX_LENGTH,
+    GUILD_NAME_MAX_LENGTH,
+    PERCENT_PRECISION,
+    PERCENT_SCALE,
+    PROGRESS_MAX_LENGTH,
+    RAID_DIFFICULTY_MAX_LENGTH,
+    RAID_SLUG_MAX_LENGTH,
+    REALM_SLUG_MAX_LENGTH,
+    REGION_MAX_LENGTH,
+    SCORE_PRECISION,
+    SCORE_SCALE,
+    SEASON_SLUG_MAX_LENGTH,
+    SPEC_NAME_MAX_LENGTH,
+    SYNC_KIND_MAX_LENGTH,
+    SYNC_STATUS_MAX_LENGTH,
+    UWF_REALM_SLUG_MAX_LENGTH,
+)
 from app.modules.wow.game_versions import DEFAULT_VERSION, GameVersion
 from app.modules.wow.raids import RaidDifficulty
 from app.modules.wow.regions import Region
@@ -78,11 +100,13 @@ class Guild(TimestampMixin, Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     game_version: Mapped[str] = mapped_column(
-        String(16), default=DEFAULT_VERSION.value, server_default=DEFAULT_VERSION.value
+        String(GAME_VERSION_MAX_LENGTH),
+        default=DEFAULT_VERSION.value,
+        server_default=DEFAULT_VERSION.value,
     )
-    region: Mapped[str] = mapped_column(String(8))  # a Region value
-    realm_slug: Mapped[str] = mapped_column(String(100))  # "tarren-mill"
-    name: Mapped[str] = mapped_column(String(100))
+    region: Mapped[str] = mapped_column(String(REGION_MAX_LENGTH))  # a Region value
+    realm_slug: Mapped[str] = mapped_column(String(REALM_SLUG_MAX_LENGTH))  # "tarren-mill"
+    name: Mapped[str] = mapped_column(String(GUILD_NAME_MAX_LENGTH))
     # Replaces the old uaguildlist.txt: only tracked guilds are synced from raider.io.
     # Both `default` (used by Python) and `server_default` (used by the database itself) are
     # set, so the column is correct for rows created by any route.
@@ -111,15 +135,17 @@ class Character(TimestampMixin, Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     game_version: Mapped[str] = mapped_column(
-        String(16), default=DEFAULT_VERSION.value, server_default=DEFAULT_VERSION.value
+        String(GAME_VERSION_MAX_LENGTH),
+        default=DEFAULT_VERSION.value,
+        server_default=DEFAULT_VERSION.value,
     )
-    region: Mapped[str] = mapped_column(String(8))
-    realm_slug: Mapped[str] = mapped_column(String(100))
-    name: Mapped[str] = mapped_column(String(50))
+    region: Mapped[str] = mapped_column(String(REGION_MAX_LENGTH))
+    realm_slug: Mapped[str] = mapped_column(String(REALM_SLUG_MAX_LENGTH))
+    name: Mapped[str] = mapped_column(String(CHARACTER_NAME_MAX_LENGTH))
     # `class` is a reserved word in Python, hence `class_name`.
     # Both fields are nullable: raider.io does not always return them.
-    class_name: Mapped[str | None] = mapped_column(String(50))
-    active_spec: Mapped[str | None] = mapped_column(String(50))
+    class_name: Mapped[str | None] = mapped_column(String(CLASS_NAME_MAX_LENGTH))
+    active_spec: Mapped[str | None] = mapped_column(String(SPEC_NAME_MAX_LENGTH))
     # Foreign key to guilds.id. A character may have no guild (guildless, or added manually).
     # ondelete="SET NULL": if a guild row is deleted, its characters stay and just lose the link.
     # index=True: we filter characters by guild all the time ("members of guild X").
@@ -162,8 +188,10 @@ class Season(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    game_version: Mapped[str] = mapped_column(String(16))
-    slug: Mapped[str] = mapped_column(String(64))  # raider.io's name, e.g. "season-tww-3"
+    game_version: Mapped[str] = mapped_column(String(GAME_VERSION_MAX_LENGTH))
+    slug: Mapped[str] = mapped_column(
+        String(SEASON_SLUG_MAX_LENGTH)
+    )  # raider.io's name, e.g. "season-tww-3"
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -179,8 +207,10 @@ class SeasonCutoff(Base):
     season_id: Mapped[int] = mapped_column(
         ForeignKey("seasons.id", ondelete="CASCADE"), primary_key=True
     )
-    region: Mapped[str] = mapped_column(String(8), primary_key=True)
-    score_p999: Mapped[float] = mapped_column(Numeric(7, 1, asdecimal=False))
+    region: Mapped[str] = mapped_column(String(REGION_MAX_LENGTH), primary_key=True)
+    score_p999: Mapped[float] = mapped_column(
+        Numeric(SCORE_PRECISION, SCORE_SCALE, asdecimal=False)
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
@@ -188,7 +218,9 @@ class SeasonCutoff(Base):
 
 def _score_column() -> Mapped[float]:
     # NUMERIC keeps raider.io's one decimal exact, so "did the score change?" is reliable.
-    return mapped_column(Numeric(7, 1, asdecimal=False), default=0, server_default="0")
+    return mapped_column(
+        Numeric(SCORE_PRECISION, SCORE_SCALE, asdecimal=False), default=0, server_default="0"
+    )
 
 
 class ScoreColumns:
@@ -260,8 +292,10 @@ class SyncRun(Base):
     __tablename__ = "sync_runs"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    kind: Mapped[str] = mapped_column(String(32))  # what was synced: "guilds", "characters"
-    status: Mapped[str] = mapped_column(String(16))  # a SyncStatus value
+    kind: Mapped[str] = mapped_column(
+        String(SYNC_KIND_MAX_LENGTH)
+    )  # what was synced: "guilds", "characters"
+    status: Mapped[str] = mapped_column(String(SYNC_STATUS_MAX_LENGTH))  # a SyncStatus value
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
     )
@@ -294,14 +328,18 @@ class GuildRaidProgress(Base):
     guild_id: Mapped[int] = mapped_column(
         ForeignKey("guilds.id", ondelete="CASCADE"), primary_key=True
     )
-    raid_slug: Mapped[str] = mapped_column(String(64), primary_key=True)
-    difficulty: Mapped[str] = mapped_column(String(8))  # a RaidDifficulty value
+    raid_slug: Mapped[str] = mapped_column(String(RAID_SLUG_MAX_LENGTH), primary_key=True)
+    difficulty: Mapped[str] = mapped_column(
+        String(RAID_DIFFICULTY_MAX_LENGTH)
+    )  # a RaidDifficulty value
     bosses_killed: Mapped[int]
     bosses_total: Mapped[int]
     world_rank: Mapped[int | None]  # None: raider.io has not ranked the guild
     # Pulls and the best boss health left, on the boss being progressed. None: no data / not shown.
     pulls: Mapped[int | None]
-    best_percent: Mapped[float | None] = mapped_column(Numeric(5, 2, asdecimal=False))
+    best_percent: Mapped[float | None] = mapped_column(
+        Numeric(PERCENT_PRECISION, PERCENT_SCALE, asdecimal=False)
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
@@ -317,10 +355,10 @@ class UwfSeason(Base):
     __table_args__ = (_allowed_values("game_version", GameVersion),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    game_version: Mapped[str] = mapped_column(String(16))
-    expansion: Mapped[str] = mapped_column(String(64))
+    game_version: Mapped[str] = mapped_column(String(GAME_VERSION_MAX_LENGTH))
+    expansion: Mapped[str] = mapped_column(String(EXPANSION_MAX_LENGTH))
     number: Mapped[int]
-    boss: Mapped[str] = mapped_column(String(100))
+    boss: Mapped[str] = mapped_column(String(BOSS_NAME_MAX_LENGTH))
 
 
 Index(
@@ -344,14 +382,14 @@ class UwfKill(TimestampMixin, Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     season_id: Mapped[int] = mapped_column(ForeignKey("uwf_seasons.id", ondelete="RESTRICT"))
-    region: Mapped[str] = mapped_column(String(8))
-    realm_slug: Mapped[str] = mapped_column(String(64))
-    guild_name: Mapped[str] = mapped_column(String(100))
+    region: Mapped[str] = mapped_column(String(REGION_MAX_LENGTH))
+    realm_slug: Mapped[str] = mapped_column(String(UWF_REALM_SLUG_MAX_LENGTH))
+    guild_name: Mapped[str] = mapped_column(String(GUILD_NAME_MAX_LENGTH))
     world_rank: Mapped[int]
     pulls: Mapped[int | None]  # None: unknown
-    progress: Mapped[str | None] = mapped_column(String(16))  # e.g. "9/9 M"
-    renamed_to_name: Mapped[str | None] = mapped_column(String(100))
-    renamed_to_realm_slug: Mapped[str | None] = mapped_column(String(64))
+    progress: Mapped[str | None] = mapped_column(String(PROGRESS_MAX_LENGTH))  # e.g. "9/9 M"
+    renamed_to_name: Mapped[str | None] = mapped_column(String(GUILD_NAME_MAX_LENGTH))
+    renamed_to_realm_slug: Mapped[str | None] = mapped_column(String(UWF_REALM_SLUG_MAX_LENGTH))
 
 
 Index(

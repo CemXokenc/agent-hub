@@ -6,6 +6,13 @@ from typing import Any
 import httpx
 from pydantic import TypeAdapter, ValidationError
 
+from app.bots.discord_bot.constants import (
+    RAID_PROGRESS_PATH,
+    RAIDS_PATH,
+    RANKING_PATH,
+    TOURNAMENT_PATH,
+    UWF_PATH,
+)
 from app.modules.wow.schemas import (
     RaidProgressRead,
     RaidRead,
@@ -40,11 +47,11 @@ class ApiClient:
 
     async def uwf_kills(self, *, game_version: str) -> list[UwfKillRead]:
         """The whole UWF history, seasons in chronological order."""
-        payload = await self._get("/uwf", {"game_version": game_version})
+        payload = await self._get(UWF_PATH, {"game_version": game_version})
         try:
             return _kills.validate_python(payload)
         except ValidationError as error:
-            raise ApiError("Unexpected response format of /uwf") from error
+            raise ApiError(f"Unexpected response format of {UWF_PATH}") from error
 
     async def ranking(
         self,
@@ -68,17 +75,17 @@ class ApiClient:
             params["class_name"] = class_name
         if spec is not None:
             params["spec"] = spec
-        payload = await self._get("/characters/ranking", params)
+        payload = await self._get(RANKING_PATH, params)
         try:
             return _ranking.validate_python(payload)
         except ValidationError as error:
-            raise ApiError("Unexpected response format of /characters/ranking") from error
+            raise ApiError(f"Unexpected response format of {RANKING_PATH}") from error
 
     async def tournament(
         self, *, region: str, realm: str, guild: str, tournament_format: str, top: int
     ) -> TournamentRead:
         payload = await self._get(
-            "/tournament",
+            TOURNAMENT_PATH,
             {
                 "region": region,
                 "realm": realm,
@@ -90,21 +97,21 @@ class ApiClient:
         try:
             return _tournament.validate_python(payload)
         except ValidationError as error:
-            raise ApiError("Unexpected response format of /tournament") from error
+            raise ApiError(f"Unexpected response format of {TOURNAMENT_PATH}") from error
 
     async def raids(self) -> list[RaidRead]:
-        payload = await self._get("/raids", {})
+        payload = await self._get(RAIDS_PATH, {})
         try:
             return _raids.validate_python(payload)
         except ValidationError as error:
-            raise ApiError("Unexpected response format of /raids") from error
+            raise ApiError(f"Unexpected response format of {RAIDS_PATH}") from error
 
     async def raid_progress(self, *, raid: str | None, limit: int) -> RaidProgressRead:
         params: dict[str, Any] = {"limit": limit}
         if raid is not None:
             params["raid"] = raid
-        payload = await self._get("/raids/progress", params)
+        payload = await self._get(RAID_PROGRESS_PATH, params)
         try:
             return _raid_progress.validate_python(payload)
         except ValidationError as error:
-            raise ApiError("Unexpected response format of /raids/progress") from error
+            raise ApiError(f"Unexpected response format of {RAID_PROGRESS_PATH}") from error

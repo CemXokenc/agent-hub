@@ -14,6 +14,7 @@ from discord import app_commands
 from app.bots.discord_bot.api import ApiClient, ApiError
 from app.bots.discord_bot.config import BotSettings
 from app.bots.discord_bot.constants import (
+    ABOUT_US_URL,
     ALL_GUILDS_WORD,
     API_TIMEOUT_SECONDS,
     AUTOCOMPLETE_LIMIT,
@@ -22,15 +23,13 @@ from app.bots.discord_bot.constants import (
     GUILDS_TEXT_MAX_LENGTH,
     NAME_OPTION_MAX_LENGTH,
     RANK_DEFAULT_MIN_SCORE,
+    RULES_URL,
     SPEC_OPTION_MAX_LENGTH,
     TOURNAMENT_GUILD,
-    UWF_MAX_SEASON,
 )
 from app.bots.discord_bot.pagination import Paginator, build_embed, build_embeds
 from app.bots.discord_bot.replies import (
-    ABOUT_US_URL,
     HELP_TEXT,
-    RULES_URL,
     RankRole,
     Reply,
     TournamentFormatChoice,
@@ -47,6 +46,7 @@ from app.modules.wow.constants import (
     RANKING_MAX_LIMIT,
     TOURNAMENT_DEFAULT_TOP,
     TOURNAMENT_MAX_TOP,
+    UWF_MAX_SEASON,
 )
 from app.modules.wow.game_versions import DEFAULT_VERSION
 from app.modules.wow.specs import CLASS_NAMES, CLASS_SPECS

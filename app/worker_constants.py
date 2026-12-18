@@ -1,4 +1,4 @@
-"""The schedule of the worker and the limits of its jobs (machine local time)."""
+"""The schedule of the worker, the limits of its jobs (machine local time) and its names."""
 
 # Daily jobs, as (hour, minute).
 CUTOFFS_TIME = (7, 0)
@@ -13,3 +13,15 @@ RAID_MINUTES = {0, 20, 40}
 # A full pass of ~19k characters takes about 3.5 hours at 190 requests per 120 s.
 CHARACTERS_TIMEOUT_S = 5 * 3600
 JOB_TIMEOUT_S = 3600  # arq's default (300 s) is too short for a sync
+
+# The ids of the scheduled jobs (also arq's lock names, see startup()).
+GUILDS_JOB_ID = "sync_guilds"
+CHARACTERS_JOB_ID = "sync_characters"
+CUTOFFS_JOB_ID = "sync_cutoffs"
+RAID_PROGRESS_JOB_ID = "sync_raid_progress"
+
+# The keys of the context that arq passes to every job.
+CTX_SESSIONS = "sessions"
+CTX_CLIENT = "client"
+
+LOG_FORMAT = "%(asctime)s %(levelname)s %(message)s"

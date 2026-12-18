@@ -19,8 +19,11 @@ from app.bots.discord_bot.constants import (
     MAX_DESCRIPTION,
     MAX_EMBEDS,
     MAX_LINES,
+    MINUTES_PER_DAY,
+    MINUTES_PER_HOUR,
     MORE_NOTE_RESERVE,
     NO_GUILD_WORD,
+    SOURCE_URL,
     TOP_MARKER,
     TOURNAMENT_GUILD,
     UWF_PAD_WIDTH,
@@ -36,13 +39,6 @@ from app.modules.wow.specs import (
     canonical_class,
     spec_index,
 )
-
-ABOUT_US_URL = "https://youtu.be/xvpVTd1gt5Q"
-RULES_URL = (
-    "https://cdn.discordapp.com/attachments/786720808788688918/1202356554523742289/image.png"
-    "?ex=65e8d84d&is=65d6634d&hm=dee787e24cb77005a58568556547af37a24fe98bfcb11c1f6ecabc1bf72842ff&"
-)
-SOURCE_URL = "https://github.com/CemXokenc/uawowguilds"
 
 HELP_TEXT = f"""**/guilds** - Raid progress ranking of our guilds: bosses, world rank, pulls, \
 best %. Refreshed every 20 minutes in the evening (20:00-03:00), the rest of the day you see \
@@ -146,11 +142,11 @@ def age_text(then: datetime, now: datetime) -> str:
     minutes = max(int((now - then).total_seconds() // 60), 0)
     if minutes < 1:
         return "just now"
-    if minutes < 60:
+    if minutes < MINUTES_PER_HOUR:
         return f"{minutes} min ago"
-    if minutes < 24 * 60:
-        return f"{minutes // 60} h ago"
-    return f"{minutes // (24 * 60)} d ago"
+    if minutes < MINUTES_PER_DAY:
+        return f"{minutes // MINUTES_PER_HOUR} h ago"
+    return f"{minutes // MINUTES_PER_DAY} d ago"
 
 
 async def uwf_reply(

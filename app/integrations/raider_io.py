@@ -4,16 +4,29 @@ This package is the only place that knows about raider.io. The rest of the appli
 works with our own schemas, so when raider.io changes its format only this file needs fixing.
 """
 
+from http import HTTPStatus
 from typing import Any
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.core.config import settings
-from app.integrations.constants import PRIVATE_PROFILE_MESSAGE, REQUEST_TIMEOUT_SECONDS
+from app.integrations.constants import (
+    BOSS_ATTEMPTS_BOSS,
+    BOSS_ATTEMPTS_PATH,
+    BOSS_ATTEMPTS_PERIOD,
+    CHARACTER_PROFILE_FIELDS,
+    CHARACTER_PROFILE_PATH,
+    GUILD_MEMBERS_FIELDS,
+    GUILD_PROFILE_PATH,
+    GUILD_RAID_FIELDS,
+    NOT_FOUND_MESSAGE,
+    PRIVATE_PROFILE_MESSAGE,
+    RAIDER_IO_BASE_URL,
+    REQUEST_TIMEOUT_SECONDS,
+    SEASON_CUTOFFS_PATH,
+)
 from app.integrations.resilience import RateLimiter, ResilientTransport
-
-BASE_URL = "https://raider.io/api/v1"
 
 
 class RaiderIoError(Exception):
@@ -169,24 +182,24 @@ def make_client() -> httpx.AsyncClient:
         limiter=RateLimiter(settings.raider_io_max_requests, settings.raider_io_window_seconds),
     )
     return httpx.AsyncClient(
-        base_url=BASE_URL, timeout=REQUEST_TIMEOUT_SECONDS, transport=transport
+        base_url=RAIDER_IO_BASE_URL, timeout=REQUEST_TIMEOUT_SECONDS, transport=transport
     )
 
 
 def _says_not_found(response: httpx.Response) -> bool:
     """raider.io may report a missing resource as HTTP 400 with "Could not find ..."."""
-    if response.status_code != 400:
+    if response.status_code != HTTPStatus.BAD_REQUEST:
         return False
     try:
         message = response.json().get("message", "")
     except (ValueError, AttributeError):
         return False
-    return str(message).lower().startswith("could not find")
+    return str(message).lower().startswith(NOT_FOUND_MESSAGE)
 
 
 def _says_private(response: httpx.Response) -> bool:
     """raider.io answers 403 with "Profile is private" when the owner hides a character."""
-    if response.status_code != 403:
+    if response.status_code != HTTPStatus.FORBIDDEN:
         return False
     try:
         message = response.json().get("message", "")
@@ -216,7 +229,7 @@ async def _get_json(
     except httpx.HTTPError as error:
         raise RaiderIoError(f"Network error: {error}") from error
 
-    if response.status_code == 404 or _says_not_found(response):
+    if response.status_code == HTTPStatus.NOT_FOUND or _says_not_found(response):
         raise not_found
     if private is not None and _says_private(response):
         raise private
@@ -226,7 +239,11 @@ async def _get_json(
     except httpx.HTTPStatusError as error:
         # raider.io answers 400 for things like a region/realm pair that does not exist
         # (for example an EU realm requested with region "us"), so hint at the likely cause.
-        hint = " (check the region and realm)" if response.status_code == 400 else ""
+        hint = (
+            " (check the region and realm)"
+            if response.status_code == HTTPStatus.BAD_REQUEST
+            else ""
+        )
         raise RaiderIoError(f"raider.io returned {response.status_code}{hint}") from error
     except ValueError as error:
         raise RaiderIoError("Unexpected response format from raider.io") from error
@@ -238,8 +255,8 @@ async def fetch_guild(
     """Fetch a guild profile together with its members (`fields=members`)."""
     payload = await _get_json(
         client,
-        "/guilds/profile",
-        {"region": region, "realm": realm, "name": name, "fields": "members"},
+        GUILD_PROFILE_PATH,
+        {"region": region, "realm": realm, "name": name, "fields": GUILD_MEMBERS_FIELDS},
         not_found=GuildNotFoundError(f"Guild {name!r} ({region}/{realm}) not found"),
     )
     try:
@@ -257,12 +274,12 @@ async def fetch_character(
     """
     payload = await _get_json(
         client,
-        "/characters/profile",
+        CHARACTER_PROFILE_PATH,
         {
             "region": region,
             "realm": realm,
             "name": name,
-            "fields": "guild,mythic_plus_scores_by_season:current",
+            "fields": CHARACTER_PROFILE_FIELDS,
         },
         not_found=CharacterNotFoundError(f"Character {name!r} ({region}/{realm}) not found"),
         private=CharacterPrivateError(f"Profile of {name!r} ({region}/{realm}) is private"),
@@ -277,7 +294,7 @@ async def fetch_top_cutoff(client: httpx.AsyncClient, *, season: str, region: st
     """The lowest overall M+ score of the top 0.1% (p999) of a region in a season."""
     payload = await _get_json(
         client,
-        "/mythic-plus/season-cutoffs",
+        SEASON_CUTOFFS_PATH,
         {"season": season, "region": region},
         not_found=RaiderIoError(f"No cutoffs for {season} in {region}"),
     )
@@ -295,12 +312,12 @@ async def fetch_guild_raids(
     """Fetch a guild profile with its raid progress and rankings."""
     payload = await _get_json(
         client,
-        "/guilds/profile",
+        GUILD_PROFILE_PATH,
         {
             "region": region,
             "realm": realm,
             "name": name,
-            "fields": "raid_rankings,raid_progression",
+            "fields": GUILD_RAID_FIELDS,
         },
         not_found=GuildNotFoundError(f"Guild {name!r} ({region}/{realm}) not found"),
     )
@@ -325,15 +342,15 @@ async def fetch_boss_attempts(
     """
     payload = await _get_json(
         client,
-        "/live-tracking/guild/boss-attempts",
+        BOSS_ATTEMPTS_PATH,
         {
             "raid": raid,
-            "boss": "latest",
+            "boss": BOSS_ATTEMPTS_BOSS,
             "difficulty": difficulty,
             "region": region,
             "realm": realm,
             "guild": guild,
-            "period": "until_kill",
+            "period": BOSS_ATTEMPTS_PERIOD,
         },
         not_found=RaiderIoError(f"No boss attempts of {guild!r} in {raid}"),
     )

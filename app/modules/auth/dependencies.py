@@ -7,10 +7,11 @@ from fastapi.security import APIKeyHeader
 
 from app.core.database import DbSession
 from app.modules.auth import service
+from app.modules.auth.constants import API_KEY_HEADER
 from app.modules.auth.models import User
 
 # auto_error=False: we answer 401 ourselves, the same way for a missing and a wrong key.
-api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+api_key_header = APIKeyHeader(name=API_KEY_HEADER, auto_error=False)
 
 
 async def require_user(db: DbSession, key: Annotated[str | None, Depends(api_key_header)]) -> User:

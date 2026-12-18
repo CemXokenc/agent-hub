@@ -7,10 +7,8 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.auth.constants import KEY_PREFIX, KEY_RANDOM_BYTES, VISIBLE_LENGTH
 from app.modules.auth.models import ApiKey, User
-
-KEY_PREFIX = "ah_"
-VISIBLE_LENGTH = 11
 
 
 def hash_key(key: str) -> str:
@@ -26,7 +24,7 @@ async def create_api_key(session: AsyncSession, user_name: str) -> str:
         user = User(name=user_name)
         session.add(user)
         await session.flush()
-    key = KEY_PREFIX + secrets.token_urlsafe(32)
+    key = KEY_PREFIX + secrets.token_urlsafe(KEY_RANDOM_BYTES)
     session.add(ApiKey(user_id=user.id, prefix=key[:VISIBLE_LENGTH], key_hash=hash_key(key)))
     await session.flush()
     return key

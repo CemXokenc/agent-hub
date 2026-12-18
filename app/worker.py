@@ -24,27 +24,29 @@ from app.modules.wow.sync import (
     sync_tracked_guilds,
 )
 from app.worker_constants import (
+    CHARACTERS_JOB_ID,
     CHARACTERS_TIMEOUT_S,
     CHARACTERS_TIMES,
+    CTX_CLIENT,
+    CTX_SESSIONS,
+    CUTOFFS_JOB_ID,
     CUTOFFS_TIME,
+    GUILDS_JOB_ID,
     GUILDS_TIME,
     JOB_TIMEOUT_S,
+    LOG_FORMAT,
     RAID_HOURS,
     RAID_MINUTES,
+    RAID_PROGRESS_JOB_ID,
 )
 
 Context = dict[str, Any]
-
-GUILDS_JOB_ID = "sync_guilds"
-CHARACTERS_JOB_ID = "sync_characters"
-CUTOFFS_JOB_ID = "sync_cutoffs"
-RAID_PROGRESS_JOB_ID = "sync_raid_progress"
 
 
 async def startup(ctx: Context) -> None:
     # arq only configures its own logger; without this our sync messages would be invisible.
     handler = logging.StreamHandler()
-    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    handler.setFormatter(logging.Formatter(LOG_FORMAT))
     app_logger = logging.getLogger("app")
     app_logger.addHandler(handler)
     app_logger.setLevel(logging.INFO)
@@ -57,33 +59,33 @@ async def startup(ctx: Context) -> None:
             for job_id in (GUILDS_JOB_ID, CHARACTERS_JOB_ID, CUTOFFS_JOB_ID, RAID_PROGRESS_JOB_ID)
         )
     )
-    ctx["sessions"] = SessionLocal
-    ctx["client"] = make_client()  # one client = one request budget for all jobs
+    ctx[CTX_SESSIONS] = SessionLocal
+    ctx[CTX_CLIENT] = make_client()  # one client = one request budget for all jobs
 
 
 async def shutdown(ctx: Context) -> None:
-    await ctx["client"].aclose()
+    await ctx[CTX_CLIENT].aclose()
     await engine.dispose()
 
 
 async def sync_guilds_job(ctx: Context) -> str:
-    run = await sync_tracked_guilds(ctx["sessions"], ctx["client"])
+    run = await sync_tracked_guilds(ctx[CTX_SESSIONS], ctx[CTX_CLIENT])
     return run.status
 
 
 async def sync_characters_job(ctx: Context) -> str:
     """One pass over all characters. If it is cut short, the rest goes first next time."""
-    run = await sync_characters(ctx["sessions"], ctx["client"], limit=None)
+    run = await sync_characters(ctx[CTX_SESSIONS], ctx[CTX_CLIENT], limit=None)
     return run.status
 
 
 async def sync_cutoffs_job(ctx: Context) -> str:
-    run = await sync_season_cutoffs(ctx["sessions"], ctx["client"])
+    run = await sync_season_cutoffs(ctx[CTX_SESSIONS], ctx[CTX_CLIENT])
     return run.status
 
 
 async def sync_raid_progress_job(ctx: Context) -> str:
-    run = await sync_raid_progress(ctx["sessions"], ctx["client"])
+    run = await sync_raid_progress(ctx[CTX_SESSIONS], ctx[CTX_CLIENT])
     return run.status
 
 
@@ -111,7 +113,7 @@ class WorkerSettings:
         *(
             cron(
                 sync_characters_job,
-                name=f"sync_characters_{hour:02}{minute:02}",
+                name=f"{CHARACTERS_JOB_ID}_{hour:02}{minute:02}",
                 hour=hour,
                 minute=minute,
                 job_id=CHARACTERS_JOB_ID,

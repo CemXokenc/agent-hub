@@ -20,6 +20,7 @@ from app.modules.wow import raid_progress, ranking, service, uwf
 from app.modules.wow.constants import (
     API_MAX_LIMIT,
     DEFAULT_PAGE_SIZE,
+    GUILD_NOT_FOUND_DETAIL,
     MAX_SCORE_FILTER,
     RAID_PROGRESS_DEFAULT_LIMIT,
     RANKING_DEFAULT_LIMIT,
@@ -67,11 +68,13 @@ raids_router = APIRouter(prefix="/raids", tags=["wow: raids"])
 def _http_error(error: Exception) -> HTTPException:
     """Translate domain errors into HTTP answers."""
     if isinstance(error, GuildNotFoundError | CharacterNotFoundError):
-        return HTTPException(status_code=404, detail=str(error))
+        return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error))
     # 422, not 403: 403 would look like a refusal of OUR API key.
     if isinstance(error, UnsupportedGameVersionError | CharacterPrivateError):
-        return HTTPException(status_code=422, detail=str(error))
-    return HTTPException(status_code=502, detail=str(error))  # raider.io itself failed
+        return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error))
+    return HTTPException(
+        status_code=status.HTTP_502_BAD_GATEWAY, detail=str(error)
+    )  # raider.io itself failed
 
 
 @guilds_router.post("", response_model=GuildAddResult)
@@ -108,7 +111,7 @@ async def list_guilds(
 async def get_guild(guild_id: int, db: DbSession) -> GuildRead:
     guild = await service.get_guild(db, guild_id)
     if guild is None:
-        raise HTTPException(status_code=404, detail="Guild not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=GUILD_NOT_FOUND_DETAIL)
     return GuildRead.model_validate(guild)
 
 
@@ -118,7 +121,7 @@ async def list_guild_characters(
 ) -> list[CharacterRead]:
     # Distinguish "guild does not exist" (404) from "guild exists but has no characters" ([]).
     if await service.get_guild(db, guild_id) is None:
-        raise HTTPException(status_code=404, detail="Guild not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=GUILD_NOT_FOUND_DETAIL)
     characters = await service.list_characters(db, guild_id=guild_id, limit=limit, offset=offset)
     return [CharacterRead.model_validate(character) for character in characters]
 
@@ -127,7 +130,9 @@ async def list_guild_characters(
     "",
     response_model=CharacterAddResult,
     status_code=status.HTTP_201_CREATED,
-    responses={200: {"description": "The character was already known and is refreshed"}},
+    responses={
+        status.HTTP_200_OK: {"description": "The character was already known and is refreshed"}
+    },
 )
 async def add_one_character(
     body: CharacterAdd,
@@ -183,9 +188,11 @@ async def character_ranking(
             limit=limit,
         )
     except (UnknownClassError, UnknownSpecError, ranking.RankingRequestError) as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
+        ) from error
     except ranking.UnknownSeasonError as error:
-        raise HTTPException(status_code=404, detail=str(error)) from error
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
     return RankingRead.model_validate(result)
 
 
@@ -233,7 +240,7 @@ async def list_uwf(
     "/kills",
     response_model=UwfKillRead,
     status_code=status.HTTP_201_CREATED,
-    responses={200: {"description": "The result existed and has been corrected"}},
+    responses={status.HTTP_200_OK: {"description": "The result existed and has been corrected"}},
 )
 async def add_uwf_kill(
     body: UwfKillCreate, response: Response, db: DbSession, _: CurrentUser
@@ -241,7 +248,9 @@ async def add_uwf_kill(
     try:
         kill_id, created = await uwf.save_kill(db, body)
     except uwf.UnknownSeasonError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
+        ) from error
     await db.commit()
     if not created:
         response.status_code = status.HTTP_200_OK
@@ -252,7 +261,7 @@ async def add_uwf_kill(
 @uwf_router.delete("/kills/{kill_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_uwf_kill(kill_id: int, db: DbSession, _: CurrentUser) -> None:
     if not await uwf.delete_kill(db, kill_id):
-        raise HTTPException(status_code=404, detail="Result not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Result not found")
     await db.commit()
 
 
@@ -278,15 +287,17 @@ async def get_tournament(
             name=guild,
         )
     except UnsupportedRegionError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
+        ) from error
     if found is None:
-        raise HTTPException(status_code=404, detail="Guild not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=GUILD_NOT_FOUND_DETAIL)
     try:
         result = await ranking.tournament(
             db, guild=found, tournament_format=tournament_format, top=top
         )
     except ranking.UnknownSeasonError as error:
-        raise HTTPException(status_code=404, detail=str(error)) from error
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
     return TournamentRead.model_validate(result)
 
 
@@ -307,7 +318,7 @@ async def get_raid_progress(
     """Tracked guilds ranked by progress in a raid. Data is refreshed by the worker."""
     found = CURRENT_RAID if raid is None else find_raid(raid)
     if found is None:
-        raise HTTPException(status_code=404, detail="Unknown raid")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown raid")
     result = await raid_progress.list_raid_progress(db, raid_slug=found.slug, limit=limit)
     return RaidProgressRead(
         raid=RaidRead(slug=found.slug, name=found.name, is_current=found is CURRENT_RAID),

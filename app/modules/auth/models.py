@@ -6,6 +6,7 @@ from sqlalchemy import DateTime, ForeignKey, String, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, TimestampMixin
+from app.modules.auth.constants import KEY_HASH_LENGTH, KEY_PREFIX_MAX_LENGTH, USER_NAME_MAX_LENGTH
 
 
 class User(TimestampMixin, Base):
@@ -14,7 +15,7 @@ class User(TimestampMixin, Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(50), unique=True)
+    name: Mapped[str] = mapped_column(String(USER_NAME_MAX_LENGTH), unique=True)
     is_active: Mapped[bool] = mapped_column(default=True, server_default=true())
 
 
@@ -25,6 +26,8 @@ class ApiKey(TimestampMixin, Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    prefix: Mapped[str] = mapped_column(String(16))  # visible part, to tell keys apart
-    key_hash: Mapped[str] = mapped_column(String(64), unique=True)  # SHA-256, hex
+    prefix: Mapped[str] = mapped_column(
+        String(KEY_PREFIX_MAX_LENGTH)
+    )  # visible part, to tell keys apart
+    key_hash: Mapped[str] = mapped_column(String(KEY_HASH_LENGTH), unique=True)  # SHA-256, hex
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

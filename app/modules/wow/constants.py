@@ -1,4 +1,4 @@
-"""Numbers of the WoW module that are decisions of the code, not of the deployment."""
+"""Constants of the WoW module that are decisions of the code, not of the deployment."""
 
 # Rankings (GET /characters/ranking).
 RANKING_DEFAULT_LIMIT = 10
@@ -24,3 +24,55 @@ MAX_CONSECUTIVE_FAILURES = 10
 CHARACTERS_BATCH_LIMIT = 500  # characters per run of the sync scripts, unless told otherwise
 CHARACTER_BATCH_SIZE = 1000  # characters per INSERT (asyncpg allows 32767 parameters, 7 per row)
 ERROR_TEXT_LIMIT = 500  # how much of an error text is kept in sync_runs.details
+
+# Sync runs: what a run was for (sync_runs.kind).
+SYNC_KIND_GUILDS = "guilds"
+SYNC_KIND_CHARACTERS = "characters"
+SYNC_KIND_CUTOFFS = "cutoffs"
+SYNC_KIND_RAID_PROGRESS = "raid_progress"
+
+# What a bulk run says about one item it did not refresh normally (kept in sync_runs.details).
+OUTCOME_NO_LONGER_STORED = "no longer stored"
+OUTCOME_PRIVATE = "private profile"
+OUTCOME_MISSING = "missing on raider.io"
+
+# The `role` filter value that means "every role", and the DPS kinds of the four-role tournament.
+ROLE_ALL = "all"
+CATEGORY_MELEE = "melee"
+CATEGORY_RANGED = "ranged"
+
+GUILD_NOT_FOUND_DETAIL = "Guild not found"
+
+# UWF results (POST /uwf/kills, uwf.txt): bounds of the input.
+UWF_MAX_SEASON = 20
+UWF_MAX_WORLD_RANK = 1_000_000
+UWF_MAX_PULLS = 100_000
+
+# A line of an import file is `region name realm`.
+CHARACTER_LINE_FIELDS = 3
+
+# Lengths of the text columns. models.py and schemas.py use the same numbers, so a value that the
+# API accepts always fits into the database. Changing one needs a migration.
+GAME_VERSION_MAX_LENGTH = 16
+REGION_MAX_LENGTH = 8
+REALM_SLUG_MAX_LENGTH = 100
+GUILD_NAME_MAX_LENGTH = 100
+CHARACTER_NAME_MAX_LENGTH = 50
+CLASS_NAME_MAX_LENGTH = 50
+SPEC_NAME_MAX_LENGTH = 50
+SEASON_SLUG_MAX_LENGTH = 64
+RAID_SLUG_MAX_LENGTH = 64
+RAID_DIFFICULTY_MAX_LENGTH = 8
+EXPANSION_MAX_LENGTH = 64
+BOSS_NAME_MAX_LENGTH = GUILD_NAME_MAX_LENGTH  # the UWF schemas use one ShortText for both
+# The UWF table is narrower than guilds (64, not 100). Kept as it is: widening needs a migration.
+UWF_REALM_SLUG_MAX_LENGTH = 64
+PROGRESS_MAX_LENGTH = 16  # "9/9 M"
+SYNC_KIND_MAX_LENGTH = 32
+SYNC_STATUS_MAX_LENGTH = 16
+
+# Numeric(precision, scale) of the scores (7, 1: up to 99999.9) and of a percent (5, 2: 100.00).
+SCORE_PRECISION = 7
+SCORE_SCALE = 1
+PERCENT_PRECISION = 5
+PERCENT_SCALE = 2

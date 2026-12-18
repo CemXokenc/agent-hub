@@ -5,6 +5,7 @@ from urllib.parse import parse_qs
 
 from pydantic import ValidationError
 
+from app.modules.wow.constants import CHARACTER_LINE_FIELDS
 from app.modules.wow.game_versions import DEFAULT_VERSION
 from app.modules.wow.schemas import CharacterCreate, GuildCreate, UwfKillCreate
 
@@ -62,7 +63,7 @@ def parse_character_list(
         if not line or line.startswith("#"):
             continue
         parts = line.split()
-        if len(parts) < 3:
+        if len(parts) < CHARACTER_LINE_FIELDS:
             raise ValueError(f"line {number}: expected 'region name realm', got {line!r}")
         region, name, *realm_words = parts
         try:

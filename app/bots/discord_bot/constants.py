@@ -1,4 +1,4 @@
-"""Numbers of the Discord bot that are decisions of the code, not of the deployment.
+"""Constants of the Discord bot that are decisions of the code, not of the deployment.
 
 Deployment settings (token, API url) live in config.py. Limits of Discord itself are marked.
 """
@@ -23,7 +23,31 @@ API_TIMEOUT_SECONDS = 10
 # Limits of the text options of the commands.
 NAME_OPTION_MAX_LENGTH = 64  # an expansion or a raid
 SPEC_OPTION_MAX_LENGTH = 50
-UWF_MAX_SEASON = 20
+
+# The age of an update in words: "12 min ago", "3 h ago", "2 d ago".
+MINUTES_PER_HOUR = 60
+MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR
+
+# Endpoints of the API the bot talks to.
+UWF_PATH = "/uwf"
+RANKING_PATH = "/characters/ranking"
+TOURNAMENT_PATH = "/tournament"
+RAIDS_PATH = "/raids"
+RAID_PROGRESS_PATH = "/raids/progress"
+
+# Links the bot answers with.
+ABOUT_US_URL = "https://youtu.be/xvpVTd1gt5Q"
+RULES_URL = (
+    "https://cdn.discordapp.com/attachments/786720808788688918/1202356554523742289/image.png"
+    "?ex=65e8d84d&is=65d6634d&hm=dee787e24cb77005a58568556547af37a24fe98bfcb11c1f6ecabc1bf72842ff&"
+)
+SOURCE_URL = "https://github.com/CemXokenc/uawowguilds"
+
+# The role request: what members type (in Ukrainian) in the flood channel, and the roles involved.
+TRIGGER = "видайте мені роль члена гільдії"
+CHANNEL_MARKER = "флудилка"
+GUEST_ROLE = "Guest"
+MEMBER_ROLE = "guild member"
 
 # Room kept for the "... and N more" note at the end of a season that had to be cut.
 MORE_NOTE_RESERVE = 20

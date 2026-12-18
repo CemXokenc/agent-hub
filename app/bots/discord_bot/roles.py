@@ -4,11 +4,8 @@ import re
 from collections.abc import Collection
 from enum import Enum, auto
 
-# What members type (in Ukrainian) in the flood channel to ask for the role.
-TRIGGER = "видайте мені роль члена гільдії"
-CHANNEL_MARKER = "флудилка"
-GUEST_ROLE = "Guest"
-MEMBER_ROLE = "guild member"
+from app.bots.discord_bot.constants import CHANNEL_MARKER, GUEST_ROLE, MEMBER_ROLE, TRIGGER
+
 # A correct nickname has the character name and the real name, e.g. "Thrall | Ivan".
 _NICKNAME_SEPARATOR = re.compile(r"[|/(\[]")
 

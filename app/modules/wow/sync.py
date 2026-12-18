@@ -38,6 +38,13 @@ from app.modules.wow.constants import (
     CHARACTERS_BATCH_LIMIT,
     ERROR_TEXT_LIMIT,
     MAX_CONSECUTIVE_FAILURES,
+    OUTCOME_MISSING,
+    OUTCOME_NO_LONGER_STORED,
+    OUTCOME_PRIVATE,
+    SYNC_KIND_CHARACTERS,
+    SYNC_KIND_CUTOFFS,
+    SYNC_KIND_GUILDS,
+    SYNC_KIND_RAID_PROGRESS,
 )
 from app.modules.wow.game_versions import DEFAULT_VERSION, SYNCABLE_VERSIONS, ensure_syncable
 from app.modules.wow.models import Character, Guild, SyncRun, SyncStatus
@@ -61,11 +68,6 @@ from app.modules.wow.service import (
 from app.modules.wow.utils import normalize_realm_slug
 
 logger = logging.getLogger(__name__)
-
-SYNC_KIND_GUILDS = "guilds"
-SYNC_KIND_CHARACTERS = "characters"
-SYNC_KIND_CUTOFFS = "cutoffs"
-SYNC_KIND_RAID_PROGRESS = "raid_progress"
 
 
 @dataclass(frozen=True)
@@ -419,7 +421,7 @@ async def sync_tracked_guilds(
         async with session_factory.begin() as session:
             guild = await session.get(Guild, guild_id)
             if guild is None:  # deleted since the run started
-                return "no longer stored"
+                return OUTCOME_NO_LONGER_STORED
             return f"{await sync_known_guild(session, client, guild)} characters"
 
     return await _run_bulk(
@@ -477,15 +479,15 @@ async def sync_characters(
         except CharacterPrivateError:
             private += 1
             await postpone(character_id)
-            return "private profile"
+            return OUTCOME_PRIVATE
         async with session_factory.begin() as session:
             character = await session.get(Character, character_id)
             if character is None:
-                return "no longer stored"
+                return OUTCOME_NO_LONGER_STORED
             if profile is None:
                 character.sync_attempted_at = datetime.now(UTC)
                 character.missing_since = character.missing_since or character.sync_attempted_at
-                return "missing on raider.io"
+                return OUTCOME_MISSING
             await _apply_profile(session, character, profile)
             return "updated"
 

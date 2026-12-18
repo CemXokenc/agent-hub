@@ -16,6 +16,19 @@ from pydantic import (
     computed_field,
 )
 
+from app.modules.wow.constants import (
+    CHARACTER_NAME_MAX_LENGTH,
+    CLASS_NAME_MAX_LENGTH,
+    EXPANSION_MAX_LENGTH,
+    GUILD_NAME_MAX_LENGTH,
+    PROGRESS_MAX_LENGTH,
+    REALM_SLUG_MAX_LENGTH,
+    SPEC_NAME_MAX_LENGTH,
+    UWF_MAX_PULLS,
+    UWF_MAX_SEASON,
+    UWF_MAX_WORLD_RANK,
+    UWF_REALM_SLUG_MAX_LENGTH,
+)
 from app.modules.wow.game_versions import DEFAULT_VERSION, GameVersion
 from app.modules.wow.realms import display_realm_name
 from app.modules.wow.regions import Region, UnsupportedRegionError, parse_region
@@ -62,14 +75,25 @@ class GuildAdd(BaseModel):
 
     game_version: GameVersionStr = DEFAULT_VERSION.value
     region: RegionStr
-    realm: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    realm: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=REALM_SLUG_MAX_LENGTH),
+    ]
+    name: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=GUILD_NAME_MAX_LENGTH),
+    ]
 
 
 class CharacterAdd(GuildAdd):
     """Request body of POST /characters."""
 
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
+    name: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=CHARACTER_NAME_MAX_LENGTH
+        ),
+    ]
 
 
 class GuildCreate(BaseModel):
@@ -78,7 +102,10 @@ class GuildCreate(BaseModel):
     game_version: GameVersionStr = DEFAULT_VERSION.value
     region: RegionStr
     realm_slug: RealmSlug
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    name: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=GUILD_NAME_MAX_LENGTH),
+    ]
 
 
 class GuildRead(_WithRealmName):
@@ -108,9 +135,14 @@ class CharacterCreate(BaseModel):
     game_version: GameVersionStr = DEFAULT_VERSION.value
     region: RegionStr
     realm_slug: RealmSlug
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
-    class_name: str | None = Field(default=None, max_length=50)
-    active_spec: str | None = Field(default=None, max_length=50)
+    name: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=CHARACTER_NAME_MAX_LENGTH
+        ),
+    ]
+    class_name: str | None = Field(default=None, max_length=CLASS_NAME_MAX_LENGTH)
+    active_spec: str | None = Field(default=None, max_length=SPEC_NAME_MAX_LENGTH)
 
 
 class CharacterRead(_WithRealmName):
@@ -227,7 +259,9 @@ class SyncRunRead(BaseModel):
     details: list[dict[str, Any]]
 
 
-ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+ShortText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=GUILD_NAME_MAX_LENGTH)
+]
 
 
 class UwfKillCreate(BaseModel):
@@ -236,19 +270,28 @@ class UwfKillCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     game_version: GameVersionStr = DEFAULT_VERSION.value
-    expansion: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
-    season: int = Field(ge=1, le=20)
+    expansion: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=EXPANSION_MAX_LENGTH),
+    ]
+    season: int = Field(ge=1, le=UWF_MAX_SEASON)
     boss: ShortText | None = None  # required only for the first result of a new season
     region: RegionStr = Region.EU.value
-    realm: Annotated[RealmSlug, Field(min_length=1, max_length=64)]
+    realm: Annotated[RealmSlug, Field(min_length=1, max_length=UWF_REALM_SLUG_MAX_LENGTH)]
     guild_name: ShortText
-    world_rank: int = Field(ge=1, le=1_000_000)
-    pulls: int | None = Field(default=None, ge=1, le=100_000)
+    world_rank: int = Field(ge=1, le=UWF_MAX_WORLD_RANK)
+    pulls: int | None = Field(default=None, ge=1, le=UWF_MAX_PULLS)
     progress: (
-        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=16)] | None
+        Annotated[
+            str,
+            StringConstraints(strip_whitespace=True, min_length=1, max_length=PROGRESS_MAX_LENGTH),
+        ]
+        | None
     ) = None
     renamed_to_name: ShortText | None = None
-    renamed_to_realm: Annotated[RealmSlug, Field(max_length=64)] | None = None
+    renamed_to_realm: Annotated[RealmSlug, Field(max_length=UWF_REALM_SLUG_MAX_LENGTH)] | None = (
+        None
+    )
 
 
 class UwfKillRead(_WithRealmName):

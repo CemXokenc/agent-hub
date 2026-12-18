@@ -12,7 +12,12 @@ from sqlalchemy import ColumnElement, and_, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
-from app.modules.wow.constants import TOURNAMENT_MIN_SCORE
+from app.modules.wow.constants import (
+    CATEGORY_MELEE,
+    CATEGORY_RANGED,
+    ROLE_ALL,
+    TOURNAMENT_MIN_SCORE,
+)
 from app.modules.wow.models import Character, CharacterScore, Guild, Season, SeasonCutoff
 from app.modules.wow.service import get_current_season, get_season
 from app.modules.wow.specs import (
@@ -59,8 +64,13 @@ class TournamentFormat(StrEnum):
 
 
 TOURNAMENT_CATEGORIES: dict[TournamentFormat, tuple[str, ...]] = {
-    TournamentFormat.THREE_ROLES: ("tank", "healer", "dps"),
-    TournamentFormat.FOUR_ROLES: ("tank", "healer", "melee", "ranged"),
+    TournamentFormat.THREE_ROLES: (Role.TANK.value, Role.HEALER.value, Role.DPS.value),
+    TournamentFormat.FOUR_ROLES: (
+        Role.TANK.value,
+        Role.HEALER.value,
+        CATEGORY_MELEE,
+        CATEGORY_RANGED,
+    ),
 }
 
 
@@ -160,7 +170,7 @@ async def rank_characters(
     include_guildless: bool = False,
     class_name: str | None = None,
     spec: str | None = None,
-    role: str = "all",
+    role: str = ROLE_ALL,
     min_score: float = 0,
     limit: int,
 ) -> Ranking:
@@ -179,7 +189,7 @@ async def rank_characters(
         if canonical is None:
             raise RankingRequestError("A spec needs a class")
         score = getattr(CharacterScore, f"score_spec_{spec_index(canonical, spec)}")
-    elif role != "all":
+    elif role != ROLE_ALL:
         score = getattr(CharacterScore, f"score_{Role(role).value}")
 
     if guild_names or include_guildless:
@@ -225,17 +235,17 @@ async def tournament(
     for key in TOURNAMENT_CATEGORIES[tournament_format]:
         conditions = [of_guild]
         match key:
-            case "tank":
+            case Role.TANK.value:
                 score = CharacterScore.score_tank
-            case "healer":
+            case Role.HEALER.value:
                 score = CharacterScore.score_healer
-            case "dps":
+            case Role.DPS.value:
                 score = CharacterScore.score_dps
             case _:
                 score = CharacterScore.score_dps
                 conditions.append(
                     tuple_(func.lower(Character.class_name), func.lower(Character.active_spec)).in_(
-                        dps_spec_keys(ranged=key == "ranged")
+                        dps_spec_keys(ranged=key == CATEGORY_RANGED)
                     )
                 )
         _, entries = await _ranked(
