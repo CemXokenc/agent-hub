@@ -28,8 +28,9 @@ The worker and the scripts call the same use cases in sync.py. The bot never tou
 | Raid progress | app/modules/wow/raid_progress.py, raids.py |
 | UWF history (entered by hand) | app/modules/wow/uwf.py |
 | Realm slugs and display names | app/modules/wow/utils.py, realms.py |
-| Regions, game versions, numbers | app/modules/wow/regions.py, game_versions.py, constants.py |
-| Schedule | app/worker.py, app/worker_constants.py |
+| Regions, game versions | app/modules/wow/regions.py, game_versions.py |
+| Constants (one `constants.py` per package) | app/modules/wow/ (also column lengths), app/modules/auth/, app/integrations/, app/bots/discord_bot/ |
+| Schedule, job ids | app/worker.py, app/worker_constants.py |
 | Discord bot | app/bots/discord_bot/: bot.py (commands), api.py, replies.py (texts), pagination.py |
 | CLI tools and one-off imports | scripts/ |
 | Migrations | migrations/ |
@@ -41,6 +42,7 @@ The worker and the scripts call the same use cases in sync.py. The bot never tou
 - The realm slug rule exists twice: utils.py and the trigger in models.py. Change both.
 - Schema changes: alembic autogenerate, then add CHECKs, triggers and renames by hand.
 - No magic numbers: constants.py of the package; Settings only for per-environment values.
+  Column lengths are shared by models.py and schemas.py through wow/constants.py (and auth/).
 - Tests need a real Postgres (<db>_test); raider.io is faked with httpx.MockTransport.
 
 ## Normalization

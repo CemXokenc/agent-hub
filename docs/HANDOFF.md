@@ -1,4 +1,4 @@
-# Handoff (stage 14 in progress)
+# Handoff (stage 14 finished)
 
 ## Goal
 1. UA WoW community platform: guilds and characters from raider.io (M+ scores, raid progress, UWF
@@ -39,7 +39,7 @@ Old Discord bot files are a spec only.
   This schedule was replaced by the one of stage 14 (decision 7); the code is in
   app/worker_constants.py.
 
-## Stage 14: Discord bot (in progress)
+## Stage 14: Discord bot (finished)
 - app/bots/discord_bot: thin API client (config, api, replies, roles, pagination, bot). No database
   access; own settings (DISCORD_TOKEN, optional DISCORD_GUILD_ID, API_URL). discord.py 2.7.
 - Done: /guilds (raid progression ranking), /rank, /tournament, /uwf (results, champions,
@@ -58,7 +58,15 @@ Old Discord bot files are a spec only.
    tuned at deploy (tokens, URLs, request budget). `constants.py` in each package for code-level
    numbers (page size, min score, timeouts, limits): typed, named, commented. Every process (bot,
    each future agent, the orchestrator) has its own `config.py` + `constants.py`. No magic numbers
-   in new code; the existing ones are moved in a separate `refactor` commit at the end of stage 14.
+   in new code; the existing ones were moved in a separate `refactor` commit (step 5, done).
+   Where they live: `app/bots/discord_bot/constants.py`, `app/integrations/constants.py`,
+   `app/modules/wow/constants.py` (also the column lengths of models.py and schemas.py),
+   `app/modules/auth/constants.py`, `app/worker_constants.py`. HTTP statuses are
+   `fastapi.status.HTTP_*` (API layer) or `http.HTTPStatus` (integrations). Left as text on
+   purpose: values inside `Literal[...]` (a Literal cannot take a constant: the tournament
+   format, the `role` filter of the router, `TournamentFormatChoice`), names of API fields and
+   columns, `APIRouter(prefix=...)`, bot texts, strftime formats. `uwf_kills.realm_slug` is 64
+   characters, `guilds.realm_slug` 100: an old inconsistency, kept (needs a migration to fix).
 2. **Pagination.** Add "first" and "last" page buttons when there are 4 or more pages.
 3. **/uwf.** With an expansion chosen (view=results): no pagination, all its seasons in one message
    (one embed per season), season 1 on top. Without an expansion: unchanged (newest first, pages).
@@ -113,7 +121,8 @@ Old Discord bot files are a spec only.
 3. ~~/tournament (remove tournament_custom).~~ Done, verified by the owner.
 4. ~~Raid progress (migration, integration, use case in sync.py, worker job, endpoint) and
    /guilds.~~ Done, verified by the owner.
-5. Constants refactor (separate commit), then update this file. NEXT.
+5. ~~Constants refactor (separate `refactor` commit).~~ Done. ruff, mypy, 289 tests against a
+   real Postgres, `alembic check` clean (no schema change, no migration).
 
 ## Schema normalization (decided, no migration)
 Audit of models.py: target level 3NF, the schema already meets it. Deliberate exceptions and
@@ -132,8 +141,7 @@ Revisit only if a raid reference or realm data has to be stored in the database.
 - README is outdated.
 
 ## Next
-14. Finish the Discord bot: only the constants refactor (step 5) is left.
-    Then Telegram bot, website (Jinja2 + HTMX), Oracle deploy (Dockerfile, compose, Caddy).
-15+. Assistant: orchestrator (Pydantic AI), modules as MCP servers, approvals for risky actions,
+15. Telegram bot, website (Jinja2 + HTMX), Oracle deploy (Dockerfile, compose, Caddy).
+16+. Assistant: orchestrator (Pydantic AI), modules as MCP servers, approvals for risky actions,
     reminders, Telegram channel reader, free cloud LLMs with fallback (never private data), local
     Qwen for private content. Users: me and a few friends.
