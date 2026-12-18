@@ -23,6 +23,12 @@ Old Discord bot files are a spec only.
   Queue by sync_attempted_at; missing characters get missing_since.
   `scripts.sync_characters --per-guild N` takes at most N characters of each guild (characters
   without a guild are skipped); `--limit 0` means no limit. Used to fill test data quickly.
+- Private profiles: raider.io answers 403 "Profile is private" (checked by hand; 14 characters in
+  the first full run). That is `CharacterPrivateError`: NOT a failure in a bulk sync (counted as ok,
+  logged, never aborts a run); the character only goes to the back of the queue and is asked again
+  on the next pass. No new column. POST /characters answers 422 (not 403: that would look like a
+  refusal of our API key). Any other 403 stays an ordinary failure. A 400 "Could not find" is a
+  missing character (for example one moved to another realm: its name gets a "-<digits>" suffix).
 - Guild link: the roster sets guild_id only until the character's own profile has verified it.
 - Auth: hashed API keys (header X-API-Key), scripts.api_keys.
 - API: GET /health /guilds /characters /sync-runs /uwf; POST /guilds /characters /uwf/kills;
@@ -101,7 +107,9 @@ Old Discord bot files are a spec only.
 ## Not verified / known gaps
 - The per-guild queue is tested against Postgres in tests only, not yet on the real database.
 - Worker on Windows after the 127.0.0.1 Redis fix; a full 19k pass; the new schedule.
-- Realm slugs of names with apostrophes may differ between sources ("quelthalas"/"quel'thalas").
+- Realm slugs: raider.io accepts "quelthalas" and "pozzo-delleternità" (verified by hand, the
+  slugs without apostrophes, with diacritics); the old 400s came from slugs stored before the
+  migration of 17.12. Other realms with apostrophes are not checked one by one.
 - arq is in maintenance-only mode. Schedule needs a real time zone (tzdata) before deploy; the
   raid window 20:00-02:40 must be in the owner's time zone.
 - README is outdated.
