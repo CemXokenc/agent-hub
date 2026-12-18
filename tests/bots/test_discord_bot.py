@@ -9,9 +9,10 @@ import pytest
 
 from app.bots.discord_bot.bot import API_DOWN, Bot, spec_choices
 from app.bots.discord_bot.config import BotSettings
+from app.bots.discord_bot.constants import RULES_URL, TRIGGER
 from app.bots.discord_bot.pagination import Paginator
-from app.bots.discord_bot.replies import RULES_URL, Reply
-from app.bots.discord_bot.roles import TRIGGER, RoleAnswer, role_request_answer
+from app.bots.discord_bot.replies import Reply
+from app.bots.discord_bot.roles import RoleAnswer, role_request_answer
 
 
 def make_bot(status: int = 200) -> Bot:

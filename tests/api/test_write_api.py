@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.integrations.dependencies import get_raider_io_client
 from app.main import app
 from app.modules.auth import service as auth
+from app.modules.auth.constants import VISIBLE_LENGTH
 from app.modules.auth.models import ApiKey, User
 
 GUILD = {"region": "eu", "realm": "Tarren Mill", "name": "grim"}
@@ -82,7 +83,7 @@ async def test_revoked_keys_and_inactive_users_are_rejected(session: AsyncSessio
     first = await auth.create_api_key(session, "tester")
     second = await auth.create_api_key(session, "tester")
 
-    assert await auth.revoke_api_key(session, first[: auth.VISIBLE_LENGTH]) == 1
+    assert await auth.revoke_api_key(session, first[:VISIBLE_LENGTH]) == 1
     assert await auth.find_active_user(session, first) is None
     assert await auth.find_active_user(session, second) is not None
 

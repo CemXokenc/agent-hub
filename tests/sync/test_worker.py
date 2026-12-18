@@ -12,12 +12,13 @@ from app.worker import (
     sync_guilds_job,
     sync_raid_progress_job,
 )
+from app.worker_constants import CTX_CLIENT, CTX_SESSIONS
 
 
 async def test_jobs_record_sync_runs(session_factory: async_sessionmaker[AsyncSession]) -> None:
     transport = httpx.MockTransport(lambda _: httpx.Response(500))
     async with httpx.AsyncClient(transport=transport) as client:
-        ctx = {"sessions": session_factory, "client": client}
+        ctx = {CTX_SESSIONS: session_factory, CTX_CLIENT: client}
 
         assert await sync_guilds_job(ctx) == "success"  # nothing tracked: nothing to do
         assert await sync_characters_job(ctx) == "success"
