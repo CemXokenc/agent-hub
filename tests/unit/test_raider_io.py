@@ -5,6 +5,7 @@ import pytest
 
 from app.integrations.raider_io import (
     CharacterNotFoundError,
+    CharacterPrivateError,
     GuildNotFoundError,
     RaiderIoError,
     fetch_boss_attempts,
@@ -161,6 +162,51 @@ async def test_fetch_character_not_found() -> None:
     async with make_client(transport) as client:
         with pytest.raises(CharacterNotFoundError):
             await fetch_character(client, region="eu", realm="x", name="Nobody")
+
+
+PRIVATE_PROFILE = {"statusCode": 403, "error": "Forbidden", "message": "Profile is private"}
+
+
+async def test_fetch_character_private_profile() -> None:
+    transport = httpx.MockTransport(lambda _: httpx.Response(403, json=PRIVATE_PROFILE))
+
+    async with make_client(transport) as client:
+        with pytest.raises(CharacterPrivateError, match="Mdsl"):
+            await fetch_character(client, region="eu", realm="tarren-mill", name="Mdsl")
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(403, json={"statusCode": 403, "message": "Forbidden"}),
+        httpx.Response(403, text="<html>blocked</html>"),
+        httpx.Response(403),
+    ],
+)
+async def test_any_other_403_is_an_ordinary_failure(response: httpx.Response) -> None:
+    # A block of our client must not be mistaken for a hidden profile.
+    transport = httpx.MockTransport(lambda _: response)
+
+    async with make_client(transport) as client:
+        with pytest.raises(RaiderIoError, match="403") as caught:
+            await fetch_character(client, region="eu", realm="tarren-mill", name="Mdsl")
+
+    assert not isinstance(caught.value, CharacterPrivateError)
+
+
+async def test_a_private_message_on_a_guild_is_not_special() -> None:
+    # Only the character profile knows "private"; other resources keep treating 403 as a failure.
+    transport = httpx.MockTransport(lambda _: httpx.Response(403, json=PRIVATE_PROFILE))
+
+    async with make_client(transport) as client:
+        with pytest.raises(RaiderIoError, match="403") as caught:
+            await fetch_guild(client, region="eu", realm="tarren-mill", name="Grim")
+
+    assert not isinstance(caught.value, CharacterPrivateError)
+
+
+async def test_character_private_is_a_raider_io_error() -> None:
+    assert issubclass(CharacterPrivateError, RaiderIoError)
 
 
 async def test_character_not_found_is_a_raider_io_error() -> None:

@@ -10,7 +10,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.core.config import settings
-from app.integrations.constants import REQUEST_TIMEOUT_SECONDS
+from app.integrations.constants import PRIVATE_PROFILE_MESSAGE, REQUEST_TIMEOUT_SECONDS
 from app.integrations.resilience import RateLimiter, ResilientTransport
 
 BASE_URL = "https://raider.io/api/v1"
@@ -26,6 +26,10 @@ class GuildNotFoundError(RaiderIoError):
 
 class CharacterNotFoundError(RaiderIoError):
     """raider.io does not know this character (HTTP 404)."""
+
+
+class CharacterPrivateError(RaiderIoError):
+    """The owner hides this character's profile (HTTP 403 "Profile is private")."""
 
 
 class RaiderIoCharacter(BaseModel):
@@ -180,16 +184,30 @@ def _says_not_found(response: httpx.Response) -> bool:
     return str(message).lower().startswith("could not find")
 
 
+def _says_private(response: httpx.Response) -> bool:
+    """raider.io answers 403 with "Profile is private" when the owner hides a character."""
+    if response.status_code != 403:
+        return False
+    try:
+        message = response.json().get("message", "")
+    except (ValueError, AttributeError):
+        return False
+    return str(message).lower().startswith(PRIVATE_PROFILE_MESSAGE)
+
+
 async def _get_json(
     client: httpx.AsyncClient,
     path: str,
     params: dict[str, str],
     *,
     not_found: RaiderIoError,
+    private: RaiderIoError | None = None,
 ) -> Any:
     """GET a JSON document, translating every failure into a RaiderIoError.
 
     `not_found` is the exception to raise on HTTP 404 (it differs per resource type).
+    `private` is the one to raise when raider.io says the profile is private; without it a
+    403 is an ordinary failure. Any other 403 (for example a block of our client) stays one.
     """
     # The client is passed in (not created here) so tests can inject a fake one
     # and never touch the real network.
@@ -200,6 +218,8 @@ async def _get_json(
 
     if response.status_code == 404 or _says_not_found(response):
         raise not_found
+    if private is not None and _says_private(response):
+        raise private
     try:
         response.raise_for_status()
         return response.json()
@@ -231,7 +251,10 @@ async def fetch_guild(
 async def fetch_character(
     client: httpx.AsyncClient, *, region: str, realm: str, name: str
 ) -> RaiderIoCharacterProfile:
-    """Fetch a character profile with the current guild and current season M+ scores."""
+    """Fetch a character profile with the current guild and current season M+ scores.
+
+    Raises CharacterNotFoundError (unknown character) and CharacterPrivateError (hidden profile).
+    """
     payload = await _get_json(
         client,
         "/characters/profile",
@@ -242,6 +265,7 @@ async def fetch_character(
             "fields": "guild,mythic_plus_scores_by_season:current",
         },
         not_found=CharacterNotFoundError(f"Character {name!r} ({region}/{realm}) not found"),
+        private=CharacterPrivateError(f"Profile of {name!r} ({region}/{realm}) is private"),
     )
     try:
         return RaiderIoCharacterProfile.model_validate(payload)
