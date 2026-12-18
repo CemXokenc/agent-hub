@@ -43,7 +43,9 @@ Old Discord bot files are a spec only.
   access; own settings (DISCORD_TOKEN, optional DISCORD_GUILD_ID, API_URL). discord.py 2.7.
 - Done: /guilds (only a list of tracked guilds, to be replaced), /uwf (results, champions, stats),
   /about_us, /rules, /help, the role request auto-reply. Long answers are one message with page
-  buttons. The commands that work were tried on a server by the owner.
+  buttons; "first" / "last" page buttons appear from 4 pages. /uwf with an expansion shows all
+  its seasons in one message, season 1 on top (no pagination). The commands that work were tried
+  on a server by the owner.
 - All bot texts are English (the role request trigger stays Ukrainian).
 - The bot needs the privileged "Message Content Intent" enabled in the Developer Portal.
 - Run: API first, then `uv run python -m app.bots.discord_bot.bot`.
@@ -60,6 +62,8 @@ Old Discord bot files are a spec only.
 3. **/uwf.** With an expansion chosen (view=results): no pagination, all its seasons in one message
    (one embed per season), season 1 on top. Without an expansion: unchanged (newest first, pages).
    champions/stats are unchanged. If the text does not fit Discord limits, the owner will report it.
+   An expansion has at most 3 seasons, so the fallback to pages (more than MAX_EMBEDS seasons) is
+   only a safety net and never fires in practice.
 4. **/guilds = raid progression ranking** (progress, world rank, pulls, best %). Stored in a table
    (raid slug, difficulty, killed/total, world rank, pulls, best %, updated_at) and refreshed by
    the worker, never by the command itself (about 200 raider.io requests per refresh). Refresh
@@ -98,7 +102,7 @@ Old Discord bot files are a spec only.
    A pass takes about 3.5 h (estimate from ~19k characters at 190 req / 120 s).
 
 ### Order of work
-1. Bot: first/last page buttons and /uwf with an expansion.
+1. ~~Bot: first/last page buttons and /uwf with an expansion.~~ Done, verified by the owner.
 2. Scores in the API, /rank, season cutoffs (migration, integration, worker job).
 3. /tournament (remove tournament_custom).
 4. Raid progress (migration, integration, use case in sync.py, worker job, endpoint) and /guilds.
