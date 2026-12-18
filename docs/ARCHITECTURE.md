@@ -42,3 +42,18 @@ The worker and the scripts call the same use cases in sync.py. The bot never tou
 - Schema changes: alembic autogenerate, then add CHECKs, triggers and renames by hand.
 - No magic numbers: constants.py of the package; Settings only for per-environment values.
 - Tests need a real Postgres (<db>_test); raider.io is faked with httpx.MockTransport.
+
+## Normalization
+Target level is 3NF (BCNF holds as well: the only determinants are `id` and the identity index).
+4NF/5NF do not apply. These deviations are deliberate, do not "fix" them:
+- `score_*` columns (all, dps, healer, tank, spec_0..3): a fixed set from raider.io; the ranking
+  index and the "did any score change?" comparison need one wide row.
+- `character_scores` duplicates the latest `character_score_history` row: it is the ranking cache.
+- `uwf_kills.guild_name` / `realm_slug` have no FK to `guilds`: they are history as it was then.
+- `uwf_kills.progress` ("9/9 M") is display text only, never filtered or sorted.
+- `guild_raid_progress.bosses_total` depends on `raid_slug` only: the raid reference lives in
+  `raids.py`, a `raids` table would add a join for nothing.
+- `sync_runs.details` (JSONB) is a diagnostic log, not domain data.
+Not added on purpose: a `realms` table (it would change the identity rule and the slug trigger) and
+`classes` / `specs` tables (the (class, spec) map lives in `specs.py`). Note: the meaning of
+`score_spec_N` depends on the character's class; that link exists only in code.

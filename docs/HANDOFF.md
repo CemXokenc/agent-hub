@@ -104,6 +104,11 @@ Old Discord bot files are a spec only.
 4. Raid progress (migration, integration, use case in sync.py, worker job, endpoint) and /guilds.
 5. Constants refactor (separate commit), then update this file.
 
+## Schema normalization (decided, no migration)
+Audit of models.py: target level 3NF, the schema already meets it. Deliberate exceptions and
+rejected tables (`realms`, `classes`, `specs`) are listed in docs/ARCHITECTURE.md, "Normalization".
+Revisit only if a raid reference or realm data has to be stored in the database.
+
 ## Not verified / known gaps
 - The per-guild queue is tested against Postgres in tests only, not yet on the real database.
 - Worker on Windows after the 127.0.0.1 Redis fix; a full 19k pass; the new schedule.
