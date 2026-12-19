@@ -1,4 +1,4 @@
-# Handoff (stage 15 in progress: part 1 done, Telegram bot is next)
+# Handoff (stage 15: Telegram bot written, waiting for the owner's check)
 
 ## Goal
 1. UA WoW community platform: guilds and characters from raider.io (M+ scores, raid progress, UWF
@@ -146,8 +146,8 @@ Old Discord bot files are a spec only.
   wrong request); the owner verified that the link still works.
 - `SOURCE_URL` is now `SOURCE_CODE_URL` = https://github.com/CemXokenc/agent-hub. /help shows the
   links that are set (`project_links()`); README has a Links section.
-- ruff, mypy, 310 tests against a real Postgres. NOT tried on a real Discord server yet: the role
-  request change and the missing commands (command sync happens at bot start).
+- ruff, mypy, 310 tests against a real Postgres. Tried by the owner on a real Discord server:
+  everything works.
 
 ### TODO (owner's task, do when the links exist)
 - Add the Telegram bot link (`https://t.me/<username>`) and the Discord bot invite link (OAuth2 URL
@@ -155,7 +155,7 @@ Old Discord bot files are a spec only.
   README and in /help of both bots: set `TELEGRAM_BOT_URL` and `DISCORD_BOT_INVITE_URL` in
   `app/bots/common/constants.py` (an empty value is hidden), and replace the TODO comment in README.
 
-### Part 2 (next): Telegram bot, `app/bots/telegram_bot/` (agreed plan)
+### Part 2 (written, NOT tried against real Telegram): Telegram bot, `app/bots/telegram_bot/`
 - aiogram 3 (new dependency, approved), long polling (webhook later, at deploy). Own settings class
   with `TELEGRAM_TOKEN`; the process must not need DISCORD_TOKEN.
 - Commands: /start, /help, /guilds, /rank, /tournament, /uwf. No /about_us, /rules, no role request.
@@ -171,6 +171,15 @@ Old Discord bot files are a spec only.
 - Set the command menu at start (`set_my_commands`), a global error handler, the "typing" action.
 - Tests: pure replies; handlers through `Dispatcher.feed_update` with a fake session; the API is
   faked with httpx.MockTransport. A live Telegram connection cannot be tried in the sandbox.
+- As built: aiogram 3.34.0 (+ aiofiles, magic-filter; nothing else changed). Files: `bot.py`
+  (`python -m app.bots.telegram_bot.bot`), `handlers.py` (`build_router(api, store)`), `args.py`,
+  `replies.py`, `pagination.py`, `config.py` (`TELEGRAM_TOKEN`), `constants.py`.
+- /guilds `raid` accepts a name or a slug (checked against /raids; an unknown raid lists the raids).
+  Buttons show only the moves that lead somewhere plus "page/total". In groups the bot answers
+  commands only (`/cmd@botname`), never free text; in a private chat any free text gets "I only
+  understand commands for now" (the seam for the orchestrator), also the role request text.
+- Duplicated on purpose (Discord code was not touched in this part): the pure UWF logic (filter,
+  group, placements) and the option length limits. Candidates for `common/` later, with tests.
 
 ## Assistant platform plan (agreed in stage 15, built from stage 16)
 - Three layers: REST API (the single data contract) / orchestrator (separate service,
@@ -206,6 +215,9 @@ rejected tables (`realms`, `classes`, `specs`) are listed in docs/ARCHITECTURE.m
 Revisit only if a raid reference or realm data has to be stored in the database.
 
 ## Not verified / known gaps
+- The Telegram bot was never run against real Telegram (no token / network in the sandbox): the
+  command menu, HTML rendering, buttons and the group behaviour are covered by tests with a fake
+  session only.
 - The per-guild queue is tested against Postgres in tests only, not yet on the real database.
 - Worker on Windows after the 127.0.0.1 Redis fix; a full 19k pass; the new schedule.
 - Realm slugs: raider.io accepts "quelthalas" and "pozzo-delleternità" (verified by hand, the
@@ -217,7 +229,7 @@ Revisit only if a raid reference or realm data has to be stored in the database.
 - README is outdated (only the Links section and the layout line were updated in stage 15).
 
 ## Next
-15. Part 2: Telegram bot (above). Then 15b: website (Jinja2 + HTMX), Oracle deploy (Dockerfile,
+15. Part 2: Telegram bot (written; the owner checks it live). Then 15b: website (Jinja2 + HTMX), Oracle deploy (Dockerfile,
     compose, Caddy).
 16. Assistant platform (plan above): 16a orchestrator MVP, 16b free text in the bots.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel

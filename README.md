@@ -29,6 +29,8 @@ API: http://localhost:8000/health · docs (Swagger): http://localhost:8000/docs
 | Task | Command |
 |---|---|
 | Run the API | `uv run uvicorn app.main:app --reload` |
+| Run the Discord bot (the API must run) | `uv run python -m app.bots.discord_bot.bot` |
+| Run the Telegram bot (the API must run) | `uv run python -m app.bots.telegram_bot.bot` |
 | Run tests | `uv run pytest` |
 | Lint and auto-fix | `uv run ruff check . --fix` |
 | Format | `uv run ruff format .` |
@@ -64,3 +66,13 @@ tests/                 tests (they use a separate <name>_test database)
 4. **A new module** is a new folder in `app/modules/` with its own models, schemas, service, router.
 5. **Secrets live only in `.env`**, which is git-ignored. Only `.env.example` is committed.
 6. **Before every commit** ruff and gitleaks run (`uv run pre-commit install`).
+
+## Creating the Telegram bot
+
+1. In Telegram open [@BotFather](https://t.me/BotFather) and send `/newbot`.
+2. Send a display name (any, e.g. `Agent Hub`), then a unique username: Latin letters, digits and
+   underscores, at least 5 characters, ending with `bot` (e.g. `agent_hub_wow_bot`).
+3. BotFather answers with a token (`123456789:AA...`). It is a secret: put it in `.env` as
+   `TELEGRAM_TOKEN=...` and never commit it. If it leaks: `/mybots` -> the bot -> API Token -> Revoke.
+4. Start the API, then the bot (see the commands above). The bot sets its own command menu.
+5. Run only ONE copy of the bot per token: a second one gets "terminated by other getUpdates request".

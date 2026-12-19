@@ -33,6 +33,7 @@ The worker and the scripts call the same use cases in sync.py. A bot never touch
 | Schedule, job ids | app/worker.py, app/worker_constants.py |
 | Code shared by the bots | app/bots/common/: api.py (API client), config.py (base settings), constants.py (API paths, shared decisions, project links), helpers.py (age_text, parse_guilds, check_class_and_spec, project_links) |
 | Discord bot | app/bots/discord_bot/: bot.py (commands), replies.py (texts), pagination.py, roles.py (role request) |
+| Telegram bot | app/bots/telegram_bot/: bot.py (start, polling, command menu), handlers.py (commands, page buttons, free-text seam, error handler), args.py (`key=value` arguments), replies.py (HTML pages), pagination.py (reply store + buttons) |
 | CLI tools and one-off imports | scripts/ |
 | Migrations | migrations/ |
 | Tests | tests/{api,bots,services,sync,unit}/, fixtures in tests/conftest.py |
