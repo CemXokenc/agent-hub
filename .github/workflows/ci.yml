@@ -1,11 +1,17 @@
 # Automatic checks on GitHub for every push and pull request.
 # Does the same as you do locally: lint, types, tests. If anything fails, GitHub shows a red cross.
+# After a green run on `main` the `image` job builds the arm64 image for the Oracle VM and pushes
+# it to GHCR. Deploying is a separate, manual step: deploy/deploy.sh on the VM (docs/DEPLOY.md).
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+
+# The least privilege by default; the `image` job asks for more.
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -37,3 +43,37 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy app tests scripts
       - run: uv run pytest
+
+  image:
+    needs: check
+    # A native arm64 runner (free for public repositories): no QEMU emulation, a fast build.
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write  # push to ghcr.io
+    env:
+      # The name must be lowercase, so it is written out and not taken from github.repository.
+      IMAGE: ghcr.io/cemxokenc/agent-hub
+      # Push only from `main`; a pull request only proves that the Dockerfile builds.
+      PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        if: env.PUSH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/arm64
+          push: ${{ env.PUSH == 'true' }}
+          # The commit SHA is what deploy/deploy.sh pulls; `latest` is for convenience only.
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          provenance: false  # one clean single-platform manifest, no extra "unknown" entries
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
