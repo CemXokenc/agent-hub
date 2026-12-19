@@ -1,0 +1,423 @@
+"""What the bot answers: data from the API turned into pages of Telegram HTML.
+
+Nothing here talks to Telegram, so it can be tested without a token or a connection.
+Guild and boss names are user-provided data and are always escaped before being shown.
+A line is never cut in the middle: a half of an HTML tag would make Telegram reject the message.
+"""
+
+import html
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from itertools import groupby
+from typing import Literal
+
+from app.bots.common.api import ApiClient
+from app.bots.common.constants import ALL_GUILDS_WORD, TOP_MARKER, TOURNAMENT_GUILD
+from app.bots.common.helpers import (
+    age_text,
+    check_class_and_spec,
+    parse_guilds,
+    project_links,
+)
+from app.bots.telegram_bot.constants import (
+    MAX_LINES,
+    MAX_MESSAGE_LENGTH,
+    MAX_SEPARATE_MESSAGES,
+    MORE_NOTE_RESERVE,
+)
+from app.modules.wow.constants import TOURNAMENT_MIN_SCORE
+from app.modules.wow.game_versions import DEFAULT_VERSION
+from app.modules.wow.raids import LETTER_OF_DIFFICULTY, RaidDifficulty
+from app.modules.wow.schemas import RankedCharacterRead, UwfKillRead
+
+UwfView = Literal["results", "champions", "stats"]
+RankRole = Literal["all", "dps", "healer", "tank"]
+TournamentFormatChoice = Literal["three_roles", "four_roles"]
+
+# What a command accepts for an option with a fixed set of values.
+UWF_VIEWS: tuple[UwfView, ...] = ("results", "champions", "stats")
+RANK_ROLES: tuple[RankRole, ...] = ("all", "dps", "healer", "tank")
+# `format` of /tournament: what the user types -> what the API takes.
+TOURNAMENT_FORMATS: dict[str, TournamentFormatChoice] = {
+    "3": "three_roles",
+    "4": "four_roles",
+    "three_roles": "three_roles",
+    "four_roles": "four_roles",
+}
+
+
+def esc(text: str) -> str:
+    """Escape data for the HTML mode of Telegram."""
+    return html.escape(text, quote=False)
+
+
+_LINKS = "\n".join(
+    f'<a href="{html.escape(url)}">{esc(label)}</a>' for label, url in project_links()
+)
+
+START_TEXT = """Hi! I show the Mythic+ ranking and the raid progress of Ukrainian WoW guilds.
+
+Try /guilds or /rank. All commands are in /help."""
+
+HELP_TEXT = f"""<b>/guilds</b> - Raid progress ranking of our guilds: bosses, world rank, pulls, \
+best %. Refreshed every 20 minutes in the evening (20:00-03:00), the rest of the day you see \
+the last result.
+- <code>raid</code>: which raid, its name or slug (default: the current one)
+- <code>limit</code>: how many guilds to show (default: all, in pages)
+- {TOP_MARKER} marks the guilds that cleared the whole raid on mythic
+
+<b>/uwf</b> - Ukrainian World First: raid ranking history of Ukrainian guilds.
+- <code>view</code>: <code>results</code> (default), <code>champions</code> (guilds that \
+finished 1st at least once) or <code>stats</code> (every guild that appeared in the rankings)
+- <code>expansion</code>: only one expansion, e.g. Midnight (one message per season, season 1 first)
+- <code>season</code>: only one season number
+
+<b>/rank</b> - Mythic+ ranking of the characters we track.
+- <code>top</code>: how many to show, <code>rio</code>: the lowest rating to show
+- <code>guilds</code>: <code>all</code>, or names separated by commas (<code>none</code> adds \
+characters without a guild)
+- <code>class</code>, <code>spec</code>: only this class / specialization (the spec needs the class)
+- <code>role</code>: sort by the <code>all</code> (overall), <code>dps</code>, <code>healer</code> \
+or <code>tank</code> rating
+- {TOP_MARKER} marks the players whose overall rating is in the top 0.1% of their region
+
+<b>/tournament</b> - The best players of {esc(TOURNAMENT_GUILD.name)} per role.
+- <code>format</code>: <code>3</code> = Tank / Healer / DPS, <code>4</code> = Tank / Healer / \
+Melee DPS / Ranged DPS
+- <code>top</code>: how many players to show in each list
+
+Options are written as name=value, for example:
+<code>/rank top=10 class=mage spec=frost role=dps rio=2500 guilds=Some Guild,none</code>
+
+<b>/help</b> - Information about the available commands.
+
+{_LINKS}"""
+
+
+@dataclass(frozen=True)
+class Reply:
+    title: str  # plain text
+    pages: tuple[str, ...]  # HTML, already escaped
+    summary: str | None = None  # plain text, shown under every page
+    # True: every page is its own message and there are no buttons.
+    separate: bool = False
+
+
+def _frame(title: str, body: str, summary: str | None) -> str:
+    parts = [f"<b>{esc(title)}</b>", body]
+    if summary:
+        parts.append(f"<i>{esc(summary)}</i>")
+    return "\n\n".join(parts)
+
+
+def render_page(reply: Reply, index: int) -> str:
+    """The text of one message: the title, the page and the summary."""
+    return _frame(reply.title, reply.pages[index], reply.summary)
+
+
+def render_separate(reply: Reply) -> list[str]:
+    """One message per page: the title on the first one, the summary on the last one."""
+    last = len(reply.pages) - 1
+    texts = []
+    for index, page in enumerate(reply.pages):
+        parts = [f"<b>{esc(reply.title)}</b>"] if index == 0 else []
+        parts.append(page)
+        if index == last and reply.summary:
+            parts.append(f"<i>{esc(reply.summary)}</i>")
+        texts.append("\n\n".join(parts))
+    return texts
+
+
+def _room(title: str, summary: str | None) -> int:
+    """How many characters of a message are left for the page after the title and the summary."""
+    return MAX_MESSAGE_LENGTH - len(_frame(title, "", summary))
+
+
+def paginate(lines: Sequence[str], *, header: str = "", room: int) -> list[str]:
+    """Join lines into pages of at most `room` characters and MAX_LINES lines.
+
+    The header is repeated on every page.
+    """
+    prefix = f"{header}\n" if header else ""
+    limit = room - len(prefix)
+    pages: list[list[str]] = []
+    size = 0
+    for line in lines:
+        # +1 is the newline that joins this line to the page.
+        if not pages or len(pages[-1]) >= MAX_LINES or size + 1 + len(line) > limit:
+            pages.append([line])
+            size = len(line)
+        else:
+            pages[-1].append(line)
+            size += 1 + len(line)
+    return [prefix + "\n".join(page) for page in pages]
+
+
+def fit_lines(header: str, lines: Sequence[str], limit: int) -> str:
+    """The header and the lines as ONE page of at most `limit` characters; the rest is cut."""
+    text = header
+    for index, line in enumerate(lines):
+        # Only the last line may use the room kept for the note about the cut-off rest.
+        room = limit if index == len(lines) - 1 else limit - MORE_NOTE_RESERVE
+        if len(text) + 1 + len(line) > room:
+            return f"{text}\n… and {len(lines) - index} more"
+        text += f"\n{line}"
+    return text
+
+
+async def _resolve_raid(api: ApiClient, text: str) -> str | Reply:
+    """The slug of the raid the user named (by name or by slug), or an answer listing the raids."""
+    wanted = text.strip().casefold()
+    raids = await api.raids()
+    for raid in raids:
+        if wanted in (raid.slug.casefold(), raid.name.casefold()):
+            return raid.slug
+    known = ", ".join(esc(raid.name) for raid in reversed(raids))  # the newest raid first
+    return Reply("Guilds", (f"Unknown raid. Raids: {known}.",))
+
+
+async def guilds_reply(
+    api: ApiClient, *, raid: str | None = None, limit: int, now: datetime | None = None
+) -> Reply:
+    """The raid progress ranking of our guilds (the data is refreshed by the worker)."""
+    slug: str | None = None
+    if raid is not None:
+        resolved = await _resolve_raid(api, raid)
+        if isinstance(resolved, Reply):
+            return resolved
+        slug = resolved
+    result = await api.raid_progress(raid=slug, limit=limit)
+    title = f"Guilds · {result.raid.name}"
+    if not result.entries:
+        return Reply(title, ("No guild has progress in this raid yet.",))
+    lines = []
+    for number, entry in enumerate(result.entries, start=1):
+        letter = LETTER_OF_DIFFICULTY[RaidDifficulty(entry.difficulty)]
+        parts = [
+            f"{number}. <b>{esc(entry.guild_name)}</b>",
+            esc(entry.realm_name),
+            f"{entry.bosses_killed}/{entry.bosses_total} {letter}",
+        ]
+        if entry.world_rank:
+            parts.append(f"{entry.world_rank} rank")
+        if entry.pulls:
+            parts.append(f"{entry.pulls} pulls")
+        if entry.best_percent is not None:
+            parts.append(f"{entry.best_percent:g}% best")
+        line = ", ".join(parts)
+        cleared = (
+            entry.difficulty == RaidDifficulty.MYTHIC and entry.bosses_killed == entry.bosses_total
+        )
+        # At the end of the line, like in /rank: a mythic full clear of the raid.
+        lines.append(f"{line} {TOP_MARKER}" if cleared else line)
+    footer = [f"Showing {len(lines)} of {result.total}"] if result.total > len(lines) else []
+    if result.updated_at is not None:
+        footer.append(f"Updated {age_text(result.updated_at, now or datetime.now(UTC))}")
+    summary = " · ".join(footer) or None
+    pages = paginate(lines, room=_room(title, summary))
+    return Reply(title, tuple(pages), summary)
+
+
+async def uwf_reply(
+    api: ApiClient,
+    *,
+    view: UwfView = "results",
+    expansion: str | None = None,
+    season: int | None = None,
+) -> Reply:
+    title = "Ukrainian World First"
+    kills = await api.uwf_kills(game_version=DEFAULT_VERSION.value)
+    if expansion is not None:
+        wanted = expansion.strip().casefold()
+        kills = [k for k in kills if k.expansion.casefold() == wanted]
+    if season is not None:
+        kills = [k for k in kills if k.season == season]
+    if not kills:
+        return Reply(title, ("Nothing found.",))
+
+    # The API returns seasons in chronological order, the best world rank first in each.
+    seasons = [list(rows) for _, rows in groupby(kills, key=lambda k: (k.expansion, k.season))]
+    if view == "results":
+        if expansion is not None and len(seasons) <= MAX_SEPARATE_MESSAGES:
+            return _expansion_reply(title, seasons)
+        summary = "Newest season first"
+        room = _room(title, summary)
+        pages = [page for rows in reversed(seasons) for page in _season_pages(rows, room)]
+        return Reply(title, tuple(pages), summary)
+
+    placements = _placements(seasons)
+    if view == "champions":
+        champions = sorted(
+            (places for places in placements if 1 in places[1]),
+            key=lambda p: (-p[1].count(1), sum(p[1]) / len(p[1]), p[0].casefold()),
+        )
+        lines = [
+            f"{number}. <b>{esc(name)}</b> - wins: {places.count(1)}"
+            for number, (name, places) in enumerate(champions, start=1)
+        ]
+        view_title = f"{title} · Champions"
+        return Reply(view_title, tuple(paginate(lines, room=_room(view_title, None))))
+
+    ranking = sorted(placements, key=lambda p: (-len(p[1]), min(p[1]), p[0].casefold()))
+    lines = [
+        f"{number}. <b>{esc(name)}</b> - entries: {len(places)}, best place: {min(places)}"
+        for number, (name, places) in enumerate(ranking, start=1)
+    ]
+    view_title = f"{title} · Guild statistics"
+    return Reply(view_title, tuple(paginate(lines, room=_room(view_title, None))))
+
+
+def _expansion_reply(title: str, seasons: Sequence[Sequence[UwfKillRead]]) -> Reply:
+    """All seasons of one expansion, one message per season, the first season first.
+
+    The API orders seasons by when they were imported, so the order is made explicit here.
+    """
+    seasons = sorted(seasons, key=lambda rows: rows[0].season)
+    summary = "Oldest season first"
+    limit = _room(title, summary)
+    pages = tuple(
+        fit_lines(_season_header(rows[0]), _season_lines(rows), limit) for rows in seasons
+    )
+    return Reply(title, pages, summary, separate=True)
+
+
+def _season_header(first: UwfKillRead) -> str:
+    return f"<b>{esc(first.expansion)} · Season {first.season}</b> - {esc(first.boss)}"
+
+
+def _season_pages(rows: Sequence[UwfKillRead], room: int) -> list[str]:
+    return paginate(_season_lines(rows), header=_season_header(rows[0]), room=room)
+
+
+def _season_lines(rows: Sequence[UwfKillRead]) -> list[str]:
+    lines = []
+    for place, kill in enumerate(rows, start=1):
+        parts = [f"{place}. <b>{esc(kill.guild_name)}</b>", esc(kill.realm_name)]
+        if kill.progress:
+            parts.append(esc(kill.progress))
+        parts.append(f"{kill.world_rank} rank")
+        if kill.pulls:
+            parts.append(f"{kill.pulls} pulls")
+        line = ", ".join(parts)
+        if kill.renamed_to_name:
+            line += f" → {esc(kill.renamed_to_name)}"
+            if kill.renamed_to_realm_name:
+                line += f", {esc(kill.renamed_to_realm_name)}"
+        lines.append(line)
+    return lines
+
+
+def _placements(seasons: Sequence[Sequence[UwfKillRead]]) -> list[tuple[str, list[int]]]:
+    """For every guild: its latest spelling and its place in each season it appeared in."""
+    names: dict[str, str] = {}
+    places: dict[str, list[int]] = {}
+    for rows in seasons:
+        for place, kill in enumerate(rows, start=1):
+            key = kill.guild_name.casefold()
+            names[key] = kill.guild_name
+            places.setdefault(key, []).append(place)
+    return [(names[key], places[key]) for key in names]
+
+
+async def rank_reply(
+    api: ApiClient,
+    *,
+    top: int,
+    guilds: str = ALL_GUILDS_WORD,
+    class_name: str | None = None,
+    spec: str | None = None,
+    role: RankRole = "all",
+    min_score: int,
+) -> Reply:
+    title = "Mythic+ ranking"
+    check = check_class_and_spec(class_name, spec)
+    if check.error is not None:
+        return Reply(title, (esc(check.error),))
+    canonical = check.class_name
+    guild_filter = parse_guilds(guilds)
+
+    ranking = await api.ranking(
+        guilds=guild_filter.names,
+        guildless=guild_filter.guildless,
+        class_name=canonical,
+        spec=spec or None,
+        role=role,
+        min_score=min_score,
+        limit=top,
+    )
+    if not ranking.entries:
+        return Reply(title, ("Nothing found. Check the guild names or lower the minimal rating.",))
+    shown_score = (spec or "").strip() or role
+    lines = [
+        _ranked_line(number, entry, shown_score)
+        for number, entry in enumerate(ranking.entries, start=1)
+    ]
+    header = (
+        f"Top {top} · Class: {canonical or 'all'}"
+        + (f" · Spec: {spec.strip()}" if spec else f" · Role: {role}")
+        + f" · Guilds: {guilds.strip()} · RIO ≥ {min_score}"
+    )
+    cutoffs = ", ".join(
+        f"{region.upper()} {score:g}" for region, score in sorted(ranking.cutoffs.items())
+    )
+    summary = f"{ranking.season} · {TOP_MARKER} top 0.1% by overall rating" + (
+        f": {cutoffs}" if cutoffs else ""
+    )
+    pages = paginate(lines, header=esc(header), room=_room(title, summary))
+    return Reply(title, tuple(pages), summary)
+
+
+def _ranked_line(number: int, entry: RankedCharacterRead, shown_score: str) -> str:
+    guild = esc(entry.guild_name) if entry.guild_name else "no guild"
+    realm = esc(entry.realm_name)
+    playing = " ".join(part for part in (entry.active_spec, entry.class_name) if part)
+    line = (
+        f"{number}. <b>{esc(entry.name)}</b> ({guild}, {realm}) - "
+        f"{esc(playing)} - RIO {esc(shown_score)}: {entry.score:.1f}"
+    )
+    # At the end of the line, so that the columns of the list stay in place.
+    return f"{line} {TOP_MARKER}" if entry.in_top_cutoff else line
+
+
+TOURNAMENT_SEPARATOR = "\n\n"  # a blank line between the lists of a tournament
+
+_TOURNAMENT_LABELS = {
+    "tank": "Tanks",
+    "healer": "Healers",
+    "dps": "DPS",
+    "melee": "Melee DPS",
+    "ranged": "Ranged DPS",
+}
+
+
+async def tournament_reply(
+    api: ApiClient, *, top: int, tournament_format: TournamentFormatChoice
+) -> Reply:
+    guild = TOURNAMENT_GUILD
+    result = await api.tournament(
+        region=guild.region,
+        realm=guild.realm,
+        guild=guild.name,
+        tournament_format=tournament_format,
+        top=top,
+    )
+    title = f"Tournament · {result.guild_name}"
+    summary = f"{result.season} · lowest rating: {TOURNAMENT_MIN_SCORE}"
+    filled = [category for category in result.categories if category.entries]
+    if not filled:
+        return Reply(title, ("Nothing found.",))
+    # All lists are ONE message; they share its room.
+    room = _room(title, summary)
+    budget = (room - len(TOURNAMENT_SEPARATOR) * (len(filled) - 1)) // len(filled)
+    sections = []
+    for category in filled:
+        lines = [
+            f"{number}. {esc(entry.name)} - "
+            f"{esc(' '.join(p for p in (entry.active_spec, entry.class_name) if p))}"
+            f" - {entry.score:.1f}"
+            for number, entry in enumerate(category.entries, start=1)
+        ]
+        header = f"<b>{_TOURNAMENT_LABELS[category.key]}</b>"
+        sections.append(fit_lines(header, lines, budget))
+    return Reply(title, (TOURNAMENT_SEPARATOR.join(sections),), summary)
