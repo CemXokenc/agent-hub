@@ -9,7 +9,11 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bots.common.api import ApiClient, ApiError
-from app.bots.common.constants import SOURCE_CODE_URL
+from app.bots.common.constants import (
+    DISCORD_BOT_INVITE_URL,
+    SOURCE_CODE_URL,
+    TELEGRAM_BOT_URL,
+)
 from app.bots.discord_bot.constants import (
     EMBED_TOTAL_LIMIT,
     MAX_DESCRIPTION,
@@ -212,6 +216,8 @@ def test_help_lists_the_commands_and_the_source_code_link() -> None:
     assert "/about_us" not in HELP_TEXT
     assert "/rules" not in HELP_TEXT
     assert f"Source code: {SOURCE_CODE_URL}" in HELP_TEXT
+    assert f"Telegram bot: {TELEGRAM_BOT_URL}" in HELP_TEXT
+    assert f"Discord bot: {DISCORD_BOT_INVITE_URL}" in HELP_TEXT
 
 
 async def test_replies_work_with_the_real_api(client: AsyncClient, session: AsyncSession) -> None:

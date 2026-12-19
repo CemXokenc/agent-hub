@@ -4,6 +4,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from app.bots.common.constants import (
+    DISCORD_APPLICATION_ID,
+    DISCORD_BOT_INVITE_URL,
+    DISCORD_BOT_PERMISSIONS,
+)
 from app.bots.common.helpers import (
     GuildFilter,
     age_text,
@@ -79,3 +84,12 @@ def test_links_that_are_not_set_are_skipped() -> None:
         ("Telegram bot", "https://t.me/x"),
         ("Discord bot", "https://d"),
     ]
+
+
+def test_the_invite_link_asks_for_the_bot_and_the_slash_commands_scopes() -> None:
+    assert (
+        f"https://discord.com/oauth2/authorize?client_id={DISCORD_APPLICATION_ID}"
+        f"&scope=bot+applications.commands&permissions={DISCORD_BOT_PERMISSIONS}"
+    ) == DISCORD_BOT_INVITE_URL
+    # View channels, send messages, embed links, add reactions, read message history.
+    assert DISCORD_BOT_PERMISSIONS == 1 << 10 | 1 << 11 | 1 << 14 | 1 << 6 | 1 << 16

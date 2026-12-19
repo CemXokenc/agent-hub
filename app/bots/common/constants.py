@@ -39,7 +39,17 @@ class TournamentGuild:
 
 TOURNAMENT_GUILD = TournamentGuild(region="eu", realm="howling-fjord", name="Фортеця")
 
-# Links shown in /help (and in the README). An empty link is not shown yet.
+# Links shown in /help (and in the README). An empty link is not shown.
 SOURCE_CODE_URL = "https://github.com/CemXokenc/agent-hub"
-TELEGRAM_BOT_URL = ""  # TODO: https://t.me/<username> once the bot exists
-DISCORD_BOT_INVITE_URL = ""  # TODO: the OAuth2 URL (scopes: bot, applications.commands)
+TELEGRAM_BOT_URL = "https://t.me/uawowranking_bot"
+
+# The invite link of the Discord bot. The application is the one of the production bot (the old
+# bot's application: its token will run this code). "Public Bot" must be on in the Developer
+# Portal (Bot tab) so that other people can add it.
+DISCORD_APPLICATION_ID = 1171424011897544704
+# View channels + send messages + embed links + add reactions + read message history.
+DISCORD_BOT_PERMISSIONS = 85056
+DISCORD_BOT_INVITE_URL = (
+    f"https://discord.com/oauth2/authorize?client_id={DISCORD_APPLICATION_ID}"
+    f"&scope=bot+applications.commands&permissions={DISCORD_BOT_PERMISSIONS}"
+)

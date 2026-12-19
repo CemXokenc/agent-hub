@@ -1,5 +1,6 @@
 """Telegram bot replies: a faked API for edge cases, the real app for the contract."""
 
+import html
 from datetime import UTC, datetime
 from typing import Any
 
@@ -9,7 +10,11 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bots.common.api import ApiClient
-from app.bots.common.constants import SOURCE_CODE_URL
+from app.bots.common.constants import (
+    DISCORD_BOT_INVITE_URL,
+    SOURCE_CODE_URL,
+    TELEGRAM_BOT_URL,
+)
 from app.bots.telegram_bot.constants import MAX_LINES, MAX_MESSAGE_LENGTH
 from app.bots.telegram_bot.replies import (
     HELP_TEXT,
@@ -172,6 +177,9 @@ def test_help_lists_the_commands_the_example_and_the_source_code_link() -> None:
     assert "/about_us" not in HELP_TEXT
     assert "/rules" not in HELP_TEXT
     assert f'<a href="{SOURCE_CODE_URL}">Source code</a>' in HELP_TEXT
+    assert f'<a href="{TELEGRAM_BOT_URL}">Telegram bot</a>' in HELP_TEXT
+    # The "&" of the invite link is escaped inside the attribute.
+    assert f'<a href="{html.escape(DISCORD_BOT_INVITE_URL)}">Discord bot</a>' in HELP_TEXT
     assert "/rank top=10 class=mage" in HELP_TEXT
     assert "/help" in START_TEXT
 
