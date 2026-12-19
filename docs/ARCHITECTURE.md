@@ -35,6 +35,7 @@ The worker and the scripts call the same use cases in sync.py. A bot never touch
 | Discord bot | app/bots/discord_bot/: bot.py (commands), replies.py (texts), pagination.py, roles.py (role request) |
 | Telegram bot | app/bots/telegram_bot/: bot.py (start, polling, command menu), handlers.py (commands, page buttons, free-text seam, error handler), args.py (`key=value` arguments), replies.py (HTML pages), pagination.py (reply store + buttons) |
 | CLI tools and one-off imports | scripts/ |
+| Deploy: image, prod compose, VM scripts, runbook | Dockerfile, docker-compose.prod.yml (the dev one is docker-compose.yml), deploy/ (deploy.sh, backup.sh, restore.sh, restore-check.sh, setup-vm.sh, env.prod.example), docs/DEPLOY.md, job `image` in .github/workflows/ci.yml |
 | Migrations | migrations/ |
 | Tests | tests/{api,bots,services,sync,unit}/, fixtures in tests/conftest.py |
 
@@ -51,6 +52,9 @@ The worker and the scripts call the same use cases in sync.py. A bot never touch
   BaseBotSettings with its token), constants.py and rendering (replies, pagination). Rendering is
   deliberately not shared (no Formatter abstraction).
 - Tests need a real Postgres (<db>_test); raider.io is faked with httpx.MockTransport.
+- Production: ONE image for api, worker, migrate and the bots; the worker is ONE container; no port
+  is published (the API is internal); a service gets only the variables it needs (listed in
+  docker-compose.prod.yml); the image of a commit is `ghcr.io/cemxokenc/agent-hub:<sha>`.
 
 ## Normalization
 Target level is 3NF (BCNF holds as well: the only determinants are `id` and the identity index).

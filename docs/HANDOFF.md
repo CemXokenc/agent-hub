@@ -1,4 +1,4 @@
-# Handoff (stage 15 finished; next: Oracle deploy)
+# Handoff (stage 15 finished; 15b Oracle deploy: files written, NOT yet run on the VM)
 
 ## Goal
 1. UA WoW community platform: guilds and characters from raider.io (M+ scores, raid progress, UWF
@@ -8,7 +8,8 @@
 ## Environment
 Windows + PowerShell, PyCharm, uv, Docker Desktop (Postgres 16, Redis 7), Python 3.12, GitHub
 CemXokenc/agent-hub with CI. Old Discord bot files are a spec only.
-Oracle Cloud instance (created, running, nothing deployed yet): region eu-frankfurt-1, shape
+Oracle Cloud instance (created, running, nothing deployed yet; the deploy files exist since 15b,
+see "Stage 15b" below): region eu-frankfurt-1, shape
 VM.Standard.A1.Flex with only 1 OCPU and 6 GB RAM (the free limit is 4 OCPU / 24 GB; a resize
 needs a reboot and free capacity), Ubuntu 24.04 aarch64 (so all images must be arm64), user
 `ubuntu`, SSH key login, a public IP, its own VCN. The IP and the OCID are not kept in the repo.
@@ -193,6 +194,48 @@ bots and in the README.
 - Duplicated on purpose (Discord code was not touched in this part): the pure UWF logic (filter,
   group, placements) and the option length limits. Candidates for `common/` later, with tests.
 
+## Stage 15b: Oracle deploy (files written and checked here; NOT yet run on the VM)
+Runbook with the exact commands: **docs/DEPLOY.md**. What was built and decided (agreed with the
+owner before writing):
+- `Dockerfile`: ONE arm64 image for api, worker, migrate and both bots (python:3.12-slim, uv
+  copied from the pinned image `ghcr.io/astral-sh/uv:0.12.13`, `uv sync --locked --no-dev`,
+  non-root user, tzdata installed with apt because the worker schedule uses local time).
+  `.dockerignore` keeps .env, tests, docs, dumps out. No new Python dependency.
+- `docker-compose.prod.yml` (the dev `docker-compose.yml` is untouched): postgres 16, redis 7 (no
+  persistence: the queue is disposable), `migrate` (one-shot `alembic upgrade head`; api and worker
+  wait for it), api (healthcheck on /health), worker (ONE), bots by profile (`telegram`,
+  `discord`; chosen by `COMPOSE_PROFILES` in .env). NO published ports: the API is internal.
+  Each service gets only the variables it needs (the bots never see the database password).
+  `TZ` comes from `APP_TIMEZONE` (default Europe/Kyiv). `mem_limit` values are estimates.
+  `restart: always`, log rotation 10 MB x 3.
+- CI (`.github/workflows/ci.yml`): new job `image` after a green `check`: native arm64 runner
+  (`ubuntu-24.04-arm`, free for public repos), pushes `ghcr.io/cemxokenc/agent-hub:<sha>` and
+  `:latest` from `main` only; a pull request only builds. The GHCR package must be switched to
+  Public once (a new package is private).
+- `deploy/`: `deploy.sh` (git pull, pull the image of THIS commit, backup, `up -d`, wait for the
+  API; `--no-git` + `IMAGE_TAG=<sha>` = rollback), `backup.sh` (pg_dump -Fc, checked with
+  `pg_restore --list`, 7 daily + 4 weekly, optional rclone copy off the VM via BACKUP_REMOTE),
+  `restore-check.sh` (restores the newest backup into a temporary database), `restore.sh`
+  (first load of the local dump, `--wipe` for a disaster), `setup-vm.sh` (time zone, swap, Docker,
+  fail2ban, SSH hardening; does not touch the firewall), `agent-hub-backup.cron` (03:10),
+  `env.prod.example`. Telegram stays on long polling (no inbound port, no domain).
+- `.gitignore` now ignores `*.dump`. Scripts need the executable bit in Git:
+  `git update-index --chmod=+x deploy/*.sh` (Windows does not keep it).
+- Verified here: the runtime-only environment (`uv sync --locked --no-dev`) imports the API, the
+  worker and both bots and has the `alembic` and `arq` commands; ALL runtime dependencies have
+  aarch64 wheels (`uv pip install --dry-run --python-platform aarch64-unknown-linux-gnu
+  --only-binary :all:`), so the image needs no compiler; the compose file renders with
+  `docker compose config` (v5.8.1); shellcheck is clean; the backup, restore-check and restore
+  scripts were run against a real Postgres 16 (with `docker` replaced by a shim), including the
+  refusal on a non-empty database, `--wipe`, the realm-slug trigger after a restore, and
+  `alembic upgrade head` from scratch.
+- NOT verified (no Docker daemon and no Oracle access here): the image build itself, the arm64
+  run, the `image` job in GitHub Actions, GHCR pulls from the VM, `deploy.sh` and `setup-vm.sh` on
+  a real VM, the rclone + Oracle Object Storage setup, container access to the internet through
+  the iptables of the Oracle image, the memory figures.
+- Open: the Discord bot is switched in steps (DEPLOY.md, section 6); the old bot stays stopped for
+  a week. A failed nightly backup is silent (look at backup.log): a monitor can come later.
+
 ## Assistant platform plan (agreed in stage 15, built from stage 16)
 - Three layers: REST API (the single data contract) / orchestrator (separate service,
   `app/orchestrator/`, own config.py + constants.py, ONE agent on Pydantic AI) / channels (Discord,
@@ -233,8 +276,9 @@ Revisit only if a raid reference or realm data has to be stored in the database.
 - Realm slugs: raider.io accepts "quelthalas" and "pozzo-delleternità" (verified by hand, the
   slugs without apostrophes, with diacritics); the old 400s came from slugs stored before the
   migration of 17.12. Other realms with apostrophes are not checked one by one.
-- arq is in maintenance-only mode. Schedule needs a real time zone (tzdata) before deploy; the
-  raid window 20:00-02:40 must be in the owner's time zone.
+- arq is in maintenance-only mode. The worker schedule uses the local time of the machine: the
+  image has tzdata and compose sets TZ=Europe/Kyiv (APP_TIMEZONE), not yet seen on the VM;
+  restart the worker after a clock change (arq reads the UTC offset at start).
 - A new season: cutoffs (and so the top 0.1% markers) arrive only with the next 07:00 run.
 - README is outdated (only the Links section and the layout line were updated in stage 15).
 
@@ -257,7 +301,8 @@ before the API is hosted.
 - The API is NOT public: the bots reach it over the internal Docker network. Caddy and a domain
   (HTTPS) are needed only when the website arrives; then open 80/443 in the VCN security list AND
   in the iptables of the Ubuntu image (the Oracle images block everything but SSH by default).
-- Images are arm64 (python:3.12-slim is multi-arch); build on the VM or in CI with buildx.
+- Images are arm64 (python:3.12-slim is multi-arch); built in CI on a native arm64 runner and
+  pulled from GHCR (decided in 15b; building on the VM stays possible).
 - Compose: postgres, redis, api, worker, discord bot, telegram bot; migrations run before the API
   starts; `restart: always`; secrets only from env / .env on the server (never in the image);
   a nightly `pg_dump` backup kept off the VM too.
@@ -279,8 +324,9 @@ before the API is hosted.
   the server (one running copy per token).
 
 ## Next
-15b. Oracle deploy (Dockerfile, compose, backups, restore of the local dump), then replace the old
-    Discord bot (plan above). 15c: the data pages of the site.
+15b. Oracle deploy: files written (see "Stage 15b"); the owner runs docs/DEPLOY.md on the VM and
+    confirms; then replace the old Discord bot (DEPLOY.md, section 6). 15c: the data pages of the
+    site.
 16. Assistant platform (plan above): 16a orchestrator MVP + the chat page, 16b free text in the bots.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.
