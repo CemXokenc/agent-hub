@@ -3,6 +3,13 @@
 A personal agent platform. First module: a tracker of Ukrainian WoW guilds
 (raider.io data → Postgres → REST API → bots).
 
+## Links
+
+- Source code: https://github.com/CemXokenc/agent-hub
+<!-- TODO: add the Telegram bot link (https://t.me/<username>) and the Discord bot invite link
+     (OAuth2 URL, scopes: bot + applications.commands) here, and in app/bots/common/constants.py,
+     when the bots are created. -->
+
 ## Quick start
 
 Requires [uv](https://docs.astral.sh/uv/), Docker Desktop and Git.
@@ -39,6 +46,7 @@ app/
   main.py              FastAPI entry point, router registration
   core/                shared by all modules: config.py (settings), database.py (DB)
   integrations/        clients for external services (raider.io)
+  bots/                chat bots, clients of the REST API (common/ is shared by all of them)
   modules/
     wow/               WoW module: models → schemas → service → router
 migrations/            Alembic migrations

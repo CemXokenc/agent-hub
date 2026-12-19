@@ -1,4 +1,4 @@
-# Handoff (stage 14 finished)
+# Handoff (stage 15 in progress: part 1 done, Telegram bot is next)
 
 ## Goal
 1. UA WoW community platform: guilds and characters from raider.io (M+ scores, raid progress, UWF
@@ -40,10 +40,12 @@ Old Discord bot files are a spec only.
   app/worker_constants.py.
 
 ## Stage 14: Discord bot (finished)
-- app/bots/discord_bot: thin API client (config, api, replies, roles, pagination, bot). No database
+- app/bots/discord_bot: thin API client (config, replies, roles, pagination, bot; the API client
+  itself is in app/bots/common since stage 15). No database
   access; own settings (DISCORD_TOKEN, optional DISCORD_GUILD_ID, API_URL). discord.py 2.7.
 - Done: /guilds (raid progression ranking), /rank, /tournament, /uwf (results, champions,
-  stats), /about_us, /rules, /help, the role request auto-reply. Long answers are one message with page
+  stats), /help, the role request auto-reply (/about_us and /rules were removed in stage 15).
+  Long answers are one message with page
   buttons; "first" / "last" page buttons appear from 4 pages. /uwf with an expansion shows all
   its seasons in one message, season 1 on top (no pagination). All slash commands were tried
   on a server by the owner and work as agreed.
@@ -53,13 +55,14 @@ Old Discord bot files are a spec only.
 - The old bot's output is the reference, its implementation is not: everything below is built
   from scratch, by best practice.
 
-### Agreed decisions (all points were discussed and approved by the owner)
+### Agreed decisions of stage 14 (all points were discussed and approved by the owner)
 1. **Constants.** Two levels. `Settings` (env) only for what differs between environments or is
    tuned at deploy (tokens, URLs, request budget). `constants.py` in each package for code-level
    numbers (page size, min score, timeouts, limits): typed, named, commented. Every process (bot,
    each future agent, the orchestrator) has its own `config.py` + `constants.py`. No magic numbers
    in new code; the existing ones were moved in a separate `refactor` commit (step 5, done).
-   Where they live: `app/bots/discord_bot/constants.py`, `app/integrations/constants.py`,
+   Where they live: `app/bots/common/constants.py`, `app/bots/discord_bot/constants.py`,
+   `app/integrations/constants.py`,
    `app/modules/wow/constants.py` (also the column lengths of models.py and schemas.py),
    `app/modules/auth/constants.py`, `app/worker_constants.py`. HTTP statuses are
    `fastapi.status.HTTP_*` (API layer) or `http.HTTPStatus` (integrations). Left as text on
@@ -124,6 +127,79 @@ Old Discord bot files are a spec only.
 5. ~~Constants refactor (separate `refactor` commit).~~ Done. ruff, mypy, 289 tests against a
    real Postgres, `alembic check` clean (no schema change, no migration).
 
+## Stage 15: bots cleanup, Telegram bot (in progress)
+
+### Part 1 (done): shared code + Discord changes
+- `app/bots/common/`: `api.py` (ApiClient, ApiError; moved from discord_bot), `config.py`
+  (`BaseBotSettings`: api_url), `constants.py` (API paths, API timeout, shared decisions such as
+  TOURNAMENT_GUILD, RANK_DEFAULT_MIN_SCORE, ALL/NO_GUILD_WORD, TOP_MARKER, project links),
+  `helpers.py` (age_text, parse_guilds, check_class_and_spec, project_links). Each bot keeps its own
+  `config.py` (subclass with its token), `constants.py` (platform limits and UI) and rendering.
+  Rendering is deliberately NOT shared: a Formatter abstraction was rejected by the owner
+  (coupling between bots, regression risk for the Discord code). Possible later, with tests:
+  the pure UWF logic (filter, group, placements).
+- Discord: /about_us and /rules removed. The role request must be the WHOLE message
+  `ROLE_REQUEST_TEXT` ("Слава Україні! ... @Counselor , видайте мені роль члена гільдії!🙂"),
+  compared on `message.clean_content` (a mention reads "@Counselor"); case, extra spaces, the emoji
+  and the space before a comma are ignored; a fragment or extra text is not a request. (The old
+  code searched a fragment inside any message: that was the hack.) RULES_URL stays (the reply to a
+  wrong request); the owner verified that the link still works.
+- `SOURCE_URL` is now `SOURCE_CODE_URL` = https://github.com/CemXokenc/agent-hub. /help shows the
+  links that are set (`project_links()`); README has a Links section.
+- ruff, mypy, 310 tests against a real Postgres. NOT tried on a real Discord server yet: the role
+  request change and the missing commands (command sync happens at bot start).
+
+### TODO (owner's task, do when the links exist)
+- Add the Telegram bot link (`https://t.me/<username>`) and the Discord bot invite link (OAuth2 URL
+  from the Developer Portal, scopes `bot` + `applications.commands`) next to the GitHub link in
+  README and in /help of both bots: set `TELEGRAM_BOT_URL` and `DISCORD_BOT_INVITE_URL` in
+  `app/bots/common/constants.py` (an empty value is hidden), and replace the TODO comment in README.
+
+### Part 2 (next): Telegram bot, `app/bots/telegram_bot/` (agreed plan)
+- aiogram 3 (new dependency, approved), long polling (webhook later, at deploy). Own settings class
+  with `TELEGRAM_TOKEN`; the process must not need DISCORD_TOKEN.
+- Commands: /start, /help, /guilds, /rank, /tournament, /uwf. No /about_us, /rules, no role request.
+- Arguments are text `key=value` with the same names as the Discord options
+  (`/rank top=10 class=mage spec=frost role=dps rio=2500 guilds=Some Guild,none`); a token without
+  `=` is appended to the previous value, so no quotes are needed. Unknown values get a hint.
+- Replies: HTML parse mode, `html.escape` for every name from the API. 4096 characters per message.
+- Pagination: inline buttons, `CallbackData`; the Reply is kept in memory (bounded cache, TTL 300 s,
+  short id in the button, 64-byte limit of callback_data); an expired button answers "run the
+  command again" and removes the keyboard; only the author can press the buttons.
+- /uwf with an expansion: one message per season, season 1 first, no pagination.
+- A handler for free text that answers "not supported yet": the seam for the orchestrator.
+- Set the command menu at start (`set_my_commands`), a global error handler, the "typing" action.
+- Tests: pure replies; handlers through `Dispatcher.feed_update` with a fake session; the API is
+  faked with httpx.MockTransport. A live Telegram connection cannot be tried in the sandbox.
+
+## Assistant platform plan (agreed in stage 15, built from stage 16)
+- Three layers: REST API (the single data contract) / orchestrator (separate service,
+  `app/orchestrator/`, own config.py + constants.py, ONE agent on Pydantic AI) / channels (Discord,
+  Telegram, web: adapters without their own LLM). The product is a personal assistant; WoW is
+  its first module. The system prompt is assembled from the descriptions of the modules.
+- Two paths. Slash commands go straight to the API, no LLM, for everybody. Free text goes to the
+  orchestrator and works only for an allowlist (the owner and a few friends, mapped to internal
+  users): Discord free text in DMs only, in servers only an @mention; Telegram: private chat.
+- WoW = tools (plain Python functions over the REST API: wow_guilds, wow_rank, wow_tournament,
+  wow_uwf; read-only; signatures like the slash commands), not a sub-agent. No sub-agents, no MCP
+  until needed (a second consumer or isolation; Pydantic AI can take MCP toolsets later).
+- A tool returns structured data; the channel renders tables deterministically, the LLM adds only
+  a short text, so numbers are never rewritten by a model.
+- Models: OpenAI-compatible interface, switch = base_url + model + key in config. Dev: local Qwen
+  (Ollama) on the owner's machine. Production on Oracle: free cloud models only, at least two
+  providers with fallback; NO local Qwen on the Oracle VM. Private data never goes to a cloud model.
+  Evaluate with a set of ~20 phrases before trusting a model's tool calling. Free plans and their
+  data terms must be checked at the start of stage 16.
+- API calls do not use the custom instructions or memory of ChatGPT / Gemini / claude.ai accounts:
+  only our own system prompt, history and tools. Personalization = our own per-user settings table
+  injected into the prompt. Free consumer chats cannot be used as a backend.
+- Stage 15b: website (Jinja2 + HTMX) as a thin client of the API. Stage 16a: orchestrator MVP
+  (service, 4 tools, DB tables users / user_identities / conversations / messages / tool-call log,
+  `POST /chat` with SSE streaming, web chat page + "what I can do" menu with example phrases,
+  allowlist, rate limit, tool-call cap, fake-model unit tests, manual eval script). 16b: mentions
+  and DMs in Discord / Telegram go to the orchestrator. Later: memory, approvals, MCP, private
+  modules (local model), PWA before a native app.
+
 ## Schema normalization (decided, no migration)
 Audit of models.py: target level 3NF, the schema already meets it. Deliberate exceptions and
 rejected tables (`realms`, `classes`, `specs`) are listed in docs/ARCHITECTURE.md, "Normalization".
@@ -138,10 +214,11 @@ Revisit only if a raid reference or realm data has to be stored in the database.
 - arq is in maintenance-only mode. Schedule needs a real time zone (tzdata) before deploy; the
   raid window 20:00-02:40 must be in the owner's time zone.
 - A new season: cutoffs (and so the top 0.1% markers) arrive only with the next 07:00 run.
-- README is outdated.
+- README is outdated (only the Links section and the layout line were updated in stage 15).
 
 ## Next
-15. Telegram bot, website (Jinja2 + HTMX), Oracle deploy (Dockerfile, compose, Caddy).
-16+. Assistant: orchestrator (Pydantic AI), modules as MCP servers, approvals for risky actions,
-    reminders, Telegram channel reader, free cloud LLMs with fallback (never private data), local
-    Qwen for private content. Users: me and a few friends.
+15. Part 2: Telegram bot (above). Then 15b: website (Jinja2 + HTMX), Oracle deploy (Dockerfile,
+    compose, Caddy).
+16. Assistant platform (plan above): 16a orchestrator MVP, 16b free text in the bots.
+17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
+    reader, local Qwen for private content. Users: me and a few friends.

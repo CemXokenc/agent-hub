@@ -10,8 +10,8 @@ with the code, the code wins (and this file gets fixed).
 
 ## Data flow
     raider.io -> app/integrations -> app/modules/wow/sync.py -> service.py -> Postgres
-    Postgres -> service / ranking / raid_progress / uwf -> router.py -> REST API -> Discord bot
-The worker and the scripts call the same use cases in sync.py. The bot never touches the database.
+    Postgres -> service / ranking / raid_progress / uwf -> router.py -> REST API -> bots (Discord, Telegram)
+The worker and the scripts call the same use cases in sync.py. A bot never touches the database.
 
 ## Where things are
 | Area | Files |
@@ -29,9 +29,10 @@ The worker and the scripts call the same use cases in sync.py. The bot never tou
 | UWF history (entered by hand) | app/modules/wow/uwf.py |
 | Realm slugs and display names | app/modules/wow/utils.py, realms.py |
 | Regions, game versions | app/modules/wow/regions.py, game_versions.py |
-| Constants (one `constants.py` per package) | app/modules/wow/ (also column lengths), app/modules/auth/, app/integrations/, app/bots/discord_bot/ |
+| Constants (one `constants.py` per package) | app/modules/wow/ (also column lengths), app/modules/auth/, app/integrations/, app/bots/common/, app/bots/discord_bot/ |
 | Schedule, job ids | app/worker.py, app/worker_constants.py |
-| Discord bot | app/bots/discord_bot/: bot.py (commands), api.py, replies.py (texts), pagination.py |
+| Code shared by the bots | app/bots/common/: api.py (API client), config.py (base settings), constants.py (API paths, shared decisions, project links), helpers.py (age_text, parse_guilds, check_class_and_spec, project_links) |
+| Discord bot | app/bots/discord_bot/: bot.py (commands), replies.py (texts), pagination.py, roles.py (role request) |
 | CLI tools and one-off imports | scripts/ |
 | Migrations | migrations/ |
 | Tests | tests/{api,bots,services,sync,unit}/, fixtures in tests/conftest.py |
@@ -43,6 +44,9 @@ The worker and the scripts call the same use cases in sync.py. The bot never tou
 - Schema changes: alembic autogenerate, then add CHECKs, triggers and renames by hand.
 - No magic numbers: constants.py of the package; Settings only for per-environment values.
   Column lengths are shared by models.py and schemas.py through wow/constants.py (and auth/).
+- Bots: what both need lives in app/bots/common/; each bot keeps its own config.py (subclass of
+  BaseBotSettings with its token), constants.py and rendering (replies, pagination). Rendering is
+  deliberately not shared (no Formatter abstraction).
 - Tests need a real Postgres (<db>_test); raider.io is faked with httpx.MockTransport.
 
 ## Normalization
