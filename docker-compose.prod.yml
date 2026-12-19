@@ -1,0 +1,151 @@
+# Production stack for the Oracle VM (arm64). The dev stack stays in docker-compose.yml.
+#
+# Everything is configured from the `.env` file next to this file (see deploy/env.prod.example).
+# Nothing is published to the internet: Postgres, Redis and the API are reachable only from the
+# other containers over the internal Docker network. The bots only connect OUT (Discord gateway,
+# Telegram long polling), so no inbound port is needed.
+#
+# Which bots run is chosen by COMPOSE_PROFILES in .env (telegram, discord).
+# Use deploy/deploy.sh to roll out a new version; the full runbook is docs/DEPLOY.md.
+
+name: agent-hub
+
+x-logging: &app-logging
+  driver: json-file
+  options:
+    max-size: "10m"  # without a limit the logs of a container grow until the disk is full
+    max-file: "3"
+
+x-app: &app
+  # The image is built by GitHub Actions (see .github/workflows/ci.yml). deploy/deploy.sh sets
+  # IMAGE_TAG in .env to the commit that is checked out, so the image matches the code.
+  image: ghcr.io/cemxokenc/agent-hub:${IMAGE_TAG:-latest}
+  restart: always
+  logging: *app-logging
+
+x-common-env: &common-env
+  TZ: ${APP_TIMEZONE:-Europe/Kyiv}  # the worker schedule (raid window) is in this time zone
+
+x-db-env: &db-env
+  POSTGRES_HOST: postgres  # the name of the service below, not localhost
+  POSTGRES_DB: ${POSTGRES_DB:-agent_hub}
+  POSTGRES_USER: ${POSTGRES_USER:-postgres}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+
+# raider.io request budget. The defaults are the same as in app/core/config.py: keep them in sync.
+x-raider-env: &raider-env
+  RAIDER_IO_MAX_REQUESTS: ${RAIDER_IO_MAX_REQUESTS:-190}
+  RAIDER_IO_WINDOW_SECONDS: ${RAIDER_IO_WINDOW_SECONDS:-120}
+
+# The memory limits are estimates (not measured): check `docker stats` after a day of work.
+# Together they stay below the 6 GB of the VM.
+services:
+  postgres:
+    image: postgres:16
+    restart: always
+    environment:
+      <<: *common-env
+      POSTGRES_DB: ${POSTGRES_DB:-agent_hub}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 2g
+    logging: *app-logging
+    # No `ports:`: only the other containers (and `docker compose exec`) reach the database.
+
+  redis:
+    image: redis:7
+    restart: always
+    # The queue of the worker is disposable: the cron schedule creates the jobs again and the
+    # worker clears stale locks at start. So no snapshots and no append-only file.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 128m
+    logging: *app-logging
+
+  # One-shot: brings the schema to `head` before the API and the worker start.
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      <<: [*common-env, *db-env]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 512m
+
+  api:
+    <<: *app
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: [*common-env, *db-env, *raider-env]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # urlopen raises on a non-2xx answer, so the exit code is 1 when /health is not ok.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: 512m
+
+  # ONE worker only (max_jobs = 1, one raider.io budget). Never scale this service.
+  worker:
+    <<: *app
+    command: ["arq", "app.worker.WorkerSettings"]
+    environment:
+      <<: [*common-env, *db-env, *raider-env]
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    mem_limit: 768m
+
+  discord:
+    <<: *app
+    profiles: [discord]
+    command: ["python", "-m", "app.bots.discord_bot.bot"]
+    environment:
+      <<: *common-env
+      API_URL: http://api:8000
+      UAWOWRANKING_DISCORD_TOKEN: ${UAWOWRANKING_DISCORD_TOKEN:-}
+      UAWOWRANKING_DISCORD_GUILD_ID: ${UAWOWRANKING_DISCORD_GUILD_ID:-}  # empty = not set
+    depends_on:
+      api:
+        condition: service_healthy
+    mem_limit: 512m
+
+  telegram:
+    <<: *app
+    profiles: [telegram]
+    command: ["python", "-m", "app.bots.telegram_bot.bot"]
+    environment:
+      <<: *common-env
+      API_URL: http://api:8000
+      UAWOWRANKING_TELEGRAM_TOKEN: ${UAWOWRANKING_TELEGRAM_TOKEN:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    mem_limit: 256m
+
+volumes:
+  postgres_data:
