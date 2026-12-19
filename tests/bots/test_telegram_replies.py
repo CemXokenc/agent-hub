@@ -1,0 +1,435 @@
+"""Telegram bot replies: a faked API for edge cases, the real app for the contract."""
+
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+import pytest
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.bots.common.api import ApiClient
+from app.bots.common.constants import SOURCE_CODE_URL
+from app.bots.telegram_bot.constants import MAX_LINES, MAX_MESSAGE_LENGTH
+from app.bots.telegram_bot.replies import (
+    HELP_TEXT,
+    START_TEXT,
+    guilds_reply,
+    paginate,
+    rank_reply,
+    render_page,
+    render_separate,
+    tournament_reply,
+    uwf_reply,
+)
+from app.modules.wow.raid_progress import upsert_raid_progress
+from app.modules.wow.raids import CURRENT_RAID, RaidDifficulty
+from app.modules.wow.schemas import GuildCreate, UwfKillCreate
+from app.modules.wow.service import upsert_guild
+from app.modules.wow.uwf import import_kills
+from tests.ranking_data import add_guild, add_player, add_player_with, set_cutoff
+
+NOW = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
+RAID = {"slug": "raid", "name": "The Raid", "is_current": True}
+OLD_RAID = {"slug": "old-raid", "name": "The Old Raid", "is_current": False}
+
+
+def fake_api(handler: Any) -> ApiClient:
+    transport = httpx.MockTransport(handler)
+    return ApiClient(httpx.AsyncClient(transport=transport, base_url="http://api"))
+
+
+def always(body: Any) -> ApiClient:
+    return fake_api(lambda _: httpx.Response(200, json=body))
+
+
+def progress(**entry: Any) -> dict[str, Any]:
+    """A raid progress answer of the API with one guild (override fields with keywords)."""
+    row = {
+        "guild_name": "Grim",
+        "region": "eu",
+        "realm_slug": "tarren-mill",
+        "difficulty": "heroic",
+        "bosses_killed": 3,
+        "bosses_total": 9,
+        "world_rank": 120,
+        "pulls": 45,
+        "best_percent": 12.5,
+    }
+    return {
+        "raid": RAID,
+        "total": 1,
+        "updated_at": "2026-12-17T11:48:00Z",
+        "entries": [{**row, **entry}],
+    }
+
+
+async def test_guilds_reply_shows_progress_rank_pulls_and_best_percent() -> None:
+    reply = await guilds_reply(always(progress()), limit=10, now=NOW)
+
+    assert reply.title == "Guilds · The Raid"
+    assert reply.pages == ("1. <b>Grim</b>, Tarren Mill, 3/9 H, 120 rank, 45 pulls, 12.5% best",)
+    assert reply.summary == "Updated 12 min ago"
+    assert render_page(reply, 0) == (
+        "<b>Guilds · The Raid</b>\n\n"
+        "1. <b>Grim</b>, Tarren Mill, 3/9 H, 120 rank, 45 pulls, 12.5% best\n\n"
+        "<i>Updated 12 min ago</i>"
+    )
+
+
+@pytest.mark.parametrize(
+    ("difficulty", "killed", "marked"),
+    [("mythic", 9, True), ("mythic", 8, False), ("heroic", 9, False)],
+)
+async def test_guilds_reply_marks_a_full_mythic_clear_at_the_end(
+    difficulty: str, killed: int, marked: bool
+) -> None:
+    body = progress(difficulty=difficulty, bosses_killed=killed, pulls=None, best_percent=None)
+
+    reply = await guilds_reply(always(body), limit=10, now=NOW)
+
+    assert reply.pages[0].endswith(" 🏆") is marked
+
+
+async def test_guilds_reply_is_paginated_and_every_message_fits_telegram() -> None:
+    body = progress()
+    body["entries"] = [
+        {**body["entries"][0], "guild_name": f"Guild {n} " + "x" * 40} for n in range(45)
+    ]
+    body["total"] = 45
+
+    reply = await guilds_reply(always(body), limit=200, now=NOW)
+
+    assert len(reply.pages) == 3  # 20 + 20 + 5 lines
+    assert reply.pages[1].startswith("21. <b>Guild 20 ")
+    assert all(len(render_page(reply, n)) <= MAX_MESSAGE_LENGTH for n in range(3))
+
+
+async def test_guild_names_cannot_inject_html() -> None:
+    body = progress(guild_name="<b>a</b> & <script>")
+
+    reply = await guilds_reply(always(body), limit=10, now=NOW)
+
+    assert "&lt;b&gt;a&lt;/b&gt; &amp; &lt;script&gt;" in reply.pages[0]
+    assert "<script>" not in render_page(reply, 0)
+
+
+async def test_guilds_reply_leaves_out_what_is_unknown() -> None:
+    body = progress(difficulty="mythic", world_rank=None, pulls=None, best_percent=None)
+
+    reply = await guilds_reply(always(body), limit=10, now=NOW)
+
+    assert reply.pages == ("1. <b>Grim</b>, Tarren Mill, 3/9 M",)
+
+
+async def test_guilds_reply_without_data() -> None:
+    empty = {**progress(), "total": 0, "updated_at": None, "entries": []}
+
+    reply = await guilds_reply(always(empty), limit=10, now=NOW)
+
+    assert reply.pages == ("No guild has progress in this raid yet.",)
+    assert reply.summary is None
+
+
+@pytest.mark.parametrize("typed", ["old-raid", "The Old Raid", " the old RAID "])
+async def test_a_raid_is_found_by_its_slug_or_its_name(typed: str) -> None:
+    asked: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/raids":
+            return httpx.Response(200, json=[OLD_RAID, RAID])
+        asked.append(dict(request.url.params))
+        return httpx.Response(200, json=progress())
+
+    await guilds_reply(fake_api(handler), raid=typed, limit=5, now=NOW)
+
+    assert asked == [{"raid": "old-raid", "limit": "5"}]
+
+
+async def test_an_unknown_raid_lists_the_raids_without_asking_for_progress() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/raids", "the progress must not be asked"
+        return httpx.Response(200, json=[OLD_RAID, RAID])
+
+    reply = await guilds_reply(fake_api(handler), raid="nope", limit=5, now=NOW)
+
+    assert reply.pages == ("Unknown raid. Raids: The Raid, The Old Raid.",)
+
+
+def test_pages_respect_the_room_and_the_line_limit() -> None:
+    long_lines = paginate(["x" * 1000] * 10, header="Season", room=4000)
+    short_lines = paginate(["x"] * (MAX_LINES + 1), room=4000)
+
+    assert all(len(page) <= 4000 for page in long_lines)
+    assert all(page.startswith("Season\n") for page in long_lines)
+    assert "".join(long_lines).count("x") == 10_000
+    assert [len(page.splitlines()) for page in short_lines] == [MAX_LINES, 1]
+
+
+def test_help_lists_the_commands_the_example_and_the_source_code_link() -> None:
+    assert len(HELP_TEXT) <= MAX_MESSAGE_LENGTH
+    assert all(f"<b>/{name}</b>" in HELP_TEXT for name in ("guilds", "uwf", "rank", "tournament"))
+    assert "/about_us" not in HELP_TEXT
+    assert "/rules" not in HELP_TEXT
+    assert f'<a href="{SOURCE_CODE_URL}">Source code</a>' in HELP_TEXT
+    assert "/rank top=10 class=mage" in HELP_TEXT
+    assert "/help" in START_TEXT
+
+
+async def test_replies_work_with_the_real_api(client: AsyncClient, session: AsyncSession) -> None:
+    await import_kills(
+        session,
+        [
+            UwfKillCreate(
+                expansion=expansion,
+                season=1,
+                boss=boss,
+                realm="hellscream",
+                guild_name=name,
+                world_rank=rank,
+                renamed_to_name=renamed,
+            )
+            for expansion, boss, name, rank, renamed in [
+                ("Dragonflight", "Raszageth", "Old", 10, None),
+                ("Midnight", "Midnight Falls", "Old", 200, "New"),
+                ("Midnight", "Midnight Falls", "First", 100, None),
+            ]
+        ],
+    )
+    await session.commit()
+    api = ApiClient(client)
+
+    results = await uwf_reply(api)
+    older = await uwf_reply(api, expansion=" dragonflight ")
+    champions = await uwf_reply(api, view="champions")
+    stats = await uwf_reply(api, view="stats")
+    nothing = await uwf_reply(api, season=9)
+
+    newest, oldest = results.pages
+    assert newest.startswith("<b>Midnight · Season 1</b> - Midnight Falls")
+    assert newest.index("First") < newest.index("Old")
+    assert "200 rank → New" in newest
+    assert results.summary == "Newest season first"
+    assert older.separate
+    assert older.pages == (oldest,)
+    assert champions.pages[0].splitlines() == [
+        "1. <b>First</b> - wins: 1",
+        "2. <b>Old</b> - wins: 1",
+    ]
+    assert champions.title == "Ukrainian World First · Champions"
+    assert stats.pages[0].startswith("1. <b>Old</b> - entries: 2, best place: 1")
+    assert nothing.pages == ("Nothing found.",)
+
+
+async def test_an_expansion_is_one_message_per_season_oldest_first(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    await import_kills(
+        session,
+        [
+            UwfKillCreate(
+                expansion="Midnight",
+                season=season,
+                boss=f"Boss {season}",
+                realm="hellscream",
+                guild_name=f"Guild {number:03}" + "x" * 25,
+                world_rank=number,
+            )
+            for season in (3, 1, 2)
+            for number in range(1, 101)
+        ],
+    )
+    await session.commit()
+
+    reply = await uwf_reply(ApiClient(client), expansion="midnight")
+    messages = render_separate(reply)
+
+    assert reply.separate
+    assert [page.splitlines()[0] for page in reply.pages] == [
+        "<b>Midnight · Season 1</b> - Boss 1",
+        "<b>Midnight · Season 2</b> - Boss 2",
+        "<b>Midnight · Season 3</b> - Boss 3",
+    ]
+    # 100 long lines per season cannot fit: every season is cut and says how much is missing.
+    assert all(page.splitlines()[-1].startswith("… and ") for page in reply.pages)
+    assert all(len(message) <= MAX_MESSAGE_LENGTH for message in messages)
+    assert messages[0].startswith("<b>Ukrainian World First</b>\n\n")  # the title: first only
+    assert "World First" not in messages[1]
+    assert messages[-1].endswith("<i>Oldest season first</i>")  # the summary: last only
+
+
+async def seed_scores(session: AsyncSession) -> None:
+    fortress = await add_guild(session, "Фортеця")
+    other = await add_guild(session, "<Other> & co")
+    await add_player(
+        session, "Aaa", guild_id=fortress, class_name="Mage", spec="Frost",
+        score_all=3300, score_dps=3300, score_spec_2=3300,
+    )  # fmt: skip
+    await add_player(
+        session, "Bbb", guild_id=other, class_name="Priest", spec="Holy",
+        score_all=3000, score_healer=3000, score_spec_1=3000,
+    )  # fmt: skip
+    await add_player(
+        session, "Ccc", guild_id=None, class_name="Warrior", spec="Arms",
+        score_all=2500, score_dps=2500, score_spec_0=2500,
+    )  # fmt: skip
+    await add_player(
+        session, "Ddd", guild_id=fortress, class_name="Druid", spec="Guardian",
+        score_all=1500, score_tank=1500, score_spec_2=1500,
+    )  # fmt: skip
+    await set_cutoff(session, "eu", 3200)
+    await session.commit()
+
+
+async def test_rank_reply_marks_the_top_and_escapes_names(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    await seed_scores(session)
+
+    reply = await rank_reply(ApiClient(client), top=10, min_score=2000)
+
+    lines = reply.pages[0].splitlines()
+    assert lines[0] == "Top 10 · Class: all · Role: all · Guilds: all · RIO ≥ 2000"
+    assert lines[1] == "1. <b>Aaa</b> (Фортеця, Howling Fjord) - Frost Mage - RIO all: 3300.0 🏆"
+    assert lines[2] == (
+        "2. <b>Bbb</b> (&lt;Other&gt; &amp; co, Howling Fjord) - Holy Priest - RIO all: 3000.0"
+    )
+    assert lines[3] == "3. <b>Ccc</b> (no guild, Howling Fjord) - Arms Warrior - RIO all: 2500.0"
+    assert len(lines) == 4  # Ddd is below the minimal rating
+    assert reply.summary == "season-mn-2 · 🏆 top 0.1% by overall rating: EU 3200"
+    assert not reply.separate
+
+
+async def test_rank_reply_filters(client: AsyncClient, session: AsyncSession) -> None:
+    await seed_scores(session)
+    api = ApiClient(client)
+
+    guilds = await rank_reply(api, top=10, min_score=0, guilds="фортеця, none")
+    by_spec = await rank_reply(api, top=10, min_score=0, class_name="mage", spec="frost")
+    by_role = await rank_reply(api, top=10, min_score=0, role="healer")
+    nothing = await rank_reply(api, top=10, min_score=0, guilds="Nobody")
+
+    names = [line.split("<b>")[1].split("</b>")[0] for line in guilds.pages[0].splitlines()[1:]]
+    assert names == ["Aaa", "Ccc", "Ddd"]
+    assert (
+        by_spec.pages[0]
+        .splitlines()[0]
+        .endswith("Class: Mage · Spec: frost · Guilds: all · RIO ≥ 0")
+    )
+    assert "RIO frost: 3300.0" in by_spec.pages[0]
+    assert "RIO healer: 3000.0" in by_role.pages[0]
+    assert nothing.pages[0].startswith("Nothing found.")
+
+
+async def test_rank_reply_explains_a_wrong_spec_without_asking_the_api() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("the API must not be asked")
+
+    api = fake_api(handler)
+
+    no_class = await rank_reply(api, top=10, min_score=0, spec="frost")
+    wrong = await rank_reply(api, top=10, min_score=0, class_name="death knight", spec="holy")
+    unknown = await rank_reply(api, top=10, min_score=0, class_name="<jedi>")
+
+    assert no_class.pages == ("Choose a class to filter by a spec.",)
+    assert wrong.pages == (
+        "Death Knight has no spec 'holy'. Specs of Death Knight: Blood, Frost, Unholy.",
+    )
+    assert unknown.pages == ("Unknown class '&lt;jedi&gt;'.",)  # what the user typed is escaped
+
+
+async def test_tournament_reply_is_one_message_with_a_list_per_role(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    await seed_scores(session)
+    api = ApiClient(client)
+
+    reply = await tournament_reply(api, top=15, tournament_format="three_roles")
+    four = await tournament_reply(api, top=15, tournament_format="four_roles")
+
+    assert reply.title == "Tournament · Фортеця"
+    # Bbb plays another guild, Ccc has none.
+    assert reply.pages == (
+        "<b>Tanks</b>\n1. Ddd - Guardian Druid - 1500.0\n\n"
+        "<b>DPS</b>\n1. Aaa - Frost Mage - 3300.0",
+    )
+    assert [line for line in four.pages[0].splitlines() if line.startswith("<b>")] == [
+        "<b>Tanks</b>",
+        "<b>Ranged DPS</b>",
+    ]
+    assert reply.summary == "season-mn-2 · lowest rating: 1000"
+
+
+async def test_four_long_tournament_lists_fit_into_one_message(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    fortress = await add_guild(session, "Фортеця")
+    roles = [
+        ("Druid", "Guardian", "score_tank"),
+        ("Priest", "Holy", "score_healer"),
+        ("Death Knight", "Frost", "score_dps"),
+        ("Mage", "Frost", "score_dps"),
+    ]
+    for class_name, spec, column in roles:
+        for number in range(25):
+            await add_player_with(
+                session,
+                f"{spec[:2]}{class_name[:2]}Player{number:02}",
+                guild_id=fortress,
+                class_name=class_name,
+                spec=spec,
+                scores={"score_all": 2000 + number, column: 2000 + number},
+            )
+    await session.commit()
+
+    reply = await tournament_reply(ApiClient(client), top=20, tournament_format="four_roles")
+
+    assert len(reply.pages) == 1
+    assert len(render_page(reply, 0)) <= MAX_MESSAGE_LENGTH
+    page = reply.pages[0]
+    assert page.count("<b>Melee DPS</b>") == page.count("<b>Ranged DPS</b>") == 1
+
+
+async def test_a_tournament_without_data_says_so(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    await add_guild(session, "Фортеця")
+    await session.commit()
+
+    reply = await tournament_reply(ApiClient(client), top=10, tournament_format="three_roles")
+
+    assert reply.pages == ("Nothing found.",)
+
+
+async def test_guilds_reply_works_with_the_real_api(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    for name, killed, rank in [("Second", 2, 50), ("First", 5, 90)]:
+        guild = await upsert_guild(
+            session, GuildCreate(region="eu", realm_slug="tarren-mill", name=name)
+        )
+        await upsert_raid_progress(
+            session,
+            guild_id=guild.id,
+            raid_slug=CURRENT_RAID.slug,
+            difficulty=RaidDifficulty.HEROIC,
+            bosses_killed=killed,
+            bosses_total=9,
+            world_rank=rank,
+            pulls=None,
+            best_percent=None,
+        )
+    await session.commit()
+    api = ApiClient(client)
+
+    reply = await guilds_reply(api, limit=10)
+    by_name = await guilds_reply(api, raid=CURRENT_RAID.name.upper(), limit=10)
+
+    assert reply.title == f"Guilds · {CURRENT_RAID.name}"
+    assert reply.pages == (
+        "1. <b>First</b>, Tarren Mill, 5/9 H, 90 rank\n"
+        "2. <b>Second</b>, Tarren Mill, 2/9 H, 50 rank",
+    )
+    assert reply.summary is not None
+    assert reply.summary.startswith("Updated ")
+    assert by_name.pages == reply.pages  # the raid typed by its name is found in the real API
