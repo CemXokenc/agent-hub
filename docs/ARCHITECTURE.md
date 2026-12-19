@@ -45,6 +45,8 @@ The worker and the scripts call the same use cases in sync.py. A bot never touch
 - Schema changes: alembic autogenerate, then add CHECKs, triggers and renames by hand.
 - No magic numbers: constants.py of the package; Settings only for per-environment values.
   Column lengths are shared by models.py and schemas.py through wow/constants.py (and auth/).
+- Bots: environment variables of one bot start with its name (UAWOWRANKING_DISCORD_TOKEN, via
+  env_prefix in its config.py); API_URL is shared and has no prefix.
 - Bots: what both need lives in app/bots/common/; each bot keeps its own config.py (subclass of
   BaseBotSettings with its token), constants.py and rendering (replies, pagination). Rendering is
   deliberately not shared (no Formatter abstraction).

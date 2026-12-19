@@ -1,4 +1,4 @@
-# Handoff (stage 15: Telegram bot written, waiting for the owner's check)
+# Handoff (stage 15 finished; next: Oracle deploy)
 
 ## Goal
 1. UA WoW community platform: guilds and characters from raider.io (M+ scores, raid progress, UWF
@@ -7,8 +7,11 @@
 
 ## Environment
 Windows + PowerShell, PyCharm, uv, Docker Desktop (Postgres 16, Redis 7), Python 3.12, GitHub
-CemXokenc/agent-hub with CI. Deploy later: Oracle Cloud free ARM VM, Ubuntu 24.04.
-Old Discord bot files are a spec only.
+CemXokenc/agent-hub with CI. Old Discord bot files are a spec only.
+Oracle Cloud instance (created, running, nothing deployed yet): region eu-frankfurt-1, shape
+VM.Standard.A1.Flex with only 1 OCPU and 6 GB RAM (the free limit is 4 OCPU / 24 GB; a resize
+needs a reboot and free capacity), Ubuntu 24.04 aarch64 (so all images must be arm64), user
+`ubuntu`, SSH key login, a public IP, its own VCN. The IP and the OCID are not kept in the repo.
 
 ## Delivery of files
 - Every new or changed file goes in ONE zip archive that keeps the repo structure (paths relative
@@ -42,7 +45,8 @@ Old Discord bot files are a spec only.
 ## Stage 14: Discord bot (finished)
 - app/bots/discord_bot: thin API client (config, replies, roles, pagination, bot; the API client
   itself is in app/bots/common since stage 15). No database
-  access; own settings (DISCORD_TOKEN, optional DISCORD_GUILD_ID, API_URL). discord.py 2.7.
+  access; own settings (UAWOWRANKING_DISCORD_TOKEN, optional UAWOWRANKING_DISCORD_GUILD_ID,
+  shared API_URL). discord.py 2.7.
 - Done: /guilds (raid progression ranking), /rank, /tournament, /uwf (results, champions,
   stats), /help, the role request auto-reply (/about_us and /rules were removed in stage 15).
   Long answers are one message with page
@@ -127,7 +131,7 @@ Old Discord bot files are a spec only.
 5. ~~Constants refactor (separate `refactor` commit).~~ Done. ruff, mypy, 289 tests against a
    real Postgres, `alembic check` clean (no schema change, no migration).
 
-## Stage 15: bots cleanup, Telegram bot (in progress)
+## Stage 15: bots cleanup, Telegram bot (finished)
 
 ### Part 1 (done): shared code + Discord changes
 - `app/bots/common/`: `api.py` (ApiClient, ApiError; moved from discord_bot), `config.py`
@@ -146,18 +150,26 @@ Old Discord bot files are a spec only.
   wrong request); the owner verified that the link still works.
 - `SOURCE_URL` is now `SOURCE_CODE_URL` = https://github.com/CemXokenc/agent-hub. /help shows the
   links that are set (`project_links()`); README has a Links section.
-- ruff, mypy, 310 tests against a real Postgres. Tried by the owner on a real Discord server:
-  everything works.
+- Links are set: Telegram https://t.me/uawowranking_bot; the Discord invite is built from
+  `DISCORD_APPLICATION_ID` (the application of the OLD production bot, 1171424011897544704) and
+  `DISCORD_BOT_PERMISSIONS` = 85056 (view channels, send messages, embed links, add reactions,
+  read message history). The application of the owner's TEST bot is 1581815521291280507 (the dev
+  token lives in the local .env). "Public Bot" must be on in the Developer Portal.
+- Environment variables of ONE bot start with its name: UAWOWRANKING_DISCORD_TOKEN,
+  UAWOWRANKING_DISCORD_GUILD_ID, UAWOWRANKING_TELEGRAM_TOKEN (`env_prefix` in the config.py of the
+  bot). API_URL is shared and has no prefix. A name without the prefix (DISCORD_TOKEN) is NOT read,
+  so a leftover variable cannot start another bot with a wrong token. More bots later = more
+  packages `app/bots/<name>_bot/` with their own prefix. The owner renames the lines in his .env.
+- Tried by the owner on a real Discord server and in real Telegram: everything works.
+- ruff, mypy, 377 tests against a real Postgres.
 
-### TODO (owner's task, do when the links exist)
-- Add the Telegram bot link (`https://t.me/<username>`) and the Discord bot invite link (OAuth2 URL
-  from the Developer Portal, scopes `bot` + `applications.commands`) next to the GitHub link in
-  README and in /help of both bots: set `TELEGRAM_BOT_URL` and `DISCORD_BOT_INVITE_URL` in
-  `app/bots/common/constants.py` (an empty value is hidden), and replace the TODO comment in README.
+### Done: the links task
+The Telegram link and the Discord invite are in `app/bots/common/constants.py`, in /help of both
+bots and in the README.
 
-### Part 2 (written, NOT tried against real Telegram): Telegram bot, `app/bots/telegram_bot/`
+### Part 2 (done, verified live by the owner): Telegram bot, `app/bots/telegram_bot/`
 - aiogram 3 (new dependency, approved), long polling (webhook later, at deploy). Own settings class
-  with `TELEGRAM_TOKEN`; the process must not need DISCORD_TOKEN.
+  with `UAWOWRANKING_TELEGRAM_TOKEN`; the process does not need the Discord token.
 - Commands: /start, /help, /guilds, /rank, /tournament, /uwf. No /about_us, /rules, no role request.
 - Arguments are text `key=value` with the same names as the Discord options
   (`/rank top=10 class=mage spec=frost role=dps rio=2500 guilds=Some Guild,none`); a token without
@@ -173,7 +185,7 @@ Old Discord bot files are a spec only.
   faked with httpx.MockTransport. A live Telegram connection cannot be tried in the sandbox.
 - As built: aiogram 3.34.0 (+ aiofiles, magic-filter; nothing else changed). Files: `bot.py`
   (`python -m app.bots.telegram_bot.bot`), `handlers.py` (`build_router(api, store)`), `args.py`,
-  `replies.py`, `pagination.py`, `config.py` (`TELEGRAM_TOKEN`), `constants.py`.
+  `replies.py`, `pagination.py`, `config.py` (`UAWOWRANKING_TELEGRAM_TOKEN`), `constants.py`.
 - /guilds `raid` accepts a name or a slug (checked against /raids; an unknown raid lists the raids).
   Buttons show only the moves that lead somewhere plus "page/total". In groups the bot answers
   commands only (`/cmd@botname`), never free text; in a private chat any free text gets "I only
@@ -202,7 +214,7 @@ Old Discord bot files are a spec only.
 - API calls do not use the custom instructions or memory of ChatGPT / Gemini / claude.ai accounts:
   only our own system prompt, history and tools. Personalization = our own per-user settings table
   injected into the prompt. Free consumer chats cannot be used as a backend.
-- Stage 15b: website (Jinja2 + HTMX) as a thin client of the API. Stage 16a: orchestrator MVP
+- Stage 15b: Oracle deploy. Stage 15c: website (Jinja2 + HTMX), a thin client of the API. Stage 16a: orchestrator MVP
   (service, 4 tools, DB tables users / user_identities / conversations / messages / tool-call log,
   `POST /chat` with SSE streaming, web chat page + "what I can do" menu with example phrases,
   allowlist, rate limit, tool-call cap, fake-model unit tests, manual eval script). 16b: mentions
@@ -215,9 +227,7 @@ rejected tables (`realms`, `classes`, `specs`) are listed in docs/ARCHITECTURE.m
 Revisit only if a raid reference or realm data has to be stored in the database.
 
 ## Not verified / known gaps
-- The Telegram bot was never run against real Telegram (no token / network in the sandbox): the
-  command menu, HTML rendering, buttons and the group behaviour are covered by tests with a fake
-  session only.
+- The Telegram bot in a group (privacy mode on, `/cmd@bot`) is covered by tests only.
 - The per-guild queue is tested against Postgres in tests only, not yet on the real database.
 - Worker on Windows after the 127.0.0.1 Redis fix; a full 19k pass; the new schedule.
 - Realm slugs: raider.io accepts "quelthalas" and "pozzo-delleternità" (verified by hand, the
@@ -228,9 +238,49 @@ Revisit only if a raid reference or realm data has to be stored in the database.
 - A new season: cutoffs (and so the top 0.1% markers) arrive only with the next 07:00 run.
 - README is outdated (only the Links section and the layout line were updated in stage 15).
 
+## Plan of the next stages (agreed in stage 15)
+
+### Site = three parts
+1. The REST API (exists). 2. Data pages (stage 15c): a small, minimal, good-looking site to look
+at the data: guilds, M+ ranking, tournament, UWF; filters and search; "live": the page polls the
+API (HTMX `every 60s` or so, the data changes only when the worker syncs; no WebSocket). No login.
+A separate small FastAPI app `app/web/` (Jinja2 + HTMX) that calls the REST API with the same
+client as the bots (the API stays the only door); `ApiClient` then moves from `app/bots/common` to
+a neutral package. 3. The chat with the agent (stage 16a), a page of the same site, talks to the
+orchestrator; needs a login (allowlist).
+
+### 15b: Oracle deploy FIRST (before the site) and replacing the old Discord bot
+Why first: both bots run only while the owner's PC runs, and the old bot cannot be replaced
+before the API is hosted.
+- Resources: 1 OCPU / 6 GB RAM is enough for Postgres + Redis + API + worker + 2 bots (estimate,
+  not measured); add a 2 GB swap file. A local LLM on this VM is out of the question.
+- The API is NOT public: the bots reach it over the internal Docker network. Caddy and a domain
+  (HTTPS) are needed only when the website arrives; then open 80/443 in the VCN security list AND
+  in the iptables of the Ubuntu image (the Oracle images block everything but SSH by default).
+- Images are arm64 (python:3.12-slim is multi-arch); build on the VM or in CI with buildx.
+- Compose: postgres, redis, api, worker, discord bot, telegram bot; migrations run before the API
+  starts; `restart: always`; secrets only from env / .env on the server (never in the image);
+  a nightly `pg_dump` backup kept off the VM too.
+- Data: restore a `pg_dump` of the local database instead of a full raider.io sync of 19k
+  characters (the full pass was never verified); then watch the worker's schedule (time zone:
+  tzdata).
+- Replacing the old bot: the production bot is the OLD application (1171424011897544704): our
+  code runs with ITS token, so every server that has it keeps it, nobody re-invites anything.
+  Caveats: (1) our bot registers its slash commands globally at start (`tree.sync()`), which
+  REPLACES the old command set: commands the old bot had and ours does not (e.g. /about_us,
+  /rules) disappear; (2) enable "Message Content Intent" for that application in the Developer
+  Portal (the role request needs it; over 100 servers it needs Discord's verification); (3) the
+  permissions the old bot got in each server stay: ours needs view channels, send messages, embed
+  links, add reactions, read message history, so check the role request in a server; (4) two
+  programs cannot use one token at the same time: stop the old bot first; (5) our bot keeps no
+  per-server state, nothing to migrate. Steps: deploy; check with the test bot (token
+  of 1581815521291280507) on the server; stop the old bot; start ours with the old token; keep the
+  old bot stopped for a week as a way back. The Telegram bot is a different bot and just moves to
+  the server (one running copy per token).
+
 ## Next
-15. Part 2: Telegram bot (written; the owner checks it live). Then 15b: website (Jinja2 + HTMX), Oracle deploy (Dockerfile,
-    compose, Caddy).
-16. Assistant platform (plan above): 16a orchestrator MVP, 16b free text in the bots.
+15b. Oracle deploy (Dockerfile, compose, backups, restore of the local dump), then replace the old
+    Discord bot (plan above). 15c: the data pages of the site.
+16. Assistant platform (plan above): 16a orchestrator MVP + the chat page, 16b free text in the bots.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.

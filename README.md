@@ -6,9 +6,8 @@ A personal agent platform. First module: a tracker of Ukrainian WoW guilds
 ## Links
 
 - Source code: https://github.com/CemXokenc/agent-hub
-<!-- TODO: add the Telegram bot link (https://t.me/<username>) and the Discord bot invite link
-     (OAuth2 URL, scopes: bot + applications.commands) here, and in app/bots/common/constants.py,
-     when the bots are created. -->
+- Telegram bot: https://t.me/uawowranking_bot
+- Discord bot (invite): https://discord.com/oauth2/authorize?client_id=1171424011897544704&scope=bot+applications.commands&permissions=85056
 
 ## Quick start
 
@@ -73,6 +72,7 @@ tests/                 tests (they use a separate <name>_test database)
 2. Send a display name (any, e.g. `Agent Hub`), then a unique username: Latin letters, digits and
    underscores, at least 5 characters, ending with `bot` (e.g. `agent_hub_wow_bot`).
 3. BotFather answers with a token (`123456789:AA...`). It is a secret: put it in `.env` as
-   `TELEGRAM_TOKEN=...` and never commit it. If it leaks: `/mybots` -> the bot -> API Token -> Revoke.
+   `UAWOWRANKING_TELEGRAM_TOKEN=...` (the variables of a bot start with its name) and never commit it. If it leaks: `/mybots` -> the bot -> API Token -> Revoke.
 4. Start the API, then the bot (see the commands above). The bot sets its own command menu.
 5. Run only ONE copy of the bot per token: a second one gets "terminated by other getUpdates request".
+6. The link of the bot goes to `TELEGRAM_BOT_URL` in `app/bots/common/constants.py`.
