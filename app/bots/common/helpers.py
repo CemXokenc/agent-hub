@@ -1,0 +1,81 @@
+"""Small pure functions that every bot needs. No I/O, nothing platform-specific (no markup)."""
+
+from dataclasses import dataclass
+from datetime import datetime
+
+from app.bots.common.constants import (
+    ALL_GUILDS_WORD,
+    DISCORD_BOT_INVITE_URL,
+    MINUTES_PER_DAY,
+    MINUTES_PER_HOUR,
+    NO_GUILD_WORD,
+    SOURCE_CODE_URL,
+    TELEGRAM_BOT_URL,
+)
+from app.modules.wow.specs import (
+    CLASS_SPECS,
+    UnknownClassError,
+    UnknownSpecError,
+    canonical_class,
+    spec_index,
+)
+
+
+def age_text(then: datetime, now: datetime) -> str:
+    """How long ago something happened: "just now", "12 min ago", "3 h ago", "2 d ago"."""
+    minutes = max(int((now - then).total_seconds() // 60), 0)
+    if minutes < 1:
+        return "just now"
+    if minutes < MINUTES_PER_HOUR:
+        return f"{minutes} min ago"
+    if minutes < MINUTES_PER_DAY:
+        return f"{minutes // MINUTES_PER_HOUR} h ago"
+    return f"{minutes // MINUTES_PER_DAY} d ago"
+
+
+@dataclass(frozen=True)
+class GuildFilter:
+    names: list[str]  # real guild names only
+    guildless: bool  # the list contained the "no guild" word
+
+
+def parse_guilds(text: str) -> GuildFilter:
+    """The `guilds` option of /rank: "all", or names separated by commas ("none" = no guild)."""
+    names = [name.strip() for name in text.split(",") if name.strip()]
+    guildless = any(name.casefold() == NO_GUILD_WORD for name in names)
+    names = [n for n in names if n.casefold() not in (NO_GUILD_WORD, ALL_GUILDS_WORD)]
+    return GuildFilter(names=names, guildless=guildless)
+
+
+@dataclass(frozen=True)
+class ClassSpecCheck:
+    class_name: str | None  # the canonical class name, None when no class was asked for
+    error: str | None  # a sentence for the user; None when the class and the spec are fine
+
+
+def check_class_and_spec(class_name: str | None, spec: str | None) -> ClassSpecCheck:
+    """Check the class and the spec of /rank before asking the API."""
+    canonical: str | None = None
+    try:
+        canonical = canonical_class(class_name) if class_name else None
+        if spec:
+            if canonical is None:
+                return ClassSpecCheck(None, "Choose a class to filter by a spec.")
+            spec_index(canonical, spec)  # only to check it
+    except (UnknownClassError, UnknownSpecError) as error:
+        specs = ", ".join(s.name for s in CLASS_SPECS.get(canonical or "", ()))
+        hint = f" Specs of {canonical}: {specs}." if canonical and specs else ""
+        message = str(error)
+        return ClassSpecCheck(canonical, f"{message[0].upper()}{message[1:]}.{hint}")
+    return ClassSpecCheck(canonical, None)
+
+
+def project_links(
+    *,
+    source: str = SOURCE_CODE_URL,
+    telegram: str = TELEGRAM_BOT_URL,
+    discord: str = DISCORD_BOT_INVITE_URL,
+) -> list[tuple[str, str]]:
+    """(label, url) of every project link that is set; a link that is not set yet is skipped."""
+    links = (("Source code", source), ("Telegram bot", telegram), ("Discord bot", discord))
+    return [(label, url) for label, url in links if url]
