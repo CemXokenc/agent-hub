@@ -11,21 +11,22 @@ import discord
 import httpx
 from discord import app_commands
 
-from app.bots.discord_bot.api import ApiClient, ApiError
-from app.bots.discord_bot.config import BotSettings
-from app.bots.discord_bot.constants import (
-    ABOUT_US_URL,
+from app.bots.common.api import ApiClient, ApiError
+from app.bots.common.constants import (
     ALL_GUILDS_WORD,
     API_TIMEOUT_SECONDS,
+    GUILDS_MAX_LIMIT,
+    RANK_DEFAULT_MIN_SCORE,
+    TOURNAMENT_GUILD,
+)
+from app.bots.discord_bot.config import BotSettings
+from app.bots.discord_bot.constants import (
     AUTOCOMPLETE_LIMIT,
     GUILDS_DEFAULT_LIMIT,
-    GUILDS_MAX_LIMIT,
     GUILDS_TEXT_MAX_LENGTH,
     NAME_OPTION_MAX_LENGTH,
-    RANK_DEFAULT_MIN_SCORE,
     RULES_URL,
     SPEC_OPTION_MAX_LENGTH,
-    TOURNAMENT_GUILD,
 )
 from app.bots.discord_bot.pagination import Paginator, build_embed, build_embeds
 from app.bots.discord_bot.replies import (
@@ -122,7 +123,7 @@ class Bot(discord.Client):
         if author.bot or not isinstance(author, discord.Member):
             return
         answer = role_request_answer(
-            message.content,
+            message.clean_content,  # a mention reads "@Name", not "<@&123>"
             getattr(message.channel, "name", ""),
             {role.name for role in author.roles},
             author.display_name,  # the server nickname if there is one
@@ -275,14 +276,6 @@ def _register_commands(tree: app_commands.CommandTree, api: ApiClient) -> None:
         await _answer(
             interaction, tournament_reply(api, top=top, tournament_format=tournament_format)
         )
-
-    @tree.command(name="about_us", description="Learn more about us")
-    async def about_us(interaction: discord.Interaction) -> None:
-        await interaction.response.send_message(ABOUT_US_URL)
-
-    @tree.command(name="rules", description="Rules")
-    async def rules(interaction: discord.Interaction) -> None:
-        await interaction.response.send_message(RULES_URL)
 
     @tree.command(name="help", description="Get information about available commands")
     async def help_command(interaction: discord.Interaction) -> None:

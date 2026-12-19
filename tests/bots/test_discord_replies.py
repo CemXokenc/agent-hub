@@ -1,6 +1,6 @@
 """Discord bot replies: a faked API for edge cases, the real app for the contract."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -8,7 +8,8 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.bots.discord_bot.api import ApiClient, ApiError
+from app.bots.common.api import ApiClient, ApiError
+from app.bots.common.constants import SOURCE_CODE_URL
 from app.bots.discord_bot.constants import (
     EMBED_TOTAL_LIMIT,
     MAX_DESCRIPTION,
@@ -18,7 +19,6 @@ from app.bots.discord_bot.constants import (
 from app.bots.discord_bot.pagination import build_embeds
 from app.bots.discord_bot.replies import (
     HELP_TEXT,
-    age_text,
     guilds_reply,
     paginate,
     rank_reply,
@@ -141,14 +141,6 @@ async def test_guilds_reply_without_data() -> None:
     assert reply.summary is None
 
 
-@pytest.mark.parametrize(
-    ("minutes", "text"),
-    [(0, "just now"), (1, "1 min ago"), (59, "59 min ago"), (60, "1 h ago"), (3000, "2 d ago")],
-)
-def test_age_text(minutes: int, text: str) -> None:
-    assert age_text(NOW - timedelta(minutes=minutes), NOW) == text
-
-
 async def test_guilds_reply_works_with_the_real_api(
     client: AsyncClient, session: AsyncSession
 ) -> None:
@@ -213,6 +205,13 @@ def test_pages_respect_both_discord_limits() -> None:
     assert "".join(long_lines).count("x") == 10_000
     assert [len(page.splitlines()) for page in short_lines] == [MAX_LINES, 1]
     assert len(HELP_TEXT) <= MAX_DESCRIPTION
+
+
+def test_help_lists_the_commands_and_the_source_code_link() -> None:
+    assert all(f"**/{name}**" in HELP_TEXT for name in ("guilds", "uwf", "rank", "tournament"))
+    assert "/about_us" not in HELP_TEXT
+    assert "/rules" not in HELP_TEXT
+    assert f"Source code: {SOURCE_CODE_URL}" in HELP_TEXT
 
 
 async def test_replies_work_with_the_real_api(client: AsyncClient, session: AsyncSession) -> None:

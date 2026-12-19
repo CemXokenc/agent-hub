@@ -12,33 +12,28 @@ from typing import Literal
 
 from discord.utils import escape_markdown
 
-from app.bots.discord_bot.api import ApiClient
+from app.bots.common.api import ApiClient
+from app.bots.common.constants import ALL_GUILDS_WORD, TOP_MARKER, TOURNAMENT_GUILD
+from app.bots.common.helpers import (
+    age_text,
+    check_class_and_spec,
+    parse_guilds,
+    project_links,
+)
 from app.bots.discord_bot.constants import (
-    ALL_GUILDS_WORD,
     EMBED_TOTAL_LIMIT,
     MAX_DESCRIPTION,
     MAX_EMBEDS,
     MAX_LINES,
-    MINUTES_PER_DAY,
-    MINUTES_PER_HOUR,
     MORE_NOTE_RESERVE,
-    NO_GUILD_WORD,
-    SOURCE_URL,
-    TOP_MARKER,
-    TOURNAMENT_GUILD,
     UWF_PAD_WIDTH,
 )
 from app.modules.wow.constants import TOURNAMENT_MIN_SCORE
 from app.modules.wow.game_versions import DEFAULT_VERSION
 from app.modules.wow.raids import LETTER_OF_DIFFICULTY, RaidDifficulty
 from app.modules.wow.schemas import RankedCharacterRead, UwfKillRead
-from app.modules.wow.specs import (
-    CLASS_SPECS,
-    UnknownClassError,
-    UnknownSpecError,
-    canonical_class,
-    spec_index,
-)
+
+_LINKS = "\n".join(f"{label}: {url}" for label, url in project_links())
 
 HELP_TEXT = f"""**/guilds** - Raid progress ranking of our guilds: bosses, world rank, pulls, \
 best %. Refreshed every 20 minutes in the evening (20:00-03:00), the rest of the day you see \
@@ -65,13 +60,9 @@ on top)
 - `format`: group the players as Tank / Healer / DPS, or split DPS into melee and ranged
 - `top`: how many players to show in each list
 
-**/about_us** - Learn more about us.
-
-**/rules** - Rules.
-
 **/help** - Information about the available commands.
 
-Source code: {SOURCE_URL}"""
+{_LINKS}"""
 
 UwfView = Literal["results", "champions", "stats"]
 
@@ -135,18 +126,6 @@ async def guilds_reply(
     if result.updated_at is not None:
         footer.append(f"Updated {age_text(result.updated_at, now or datetime.now(UTC))}")
     return Reply(title, tuple(paginate(lines)), " · ".join(footer) or None)
-
-
-def age_text(then: datetime, now: datetime) -> str:
-    """How long ago something happened: "just now", "12 min ago", "3 h ago", "2 d ago"."""
-    minutes = max(int((now - then).total_seconds() // 60), 0)
-    if minutes < 1:
-        return "just now"
-    if minutes < MINUTES_PER_HOUR:
-        return f"{minutes} min ago"
-    if minutes < MINUTES_PER_DAY:
-        return f"{minutes // MINUTES_PER_HOUR} h ago"
-    return f"{minutes // MINUTES_PER_DAY} d ago"
 
 
 async def uwf_reply(
@@ -285,26 +264,15 @@ async def rank_reply(
     min_score: int,
 ) -> Reply:
     title = "Mythic+ ranking"
-    canonical: str | None = None
-    try:
-        canonical = canonical_class(class_name) if class_name else None
-        if spec:
-            if canonical is None:
-                return Reply(title, ("Choose a class to filter by a spec.",))
-            spec_index(canonical, spec)  # only to check it
-    except (UnknownClassError, UnknownSpecError) as error:
-        specs = ", ".join(s.name for s in CLASS_SPECS.get(canonical or "", ()))
-        hint = f" Specs of {canonical}: {specs}." if canonical and specs else ""
-        message = str(error)
-        return Reply(title, (f"{message[0].upper()}{message[1:]}.{hint}",))
-
-    names = [name.strip() for name in guilds.split(",") if name.strip()]
-    guildless = any(name.casefold() == NO_GUILD_WORD for name in names)
-    names = [n for n in names if n.casefold() not in (NO_GUILD_WORD, ALL_GUILDS_WORD)]
+    check = check_class_and_spec(class_name, spec)
+    if check.error is not None:
+        return Reply(title, (check.error,))
+    canonical = check.class_name
+    guild_filter = parse_guilds(guilds)
 
     ranking = await api.ranking(
-        guilds=names,
-        guildless=guildless,
+        guilds=guild_filter.names,
+        guildless=guild_filter.guildless,
         class_name=canonical,
         spec=spec or None,
         role=role,

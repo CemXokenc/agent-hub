@@ -9,7 +9,7 @@ import pytest
 
 from app.bots.discord_bot.bot import API_DOWN, Bot, spec_choices
 from app.bots.discord_bot.config import BotSettings
-from app.bots.discord_bot.constants import RULES_URL, TRIGGER
+from app.bots.discord_bot.constants import ROLE_REQUEST_TEXT, RULES_URL
 from app.bots.discord_bot.pagination import Paginator
 from app.bots.discord_bot.replies import Reply
 from app.bots.discord_bot.roles import RoleAnswer, role_request_answer
@@ -44,7 +44,7 @@ async def test_a_command_answers_with_an_embed_or_an_apology(status: int, failed
     finally:
         await bot.close()
 
-    assert names == ["about_us", "guilds", "help", "rank", "rules", "tournament", "uwf"]
+    assert names == ["guilds", "help", "rank", "tournament", "uwf"]
     interaction.response.defer.assert_awaited_once()
     sent: Any = interaction.followup.send.await_args
     if failed:
@@ -81,18 +81,43 @@ async def test_buttons_switch_pages_only_for_the_author() -> None:
     ],
 )
 def test_role_requests(roles: set[str], nickname: str, expected: RoleAnswer | None) -> None:
-    content = f"Привіт, {TRIGGER.upper()}!"
-
-    assert role_request_answer(content, "💬-флудилка", roles, nickname) is expected
-    assert role_request_answer(content, "raids", roles, nickname) is None
+    assert role_request_answer(ROLE_REQUEST_TEXT, "💬-флудилка", roles, nickname) is expected
+    assert role_request_answer(ROLE_REQUEST_TEXT, "raids", roles, nickname) is None
     assert role_request_answer("привіт", "флудилка", roles, nickname) is None
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        ROLE_REQUEST_TEXT.upper(),  # case does not matter
+        ROLE_REQUEST_TEXT.removesuffix("🙂"),  # neither does the emoji
+        ROLE_REQUEST_TEXT.replace("@Counselor ,", "@Counselor,"),  # nor the space before the comma
+        f"  {ROLE_REQUEST_TEXT.replace(' ', '  ')}\n",  # nor extra spaces and line breaks
+    ],
+)
+def test_role_request_ignores_case_spaces_and_the_emoji(content: str) -> None:
+    assert role_request_answer(content, "флудилка", set(), "Thrall") is RoleAnswer.SEND_RULES
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Привіт, видайте мені роль члена гільдії!",  # only a fragment of the request
+        f"Привіт! {ROLE_REQUEST_TEXT}",  # something added before it
+        f"{ROLE_REQUEST_TEXT} Дякую",  # something added after it
+        ROLE_REQUEST_TEXT.replace("@Counselor", "@Someone"),  # another mention
+        "",
+    ],
+)
+def test_role_request_must_be_the_whole_message(content: str) -> None:
+    assert role_request_answer(content, "флудилка", set(), "Thrall") is None
 
 
 async def test_a_wrong_role_request_gets_the_rules() -> None:
     bot = make_bot()
     message = MagicMock()
     message.author = MagicMock(spec=discord.Member, bot=False, roles=[], display_name="Thrall")
-    message.content = TRIGGER
+    message.clean_content = ROLE_REQUEST_TEXT
     message.channel.name = "флудилка"
     message.add_reaction = AsyncMock()
     message.reply = AsyncMock()
