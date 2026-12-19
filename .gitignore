@@ -26,3 +26,6 @@ Thumbs.db
 # Local files
 *.log
 *.sqlite3
+
+# Database dumps (they hold the whole database: never commit them)
+*.dump

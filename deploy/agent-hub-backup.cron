@@ -1,0 +1,6 @@
+# Nightly backup of the database. Install on the VM:
+#   sudo install -m 644 /opt/agent-hub/deploy/agent-hub-backup.cron /etc/cron.d/agent-hub-backup
+# The time is the time of the VM (Europe/Kyiv after deploy/setup-vm.sh): 03:10 is after the raid
+# window and before the first pass over the characters (03:30).
+SHELL=/bin/bash
+10 3 * * * ubuntu /opt/agent-hub/deploy/backup.sh >> /home/ubuntu/backups/agent-hub/backup.log 2>&1

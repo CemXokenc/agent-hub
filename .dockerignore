@@ -1,0 +1,23 @@
+# Keep the build context small and never send secrets or local state to the Docker daemon.
+.git
+.github
+.idea
+.vscode
+.venv
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+tests/
+docs/
+deploy/
+*.md
+*.log
+*.dump
+docker-compose*.yml
