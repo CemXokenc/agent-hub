@@ -30,6 +30,7 @@ API: http://localhost:8000/health · docs (Swagger): http://localhost:8000/docs
 | Run the API | `uv run uvicorn app.main:app --reload` |
 | Run the Discord bot (the API must run) | `uv run python -m app.bots.discord_bot.bot` |
 | Run the Telegram bot (the API must run) | `uv run python -m app.bots.telegram_bot.bot` |
+| Run the website (the API must run) | `uv run uvicorn app.web.main:app --port 8001 --reload` |
 | Run tests | `uv run pytest` |
 | Lint and auto-fix | `uv run ruff check . --fix` |
 | Format | `uv run ruff format .` |
@@ -47,7 +48,9 @@ app/
   main.py              FastAPI entry point, router registration
   core/                shared by all modules: config.py (settings), database.py (DB)
   integrations/        clients for external services (raider.io)
+  clients/             the client of our own REST API (shared by the bots and the website)
   bots/                chat bots, clients of the REST API (common/ is shared by all of them)
+  web/                 the website (Jinja2 + HTMX), a client of the REST API
   modules/
     wow/               WoW module: models → schemas → service → router
 migrations/            Alembic migrations

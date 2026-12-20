@@ -1,4 +1,4 @@
-# Handoff (15b and 15d finished: the stack runs on the Oracle VM and CI deploys it; next: 15c)
+# Handoff (15b and 15d finished and running; 15c built, waiting for the owner's check and the public launch)
 
 ## Goal
 1. UA WoW community platform: guilds and characters from raider.io (M+ scores, raid progress, UWF
@@ -310,56 +310,71 @@ Decisions (all approved by the owner):
 - Next to do by hand when needed: a new variable in `deploy/env.prod.example` needs the same line
   in `/opt/agent-hub/.env` on the VM before the deploy of that commit passes.
 
-## Stage 15c: data pages of the site (approach agreed, NOT built; next)
+## Stage 15c: data pages of the site (BUILT; not yet launched: the owner checks it, then opens it)
 - ONE site, three parts: the REST API; data pages (15c, public, no login); the chat with the agent
   (16a, a page of the same site, login). Whether the chat stays in the same app is revisited at
   the start of 16a (private modules may call for a separate app under the same domain).
-- The platform is called **agent-hub** (the product is the agent; WoW is one module). The site
-  name is the constant `SITE_NAME` in `app/web/constants.py` and the address is `SITE_HOST` in
-  `.env`; templates never hard-code either. The bots keep their `UAWOWRANKING_*` names (they are
-  clients of the WoW module).
-- URLs: `/` describes the platform and shows WoW as a module card (the chat and other modules
-  join later); WoW lives under `/wow/guilds`, `/wow/rank`, `/wow/tournament`, `/wow/uwf`. The base
-  template is neutral to modules.
-- `app/web/`: a small FastAPI app (Jinja2 + HTMX) with its own `config.py` + `constants.py`. It
-  calls the REST API with the same client as the bots and never touches the database. GET only:
-  the web container gets no API key. Jinja2 autoescape stays on (names are foreign data); a 422
-  from the API is shown as a clear message.
-- Dependencies: only `jinja2` (approved). htmx is one JS file kept in `app/web/static/` (no CDN),
-  CSS is handwritten, no build step.
-- `ApiClient` and the `api_url` setting move from `app/bots/common` to a neutral package
-  `app/clients/` in a separate `refactor` commit (class name kept; split when a second module
-  needs its own client).
-- Pages: `/wow/guilds` = raid progression ranking with a raid switcher; `/wow/rank` = filters as
-  in the bot, an `hx-get` form swaps only the table and `hx-push-url` keeps shareable links;
-  `/wow/tournament`; `/wow/uwf` (results by expansion, champions, stats).
-- "Live": polling `every 60s` only on `/wow/guilds` (data changes every 20 min inside the raid
-  window). Other pages show "updated X ago" (their data changes about 3 times a day). A short
-  TTL cache of API answers in the web app (a constant, about 30 s) so a crowd does not hit the
-  database of a 1 OCPU machine.
-- Search: `GET /guilds` has no search by name (only game_version, tracked, limit, offset); a small
-  API parameter is needed, a separate commit, discuss when we get there.
-- Public access: Caddy (HTTPS) with a free DuckDNS subdomain (`agent-hub.duckdns.org` if it is
-  free; the owner registers it on duckdns.org, the name cannot be checked from the sandbox). The
-  owner also opens 80/443 in the VCN security list AND in the iptables of the Ubuntu image; only
-  Caddy publishes ports (the API stays internal). Check that the public IP of the VM is a
-  RESERVED one, otherwise DuckDNS must follow a changed IP. First check the site over an SSH
-  tunnel; publishing is the last step. No domain is bought; a later move to one changes only
-  `SITE_HOST`. DuckDNS has forum reports of downtime (not measured); a short outage is survivable
-  because certificates renew ahead of time and the bots do not depend on it. Rejected: Cloudflare
-  Tunnel (a stable address needs a domain), a certificate on the bare IP (Let's Encrypt IP
-  certificates are generally available since 2026-01 but live only about 6 days, the URL is an
-  IP, Caddy support is new and untried): a fallback only.
-- Memory: about 480 MiB of 6 GB is used now; web + Caddy add roughly 100 MiB (an estimate, not
-  measured).
-- Steps (separate commits): 1 `refactor` (ApiClient move); 2 `feat(web)` skeleton (config,
-  constants, base template, htmx, home page, tests with `httpx.MockTransport`); 3 `feat(web)` the
-  four WoW pages; 4 the guild search parameter if needed; 5 `chore(deploy)`: services `web` and
-  `caddy` in `docker-compose.prod.yml`, a Caddyfile, `env.prod.example`, DEPLOY.md; 6 update this
-  file and ARCHITECTURE.md.
-- NOT agreed yet: the language of the site (the bots are English).
-- Cannot be verified in the sandbox: the look on a phone, HTMX in a real browser, the Let's
-  Encrypt certificate (the owner checks them).
+- The platform is called **agent-hub**. The site name is `SITE_NAME` in `app/web/constants.py`, the
+  address is `SITE_HOST` in `.env` (empty = a local run). The bots keep their `UAWOWRANKING_*` names.
+- URLs: `/` (the platform + a WoW card), `/wow/guilds`, `/wow/rank`, `/wow/tournament`, `/wow/uwf`,
+  `/health`. Language: English (decided; the strings are in the templates, so a translation later
+  means editing templates).
+
+What was built (commits: refactor, feat(web) skeleton, feat(web) pages, chore(deploy), docs):
+- `app/clients/`: `ApiClient` + `ApiError` moved out of `app/bots/common` with the API paths, the
+  timeout and `BaseClientSettings` (the `API_URL` setting). `BaseBotSettings` subclasses it.
+  `ApiError` now carries `status_code` and `detail` (the sentence the API gives with a 404/422).
+- `app/web/`: FastAPI + Jinja2 (autoescape on) + htmx 2.0.11 (one file in `static/`, taken from the
+  npm registry, its integrity checked against the registry) + handwritten `site.css` (light/dark).
+  GET only, no API key, no database. Dependency added: `jinja2` only (pyproject + uv.lock).
+- The server always renders the WHOLE page; htmx swaps a part (`hx-select` + `hx-target`), forms
+  are plain GET forms. So no partial templates, and every page works without JavaScript.
+- `cache.py` `CachedApi`: TTL 30 s, at most 256 entries (LRU), only good answers kept, per process,
+  no single-flight (two visitors at the same moment may both reach the API).
+- `forms.py`: every query string is checked before it reaches the API and the cache; a wrong
+  value becomes a sentence (the API is not asked). The 404/422 sentence of the API is shown.
+- Guilds: raid tabs (newest first) + a search box that filters the progress table INSIDE the web
+  app (no API change; a guild without a progress row cannot be found; the place number stays the
+  place in the whole ranking) + polling `every 60s` of the table only.
+- Rank: top, class, spec (a text field with a datalist), role, rating from, guilds (text, as in the
+  bots: `all`, names with commas, `none`). Tournament: format + top. UWF: results / champions /
+  statistics, filter by expansion (the same rules as the bots; logic in `app/web/uwf.py`).
+- Security headers on every answer (nosniff, X-Frame-Options DENY, Referrer-Policy); Caddy adds
+  HSTS (1 year). No CSP yet. No rate limit: the cache is the only guard against a crowd.
+
+Decisions that changed against the agreed plan:
+- "Updated X ago" is only on `/wow/guilds`: only `RaidProgressRead` has `updated_at` (the owner
+  chose not to add it to ranking/tournament; they show the season name instead).
+- The guild-search API parameter (old step 4) was dropped: the search is a filter in the web app.
+- The web app has its OWN copies of `TOURNAMENT_GUILD`, `RANK_DEFAULT_MIN_SCORE`, `all`/`none`,
+  the marker and the project links (it must not import `app.bots`);
+  `tests/web/test_site_rules.py` fails when they drift from the bots' constants. The same file
+  checks that importing the site does not load `app.core.config`, `app.core.database` or sqlalchemy.
+
+Deploy (separate commit):
+- `docker-compose.prod.yml`: services `web` and `caddy`, BOTH in the profile `web` (nothing is
+  published until the owner adds `web` to `COMPOSE_PROFILES`). `caddy` publishes 80 and 443, its
+  certificates live in the volume `caddy_data`. `deploy/Caddyfile` reads `SITE_HOST`; compose gives
+  Caddy `localhost` when it is empty (an empty value made Caddy crash with a confusing error).
+- `SITE_HOST=` was added to `deploy/env.prod.example`. `deploy/deploy.sh` requires every variable of
+  that file in the `.env` on the VM, so the line MUST be added there BEFORE this version is
+  deployed (DEPLOY.md, section 9.0), otherwise the deploy job is red.
+- Runbook: docs/DEPLOY.md, section 9 (DuckDNS, the reserved IP, the VCN rules, iptables only if it turns out
+  to be needed (Docker-published ports normally bypass INPUT; untested on this VM), switch on, switch off). Rejected options and the reasons: Cloudflare Tunnel (a stable address needs a
+  domain), a certificate on the bare IP (short-lived, new in Caddy, untried).
+
+Verified in the sandbox: ruff, ruff format, mypy, 419 tests on a real Postgres 16 (the pages over
+a faked API and over the real one), the site started with uvicorn (pages, static, error page,
+headers), `deploy/Caddyfile` with Caddy 2.6.2 (the Ubuntu package; production runs `caddy:2`,
+newer), the compose file parsed as YAML.
+NOT verified (no Docker, no browser, no internet access to the VM): `docker compose config` and a
+real start of the stack, htmx in a real browser, the look on a phone, the Let's Encrypt
+certificate, the Oracle firewall steps, the memory of web + caddy (an estimate: about 100 MiB
+together; compare with `docker stats` after a day).
+
+To watch: `deploy.sh` waits only for the API, so a broken `web` does not turn the deploy red (look
+at `docker compose ps`); DuckDNS downtime (forum reports, not measured; the bots do not depend on
+it, certificates renew ahead of time); the public IP must be a RESERVED one.
 
 ## Assistant platform plan (agreed in stage 15, built from stage 16)
 - Three layers: REST API (the single data contract) / orchestrator (separate service,
@@ -463,7 +478,8 @@ before the API is hosted.
 ## Next
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
-15c. The data pages of the site (approach in "Stage 15c"), NEXT, in its own chat.
+15c. BUILT (see "Stage 15c"). What is left is the owner's: add SITE_HOST to the VM .env, deploy, register
+    the DuckDNS name, open 80/443, switch the profile `web` on (docs/DEPLOY.md, section 9), check on a phone.
 16. Assistant platform (plan above): 16a orchestrator MVP + the chat page, 16b free text in the bots.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.

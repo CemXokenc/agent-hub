@@ -11,7 +11,9 @@ with the code, the code wins (and this file gets fixed).
 ## Data flow
     raider.io -> app/integrations -> app/modules/wow/sync.py -> service.py -> Postgres
     Postgres -> service / ranking / raid_progress / uwf -> router.py -> REST API -> bots (Discord, Telegram)
-The worker and the scripts call the same use cases in sync.py. A bot never touches the database.
+                                                                        \-> website (app/web, behind Caddy)
+The worker and the scripts call the same use cases in sync.py. A bot or the website never touches
+the database: both talk to the REST API through app/clients/.
 
 ## Where things are
 | Area | Files |
@@ -29,15 +31,17 @@ The worker and the scripts call the same use cases in sync.py. A bot never touch
 | UWF history (entered by hand) | app/modules/wow/uwf.py |
 | Realm slugs and display names | app/modules/wow/utils.py, realms.py |
 | Regions, game versions | app/modules/wow/regions.py, game_versions.py |
-| Constants (one `constants.py` per package) | app/modules/wow/ (also column lengths), app/modules/auth/, app/integrations/, app/bots/common/, app/bots/discord_bot/ |
+| Constants (one `constants.py` per package) | app/modules/wow/ (also column lengths), app/modules/auth/, app/integrations/, app/clients/, app/bots/common/, app/bots/discord_bot/, app/web/ |
 | Schedule, job ids | app/worker.py, app/worker_constants.py |
-| Code shared by the bots | app/bots/common/: api.py (API client), config.py (base settings), constants.py (API paths, shared decisions, project links), helpers.py (age_text, parse_guilds, check_class_and_spec, project_links) |
+| Client of our REST API (bots and website) | app/clients/: api.py (ApiClient, ApiError with status and detail), constants.py (paths, timeout), config.py (BaseClientSettings: API_URL) |
+| Code shared by the bots | app/bots/common/: config.py (BaseBotSettings), constants.py (shared decisions, project links), helpers.py (age_text, parse_guilds, check_class_and_spec, project_links) |
 | Discord bot | app/bots/discord_bot/: bot.py (commands), replies.py (texts), pagination.py, roles.py (role request) |
 | Telegram bot | app/bots/telegram_bot/: bot.py (start, polling, command menu), handlers.py (commands, page buttons, free-text seam, error handler), args.py (`key=value` arguments), replies.py (HTML pages), pagination.py (reply store + buttons) |
+| Website | app/web/: main.py (create_app, error pages, security headers, /health), wow.py (the four pages), forms.py (query strings), uwf.py (UWF views), cache.py (CachedApi: TTL cache of API answers), config.py (SITE_HOST), constants.py, templating.py, templates/, static/ (site.css, htmx.min.js) |
 | CLI tools and one-off imports | scripts/ |
-| Deploy: image, prod compose, VM scripts, runbook | Dockerfile, docker-compose.prod.yml (the dev one is docker-compose.yml), deploy/ (deploy.sh, ssh-entry.sh, backup.sh, restore.sh, restore-check.sh, setup-vm.sh, env.prod.example), docs/DEPLOY.md, jobs `image` and `deploy` in .github/workflows/ci.yml |
+| Deploy: image, prod compose, VM scripts, runbook | Dockerfile, docker-compose.prod.yml (the dev one is docker-compose.yml), deploy/ (deploy.sh, ssh-entry.sh, backup.sh, restore.sh, restore-check.sh, setup-vm.sh, env.prod.example, Caddyfile), docs/DEPLOY.md, jobs `image` and `deploy` in .github/workflows/ci.yml |
 | Migrations | migrations/ |
-| Tests | tests/{api,bots,services,sync,unit}/, fixtures in tests/conftest.py |
+| Tests | tests/{api,bots,clients,services,sync,unit,web}/, fixtures in tests/conftest.py |
 
 ## Decisions that are easy to break
 - Layers: router (thin) -> service (no commit) -> integrations. Use cases live in sync.py.
@@ -51,9 +55,16 @@ The worker and the scripts call the same use cases in sync.py. A bot never touch
 - Bots: what both need lives in app/bots/common/; each bot keeps its own config.py (subclass of
   BaseBotSettings with its token), constants.py and rendering (replies, pagination). Rendering is
   deliberately not shared (no Formatter abstraction).
+- Website: a client of the API like the bots. It never loads the database settings (app.core.config,
+  app.core.database, sqlalchemy: a test checks it) and does not import app.bots; the few decisions it
+  shares with the bots (the tournament guild, the default rating, the links) are copies kept equal
+  by tests/web/test_site_rules.py.
+- Website: the server always renders the WHOLE page; htmx swaps a part (`hx-select` + `hx-target`).
+  So there are no partial templates and every page works without JavaScript. Every query string
+  is checked in forms.py before it reaches the API and the cache (the cache is bounded).
 - Tests need a real Postgres (<db>_test); raider.io is faked with httpx.MockTransport.
-- Production: ONE image for api, worker, migrate and the bots; the worker is ONE container; no port
-  is published (the API is internal); a service gets only the variables it needs (listed in
+- Production: ONE image for api, worker, migrate, the bots and the site; the worker is ONE container;
+  only `caddy` (profile `web`) publishes ports, 80 and 443 (the API is internal); a service gets only the variables it needs (listed in
   docker-compose.prod.yml); the image of a commit is `ghcr.io/cemxokenc/agent-hub:<sha>`.
 
 ## Normalization
