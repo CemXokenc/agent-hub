@@ -1,4 +1,4 @@
-# Handoff (stage 15b finished: the stack runs on the Oracle VM; next: 15c)
+# Handoff (stage 15b finished: the stack runs on the Oracle VM; next: 15d auto-deploy, then 15c)
 
 ## Goal
 1. UA WoW community platform: guilds and characters from raider.io (M+ scores, raid progress, UWF
@@ -258,6 +258,83 @@ owner before writing):
 - Clock change: Ukraine moves the clock on the last Sunday of March (2027-03-28) and October:
   `docker compose restart worker` afterwards (arq reads the UTC offset at the start).
 
+## Stage 15d: auto-deploy (agreed, NOT built; done BEFORE 15c, in its own chat)
+Today CI builds and pushes the image (job `image`), then the owner runs `deploy/deploy.sh` on the
+VM by hand. Agreed design (all points approved by the owner):
+- New job `deploy` in `.github/workflows/ci.yml`: `needs: image`, only on a push to `main`; it
+  connects to the VM over SSH and runs `deploy.sh` (pull, backup, migrate, `up -d`, health check).
+- Secrets live in a GitHub Environment `production` (host, user, private key, pinned host key).
+  A DEDICATED SSH key for deploys; in `authorized_keys` it has a forced `command=` that can only
+  run the deploy, and the commit SHA it receives (`SSH_ORIGINAL_COMMAND`) is validated (40 hex
+  characters) before use. `concurrency` group: two deploys never run at the same time.
+- Race to close: `deploy.sh` does `git pull --ff-only` and takes HEAD as the image tag. If a newer
+  commit lands between `image` and `deploy`, the image of that HEAD may not exist yet and the pull
+  fails. So CI passes the EXACT SHA and `deploy.sh` moves to that commit (small change of the
+  script). A stale SHA must never downgrade a newer deploy: decide the queue behaviour in the task.
+- Rejected: a pull-based watcher on the VM (does not give the backup + migration steps of
+  `deploy.sh`) and a self-hosted runner on the VM (takes the resources of 1 OCPU and puts CI on
+  production).
+- Stays manual: new variables in `.env` on the VM (idea: `deploy.sh` checks that every key of
+  `deploy/env.prod.example` exists in `.env` and fails early) and the rollback (migrations only
+  go forward, so an automatic image rollback could break the schema). A failed deploy = a red
+  job + an email from GitHub.
+- Accepted: a deploy restarts the worker; inside 20:00-02:40 one raid-progress cycle can be
+  skipped (harmless).
+- To decide in the task: skip deploys for docs-only commits (`paths-ignore`) or not; what the
+  forced command looks like on the VM; port 22 must be reachable from GitHub runners (it is
+  open now, key login only, fail2ban).
+
+## Stage 15c: data pages of the site (approach agreed, NOT built; after 15d)
+- ONE site, three parts: the REST API; data pages (15c, public, no login); the chat with the agent
+  (16a, a page of the same site, login). Whether the chat stays in the same app is revisited at
+  the start of 16a (private modules may call for a separate app under the same domain).
+- The platform is called **agent-hub** (the product is the agent; WoW is one module). The site
+  name is the constant `SITE_NAME` in `app/web/constants.py` and the address is `SITE_HOST` in
+  `.env`; templates never hard-code either. The bots keep their `UAWOWRANKING_*` names (they are
+  clients of the WoW module).
+- URLs: `/` describes the platform and shows WoW as a module card (the chat and other modules
+  join later); WoW lives under `/wow/guilds`, `/wow/rank`, `/wow/tournament`, `/wow/uwf`. The base
+  template is neutral to modules.
+- `app/web/`: a small FastAPI app (Jinja2 + HTMX) with its own `config.py` + `constants.py`. It
+  calls the REST API with the same client as the bots and never touches the database. GET only:
+  the web container gets no API key. Jinja2 autoescape stays on (names are foreign data); a 422
+  from the API is shown as a clear message.
+- Dependencies: only `jinja2` (approved). htmx is one JS file kept in `app/web/static/` (no CDN),
+  CSS is handwritten, no build step.
+- `ApiClient` and the `api_url` setting move from `app/bots/common` to a neutral package
+  `app/clients/` in a separate `refactor` commit (class name kept; split when a second module
+  needs its own client).
+- Pages: `/wow/guilds` = raid progression ranking with a raid switcher; `/wow/rank` = filters as
+  in the bot, an `hx-get` form swaps only the table and `hx-push-url` keeps shareable links;
+  `/wow/tournament`; `/wow/uwf` (results by expansion, champions, stats).
+- "Live": polling `every 60s` only on `/wow/guilds` (data changes every 20 min inside the raid
+  window). Other pages show "updated X ago" (their data changes about 3 times a day). A short
+  TTL cache of API answers in the web app (a constant, about 30 s) so a crowd does not hit the
+  database of a 1 OCPU machine.
+- Search: `GET /guilds` has no search by name (only game_version, tracked, limit, offset); a small
+  API parameter is needed, a separate commit, discuss when we get there.
+- Public access: Caddy (HTTPS) with a free DuckDNS subdomain (`agent-hub.duckdns.org` if it is
+  free; the owner registers it on duckdns.org, the name cannot be checked from the sandbox). The
+  owner also opens 80/443 in the VCN security list AND in the iptables of the Ubuntu image; only
+  Caddy publishes ports (the API stays internal). Check that the public IP of the VM is a
+  RESERVED one, otherwise DuckDNS must follow a changed IP. First check the site over an SSH
+  tunnel; publishing is the last step. No domain is bought; a later move to one changes only
+  `SITE_HOST`. DuckDNS has forum reports of downtime (not measured); a short outage is survivable
+  because certificates renew ahead of time and the bots do not depend on it. Rejected: Cloudflare
+  Tunnel (a stable address needs a domain), a certificate on the bare IP (Let's Encrypt IP
+  certificates are generally available since 2026-01 but live only about 6 days, the URL is an
+  IP, Caddy support is new and untried): a fallback only.
+- Memory: about 480 MiB of 6 GB is used now; web + Caddy add roughly 100 MiB (an estimate, not
+  measured).
+- Steps (separate commits): 1 `refactor` (ApiClient move); 2 `feat(web)` skeleton (config,
+  constants, base template, htmx, home page, tests with `httpx.MockTransport`); 3 `feat(web)` the
+  four WoW pages; 4 the guild search parameter if needed; 5 `chore(deploy)`: services `web` and
+  `caddy` in `docker-compose.prod.yml`, a Caddyfile, `env.prod.example`, DEPLOY.md; 6 update this
+  file and ARCHITECTURE.md.
+- NOT agreed yet: the language of the site (the bots are English).
+- Cannot be verified in the sandbox: the look on a phone, HTMX in a real browser, the Let's
+  Encrypt certificate (the owner checks them).
+
 ## Assistant platform plan (agreed in stage 15, built from stage 16)
 - Three layers: REST API (the single data contract) / orchestrator (separate service,
   `app/orchestrator/`, own config.py + constants.py, ONE agent on Pydantic AI) / channels (Discord,
@@ -286,6 +363,16 @@ owner before writing):
   and DMs in Discord / Telegram go to the orchestrator. Later: memory, approvals, MCP, private
   modules (local model), PWA before a native app.
 
+- Role request in Discord stays deterministic (`roles.py`: the exact message as a trigger + checks
+  of facts: role, nickname, channel). Not given to the agent now: by the plan free text reaches the
+  orchestrator only for the allowlist or an @mention, while role requests come from newcomers
+  without a bot mention; opening the LLM to the public brings free-model limits, abuse and prompt
+  injection, and an LLM would have to wake up for every channel message (a filter before it is the
+  same rule again); the answer depends on deterministic facts where a model can only add errors.
+  Later a hybrid is possible (a simple filter: channel + role mention -> the agent with a tool
+  `member_state`; `roles.py` then becomes that tool). Decide after 16b and the model eval. Unknown:
+  how often newcomers write not by the template; if often, loosen the match first.
+
 ## Schema normalization (decided, no migration)
 Audit of models.py: target level 3NF, the schema already meets it. Deliberate exceptions and
 rejected tables (`realms`, `classes`, `specs`) are listed in docs/ARCHITECTURE.md, "Normalization".
@@ -307,6 +394,8 @@ Revisit only if a raid reference or realm data has to be stored in the database.
 ## Plan of the next stages (agreed in stage 15)
 
 ### Site = three parts
+(Refined in the 15c discussion: see "Stage 15c" above. WoW lives under `/wow/...`, the platform
+is called agent-hub, public access is Caddy + a DuckDNS subdomain, no bought domain.)
 1. The REST API (exists). 2. Data pages (stage 15c): a small, minimal, good-looking site to look
 at the data: guilds, M+ ranking, tournament, UWF; filters and search; "live": the page polls the
 API (HTMX `every 60s` or so, the data changes only when the worker syncs; no WebSocket). No login.
@@ -346,7 +435,9 @@ before the API is hosted.
   the server (one running copy per token).
 
 ## Next
-15b. DONE (see "Stage 15b", including what is still to watch). 15c: the data pages of the site.
+15b. DONE (see "Stage 15b", including what is still to watch).
+15d. Auto-deploy (design in "Stage 15d"), FIRST, in its own chat.
+15c. The data pages of the site (approach in "Stage 15c"), after 15d.
 16. Assistant platform (plan above): 16a orchestrator MVP + the chat page, 16b free text in the bots.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.
