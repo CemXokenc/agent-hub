@@ -145,7 +145,7 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    mem_limit: 256m
+    mem_limit: 384m  # 174 MiB used at rest on the VM, so 256m left too little room
 
 volumes:
   postgres_data:
