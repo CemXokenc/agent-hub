@@ -1,4 +1,4 @@
-# Handoff (stage 15b finished: the stack runs on the Oracle VM; next: 15d auto-deploy, then 15c)
+# Handoff (15b finished: the stack runs on the Oracle VM; 15d auto-deploy built, waiting for the first live run; next: 15c)
 
 ## Goal
 1. UA WoW community platform: guilds and characters from raider.io (M+ scores, raid progress, UWF
@@ -212,8 +212,9 @@ owner before writing):
   (`ubuntu-24.04-arm`, free for public repos), pushes `ghcr.io/cemxokenc/agent-hub:<sha>` and
   `:latest` from `main` only; a pull request only builds. The GHCR package must be switched to
   Public once (a new package is private).
-- `deploy/`: `deploy.sh` (git pull, pull the image of THIS commit, backup, `up -d`, wait for the
-  API; `--no-git` + `IMAGE_TAG=<sha>` = rollback), `backup.sh` (pg_dump -Fc, checked with
+- `deploy/`: `deploy.sh` (move git to the target commit with guards, pull the image of THIS commit,
+  backup, `up -d`, wait for the API; `--sha <sha>` is what CI uses; `--no-git` + `IMAGE_TAG=<sha>`
+  = rollback), `ssh-entry.sh` (forced command of the CI key, stage 15d), `backup.sh` (pg_dump -Fc, checked with
   `pg_restore --list`, 7 daily + 4 weekly, optional rclone copy off the VM via BACKUP_REMOTE),
   `restore-check.sh` (restores the newest backup into a temporary database), `restore.sh`
   (first load of the local dump, `--wipe` for a disaster), `setup-vm.sh` (time zone, swap, Docker,
@@ -258,31 +259,47 @@ owner before writing):
 - Clock change: Ukraine moves the clock on the last Sunday of March (2027-03-28) and October:
   `docker compose restart worker` afterwards (arq reads the UTC offset at the start).
 
-## Stage 15d: auto-deploy (agreed, NOT built; done BEFORE 15c, in its own chat)
-Today CI builds and pushes the image (job `image`), then the owner runs `deploy/deploy.sh` on the
-VM by hand. Agreed design (all points approved by the owner):
-- New job `deploy` in `.github/workflows/ci.yml`: `needs: image`, only on a push to `main`; it
-  connects to the VM over SSH and runs `deploy.sh` (pull, backup, migrate, `up -d`, health check).
-- Secrets live in a GitHub Environment `production` (host, user, private key, pinned host key).
-  A DEDICATED SSH key for deploys; in `authorized_keys` it has a forced `command=` that can only
-  run the deploy, and the commit SHA it receives (`SSH_ORIGINAL_COMMAND`) is validated (40 hex
-  characters) before use. `concurrency` group: two deploys never run at the same time.
-- Race to close: `deploy.sh` does `git pull --ff-only` and takes HEAD as the image tag. If a newer
-  commit lands between `image` and `deploy`, the image of that HEAD may not exist yet and the pull
-  fails. So CI passes the EXACT SHA and `deploy.sh` moves to that commit (small change of the
-  script). A stale SHA must never downgrade a newer deploy: decide the queue behaviour in the task.
-- Rejected: a pull-based watcher on the VM (does not give the backup + migration steps of
-  `deploy.sh`) and a self-hosted runner on the VM (takes the resources of 1 OCPU and puts CI on
-  production).
-- Stays manual: new variables in `.env` on the VM (idea: `deploy.sh` checks that every key of
-  `deploy/env.prod.example` exists in `.env` and fails early) and the rollback (migrations only
-  go forward, so an automatic image rollback could break the schema). A failed deploy = a red
-  job + an email from GitHub.
-- Accepted: a deploy restarts the worker; inside 20:00-02:40 one raid-progress cycle can be
-  skipped (harmless).
-- To decide in the task: skip deploys for docs-only commits (`paths-ignore`) or not; what the
-  forced command looks like on the VM; port 22 must be reachable from GitHub runners (it is
-  open now, key login only, fail2ban).
+## Stage 15d: auto-deploy (BUILT and tested in a sandbox; the first live run on GitHub is the owner's)
+After a green CI run on `main` the job `deploy` (`needs: image`, push to `main` only) connects to
+the VM over SSH and rolls out THAT commit. Runbook and the one-time setup: docs/DEPLOY.md, section 8.
+Decisions (all approved by the owner):
+- Plain `ssh` in a `run` step (no third-party action sees the private key), `StrictHostKeyChecking=yes`
+  with the host key pinned in a secret. Secrets live in the GitHub Environment `production`
+  (restricted to the branch `main`): `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`,
+  `DEPLOY_KNOWN_HOSTS`. A dedicated passphrase-less ed25519 key.
+- Forced command: `command="/opt/agent-hub/deploy/ssh-entry.sh",restrict ssh-ed25519 ...` in
+  `authorized_keys`. `ssh-entry.sh` (in the repo) accepts only `^[0-9a-f]{40}$` from
+  `SSH_ORIGINAL_COMMAND` and runs `deploy.sh --sha <sha>`; `deploy.sh` also requires the commit to
+  be on `origin/main`. So even a stolen key can only deploy a commit of `main`, never an older one.
+- Queue: job `concurrency: deploy-production`, `cancel-in-progress: false` (a running deploy is
+  never cancelled; of the waiting ones the newest stays). `concurrency` does not order commits, so
+  the real guard is on the VM: `deploy.sh` skips a commit that is a proper ancestor of HEAD or of
+  the commit in `IMAGE_TAG` (exit 0, green job). A `flock` lock covers manual runs too.
+- Docs-only commits: NOT `paths-ignore` (it would leave a commit of `main` without an image, and
+  `deploy.sh` without arguments takes HEAD as the tag). The decision is on the VM: the target is
+  compared with the commit in `IMAGE_TAG` (not with the push's `before`, which lies when a middle
+  deploy was cancelled); when only `docs/`, `tests/`, `.github/`, `README.md` changed
+  (`NO_DEPLOY_PATHS`) and the API is healthy, the code is fast-forwarded and nothing restarts.
+- `deploy.sh` after `git merge --ff-only` starts itself again (`DEPLOY_REEXEC`, the lock is
+  inherited), so a change of `deploy.sh` works in the same deploy. Before touching the stack it
+  checks that every `KEY=` of `deploy/env.prod.example` is present in `.env` (empty is fine);
+  a missing one = a red job, add it on the VM and "Re-run failed jobs".
+- `IMAGE_TAG` in `.env` is the commit of the LAST deploy attempt (it is written before the pull),
+  so a re-run of the same SHA is not treated as stale. The rollback stays manual
+  (`IMAGE_TAG=<sha> deploy/deploy.sh --no-git`): migrations only go forward.
+- Port 22 stays open to the world (GitHub runner IPs are thousands of changing ranges: no sensible
+  allow-list); key login only, fail2ban, the forced command, the pinned host key.
+- Accepted: a deploy restarts the worker; inside 20:00-02:40 one raid-progress cycle can be skipped.
+  The Actions log of a public repo is public: `deploy.sh` prints no settings.
+- Rejected: a pull-based watcher on the VM (no backup + migration steps) and a self-hosted runner
+  on the VM (takes the resources of 1 OCPU and puts CI on production).
+- Verified in a sandbox: shellcheck, actionlint, `deploy.sh` against a temp git repo with a fake
+  `docker` (full deploy, stale, docs-only, docs-only with an unhealthy API, missing key, bad or
+  foreign SHA, lock, pull failure, rollback, re-exec), and the forced command through a REAL sshd
+  (valid SHA, any other command refused, no shell, wrong host key refused).
+- NOT verified: a real GitHub Actions run, the secrets/environment setup, port 22 from GitHub
+  runners, the real Docker/compose on the VM, the exec bit of `ssh-entry.sh` after a Windows commit
+  (`git update-index --chmod=+x`; check `ls -l` on the VM).
 
 ## Stage 15c: data pages of the site (approach agreed, NOT built; after 15d)
 - ONE site, three parts: the REST API; data pages (15c, public, no login); the chat with the agent
@@ -436,7 +453,7 @@ before the API is hosted.
 
 ## Next
 15b. DONE (see "Stage 15b", including what is still to watch).
-15d. Auto-deploy (design in "Stage 15d"), FIRST, in its own chat.
+15d. Auto-deploy: BUILT (see "Stage 15d"); close it after the first green `deploy` run on GitHub.
 15c. The data pages of the site (approach in "Stage 15c"), after 15d.
 16. Assistant platform (plan above): 16a orchestrator MVP + the chat page, 16b free text in the bots.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel

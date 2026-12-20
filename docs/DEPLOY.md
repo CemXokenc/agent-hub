@@ -7,6 +7,8 @@ settings in `/opt/agent-hub/.env` (never in Git), the backups in `~/backups/agen
 How it fits together:
 - GitHub Actions (job `image` in `.github/workflows/ci.yml`) builds the arm64 image after a green
   CI run on `main` and pushes it to `ghcr.io/cemxokenc/agent-hub:<commit sha>` (and `:latest`).
+- The job `deploy` (same file) then connects to the VM over SSH and runs `deploy/deploy.sh` for
+  that commit: see section 8. By hand the same script runs without arguments.
 - `deploy/deploy.sh` on the VM pulls the code and the image of the SAME commit, makes a backup,
   starts the stack. `docker-compose.prod.yml`: postgres, redis, migrate (one-shot), api, worker,
   and the bots chosen by `COMPOSE_PROFILES`. No port is published: the API is internal.
@@ -103,9 +105,10 @@ with `scp` from time to time. A failed backup is silent: look at `~/backups/agen
 Disaster: `deploy/restore.sh <file> --wipe`, then `deploy/deploy.sh --no-git`.
 
 ## 5. Updating and rollback
+CI deploys every green commit of `main` by itself (section 8). By hand:
 ```bash
 deploy/deploy.sh                                  # latest main (after a green CI run)
-IMAGE_TAG=<old sha> deploy/deploy.sh --no-git     # roll back the image
+IMAGE_TAG=<old sha> deploy/deploy.sh --no-git     # roll back the image (the only rollback; manual)
 ```
 `deploy.sh` makes a `pre-deploy` backup first. Migrations only go forward: if one has to be undone,
 restore that backup. A deploy during a pass over the characters interrupts it; this is safe
@@ -135,3 +138,43 @@ docker stats --no-stream                  # memory: compare with the mem_limit v
 docker compose run --rm --no-deps api python -m scripts.api_keys --help   # scripts in the image
 ```
 Do not run `scripts.sync_*` while the worker runs (one raider.io budget).
+
+## 8. Auto-deploy from CI
+After a green run on `main` the job `deploy` runs `ssh` with a dedicated key. In `authorized_keys`
+the key has a forced command: it can only run `deploy/ssh-entry.sh`, which accepts a 40-character
+commit SHA (nothing else) and runs `deploy/deploy.sh --sha <sha>`. Guards in `deploy.sh`:
+- a lock: a manual run and a CI run never overlap (the second waits up to 15 minutes);
+- a commit OLDER than the one already on the VM is skipped, the job stays green (two CI runs can
+  finish out of order; this also means a stolen key cannot roll the VM back);
+- a commit that changes only `docs/`, `tests/`, `.github/`, `README.md` updates the code and
+  restarts nothing (the list is `NO_DEPLOY_PATHS` in the script; `IMAGE_TAG` stays as it was);
+  if the API is not healthy at that moment, the full deploy runs anyway;
+- every variable of `deploy/env.prod.example` must exist in `.env` (an empty value is fine),
+  otherwise the deploy stops BEFORE the stack is touched. A new variable therefore needs a line
+  in `/opt/agent-hub/.env` on the VM; add it, then Actions -> the red run -> "Re-run failed jobs".
+
+A failed deploy = a red job and an email from GitHub; fix it, then re-run or push a new commit.
+The log of a run is public in a public repository: `deploy.sh` prints no settings. The rollback
+stays manual (section 5): migrations only go forward.
+
+### One-time setup (in this order)
+0. Push the commit with this stage. The `deploy` job of that run turns red (no secrets yet).
+1. VM: `cd /opt/agent-hub && deploy/deploy.sh` (loads the new files; they are in Git).
+   Check `ls -l deploy/ssh-entry.sh`: it must be executable (`-rwx`).
+2. PC (PowerShell): `ssh-keygen -t ed25519 -C github-deploy -f .\deploy_key`. Press Enter twice:
+   an empty passphrase, CI cannot type one.
+3. VM: `nano ~/.ssh/authorized_keys`, add ONE line: `command="/opt/agent-hub/deploy/ssh-entry.sh",restrict `
+   followed by the content of `deploy_key.pub` (one line, `ssh-ed25519 AAAA... github-deploy`).
+4. Pin the host key. PC: `ssh-keyscan -t ed25519 <IP> | Out-File -Encoding ascii known_hosts.txt`.
+   Compare `ssh-keygen -lf .\known_hosts.txt` with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`
+   run on the VM: the fingerprints must be identical.
+5. Try the key by hand: `ssh -i .\deploy_key ubuntu@<IP> hello` must print
+   `Refused: expected a 40-character commit SHA.` and never give a shell.
+6. GitHub: Settings -> Environments -> New environment `production` -> Deployment branches:
+   Selected branches -> `main`. Environment secrets: `DEPLOY_HOST` (the IP), `DEPLOY_USER`
+   (`ubuntu`), `DEPLOY_SSH_KEY` (the whole file `deploy_key`, with the BEGIN/END lines),
+   `DEPLOY_KNOWN_HOSTS` (the line of `known_hosts.txt`).
+7. PC: `Remove-Item .\deploy_key, .\deploy_key.pub, .\known_hosts.txt`.
+8. Actions -> the red run -> "Re-run failed jobs". Green means the chain works.
+
+To revoke: delete the line from `authorized_keys` and the secret `DEPLOY_SSH_KEY`.
