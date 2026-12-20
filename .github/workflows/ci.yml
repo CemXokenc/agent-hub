@@ -1,7 +1,7 @@
 # Automatic checks on GitHub for every push and pull request.
 # Does the same as you do locally: lint, types, tests. If anything fails, GitHub shows a red cross.
 # After a green run on `main` the `image` job builds the arm64 image for the Oracle VM and pushes
-# it to GHCR. Deploying is a separate, manual step: deploy/deploy.sh on the VM (docs/DEPLOY.md).
+# it to GHCR, then the `deploy` job rolls that commit out on the VM over SSH (docs/DEPLOY.md).
 name: CI
 
 on:
@@ -9,7 +9,7 @@ on:
     branches: [main]
   pull_request:
 
-# The least privilege by default; the `image` job asks for more.
+# The least privilege by default; the `image` job asks for more, `deploy` needs nothing.
 permissions:
   contents: read
 
@@ -77,3 +77,35 @@ jobs:
           provenance: false  # one clean single-platform manifest, no extra "unknown" entries
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  deploy:
+    needs: image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # The secrets live in this environment, which only `main` may use (Settings -> Environments).
+    environment: production
+    timeout-minutes: 15
+    permissions: {}  # no checkout and no GitHub API: the job only runs ssh
+    # One deploy at a time. A running deploy is never cancelled; of the waiting ones only the
+    # newest stays. The VM also skips a commit older than the one it already has.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      # Plain ssh instead of a third-party action: the private key stays in this one step.
+      # The key can only run deploy/ssh-entry.sh (forced command), which takes a commit SHA.
+      - name: Deploy ${{ github.sha }} over SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -T -i ~/.ssh/deploy_key \
+            -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o ServerAliveInterval=30 -o ServerAliveCountMax=6 \
+            "$DEPLOY_USER@$DEPLOY_HOST" "$GITHUB_SHA"
