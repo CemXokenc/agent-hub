@@ -5,7 +5,7 @@
 #
 # Does: time zone, swap file, Docker Engine (official apt repository), fail2ban, SSH hardening,
 # the directories of the project. It does NOT touch the firewall: the Oracle image already allows
-# only SSH, and the stack publishes no ports (see docs/DEPLOY.md).
+# only SSH, and the stack publishes no ports until the website is switched on (docs/DEPLOY.md, 9).
 #
 # SSH hardening is the last step. Keep your current SSH session open until you have checked that
 # a NEW session still logs in.

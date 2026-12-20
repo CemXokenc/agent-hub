@@ -1,0 +1,14 @@
+# The only part of the stack that is open to the internet: it terminates HTTPS (a certificate
+# from Let's Encrypt, obtained and renewed by Caddy itself) and hands the requests to the site.
+# {$SITE_HOST} is the public address from .env (agent-hub.duckdns.org). The API, the database
+# and everything else stay inside the Docker network.
+{$SITE_HOST:localhost} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	reverse_proxy web:8000
+}

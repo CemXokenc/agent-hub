@@ -11,7 +11,8 @@ How it fits together:
   that commit: see section 8. By hand the same script runs without arguments.
 - `deploy/deploy.sh` on the VM pulls the code and the image of the SAME commit, makes a backup,
   starts the stack. `docker-compose.prod.yml`: postgres, redis, migrate (one-shot), api, worker,
-  and the bots chosen by `COMPOSE_PROFILES`. No port is published: the API is internal.
+  and the bots chosen by `COMPOSE_PROFILES`. No port is published, except 80/443 of `caddy` when
+  the profile `web` is on (section 9): the API is internal.
 
 ## 0. Once: the image must exist and be public
 1. Merge the deploy commits to `main`; wait for a green CI run, including the job `image`.
@@ -33,7 +34,8 @@ only, no root). BEFORE closing the session open a second one and check that you 
 out and in once (the `docker` group).
 
 Firewall: the Oracle Ubuntu image allows only SSH in iptables, and the Security List of the VCN
-should allow only port 22 in. The stack publishes no ports, so nothing else is needed. Do not
+should allow only port 22 in. The stack publishes no ports until the website is switched on
+(section 9), so nothing else is needed before that. Do not
 add ufw on top, and do not run `netfilter-persistent reload` while Docker runs (it wipes the
 chains of Docker: restart Docker afterwards).
 
@@ -132,7 +134,7 @@ A change of the clock (Ukraine: last Sunday of March and October): `docker compo
 ```bash
 cd /opt/agent-hub
 docker compose ps                         # state (COMPOSE_FILE is set in .env)
-docker compose logs -f --tail 50 worker   # also: api, telegram, discord, migrate
+docker compose logs -f --tail 50 worker   # also: api, telegram, discord, migrate, web, caddy
 docker compose restart telegram
 docker stats --no-stream                  # memory: compare with the mem_limit values
 docker compose run --rm --no-deps api python -m scripts.api_keys --help   # scripts in the image
@@ -182,3 +184,72 @@ stays manual (section 5): migrations only go forward.
 8. Actions -> the red run -> "Re-run failed jobs". Green means the chain works.
 
 To revoke: delete the line from `authorized_keys` and the secret `DEPLOY_SSH_KEY`.
+
+## 9. The website (stage 15c)
+The site is two containers of the profile `web`: `web` (the pages, a client of the API) and
+`caddy` (HTTPS, the only thing that publishes ports 80 and 443). Until `web` is in
+`COMPOSE_PROFILES` neither runs and nothing is open, so a deploy of the code is safe.
+
+### 9.0 Before the first deploy of this version (otherwise the deploy job is red)
+`deploy/deploy.sh` stops when a variable of `deploy/env.prod.example` is missing in `.env`. The new
+one is `SITE_HOST`. On the VM:
+```bash
+cd /opt/agent-hub
+grep -q '^SITE_HOST=' .env || echo 'SITE_HOST=' >> .env      # an empty value is fine for now
+grep -n 'SITE_HOST\|COMPOSE_PROFILES' .env                  # check
+```
+
+### 9.1 The address (DuckDNS, free)
+1. https://www.duckdns.org -> sign in -> in "domains" type a name (for example `agent-hub`) ->
+   "add domain". The address is `agent-hub.duckdns.org`. If the name is taken, choose another.
+2. Put the public IP of the VM into the "current ip" field of that domain -> "update ip".
+   (Oracle Console -> Compute -> Instances -> your instance -> "Public IP address".)
+3. Make the IP permanent, otherwise a recreated instance gets another one: Oracle Console ->
+   Networking -> IP management -> Reserved public IPs -> reserve one and attach it to the VNIC of
+   the instance. (Check the exact menu names in your console; this part is not tested here.)
+4. From your own machine (PowerShell): `nslookup agent-hub.duckdns.org` must show the VM IP.
+
+### 9.2 Open ports 80 and 443
+1. Required. Oracle Console -> Networking -> Virtual cloud networks -> your VCN -> your subnet ->
+   its Security List -> "Add Ingress Rules", twice: Source CIDR `0.0.0.0/0`, IP protocol TCP,
+   Destination port `80`; and the same with `443`.
+2. Probably NOT needed: the iptables of the VM. A port published by Docker goes through the NAT
+   and FORWARD chains of Docker, not through the INPUT chain where the Ubuntu image has its
+   REJECT rule (this is how Docker works, but it was not tested on your VM). So skip it, do 9.3,
+   and come back here only if the site cannot be reached from outside while
+   `docker compose ps` shows `caddy` running with `0.0.0.0:80->80` and `0.0.0.0:443->443`.
+   Then, on the VM, look at the rules first:
+```bash
+sudo iptables -L INPUT -n --line-numbers
+```
+   Find the number N of the `REJECT` rule and insert before it (replace N):
+```bash
+sudo iptables -I INPUT N -m state --state NEW -p tcp --dport 80 -j ACCEPT
+sudo iptables -I INPUT N -m state --state NEW -p tcp --dport 443 -j ACCEPT
+```
+   These rules are lost on a reboot. Do NOT run `netfilter-persistent reload` (it wipes the chains
+   of Docker); if you want them to stay, ask first: saving them also saves the chains of Docker.
+3. Check from your own machine (PowerShell), after 9.3:
+   `Test-NetConnection agent-hub.duckdns.org -Port 80` and `... -Port 443` must say
+   `TcpTestSucceeded : True`.
+
+### 9.3 Switch it on
+```bash
+cd /opt/agent-hub
+nano .env      # SITE_HOST=agent-hub.duckdns.org   and add web to COMPOSE_PROFILES, e.g. telegram,web
+docker compose up -d
+docker compose ps                       # web and caddy: running, web: healthy
+docker compose logs --tail 30 caddy     # look for "certificate obtained successfully"
+```
+Then open https://agent-hub.duckdns.org in a browser and in a phone. If the certificate is not
+obtained, the usual causes are: the DuckDNS record points to another IP (9.1), port 80 is closed
+(9.2), or `SITE_HOST` is empty (Caddy then serves only `localhost`).
+
+### 9.4 Check and switch off
+```bash
+docker stats --no-stream                # memory of web and caddy against their mem_limit
+docker compose logs --tail 50 web
+docker compose stop caddy web           # switch the site off; the API and the bots keep running
+```
+To remove the site for good, take `web` out of `COMPOSE_PROFILES` and run
+`docker compose up -d --remove-orphans`.

@@ -1,11 +1,12 @@
 # Production stack for the Oracle VM (arm64). The dev stack stays in docker-compose.yml.
 #
 # Everything is configured from the `.env` file next to this file (see deploy/env.prod.example).
-# Nothing is published to the internet: Postgres, Redis and the API are reachable only from the
-# other containers over the internal Docker network. The bots only connect OUT (Discord gateway,
-# Telegram long polling), so no inbound port is needed.
+# Postgres, Redis, the API and the site are reachable only from the other containers over the
+# internal Docker network. The bots only connect OUT (Discord gateway, Telegram long polling), so
+# they need no inbound port. The ONLY published ports are 80 and 443 of `caddy` (the website),
+# and only when the profile `web` is on.
 #
-# Which bots run is chosen by COMPOSE_PROFILES in .env (telegram, discord).
+# What runs besides the core is chosen by COMPOSE_PROFILES in .env (telegram, discord, web).
 # Use deploy/deploy.sh to roll out a new version; the full runbook is docs/DEPLOY.md.
 
 name: agent-hub
@@ -147,5 +148,53 @@ services:
         condition: service_healthy
     mem_limit: 384m  # 174 MiB used at rest on the VM, so 256m left too little room
 
+  # The website: renders HTML from the data of the API (no database, no secrets).
+  web:
+    <<: *app
+    profiles: [web]
+    command: ["uvicorn", "app.web.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *common-env
+      API_URL: http://api:8000
+      SITE_HOST: ${SITE_HOST:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    mem_limit: 256m  # an estimate, not measured
+
+  # HTTPS in front of the website (deploy/Caddyfile). The certificate lives in the volume
+  # `caddy_data`: without it every restart asks Let's Encrypt for a new one (a rate limit).
+  caddy:
+    image: caddy:2
+    profiles: [web]
+    restart: always
+    ports:
+      - "80:80"    # also needed to get the certificate (the HTTP challenge)
+      - "443:443"
+    environment:
+      # An empty SITE_HOST must not break Caddy: it then serves only `localhost`.
+      SITE_HOST: ${SITE_HOST:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+    mem_limit: 128m  # an estimate, not measured
+    logging: *app-logging
+
 volumes:
   postgres_data:
+  caddy_data:
+  caddy_config:
