@@ -1,4 +1,4 @@
-"""Client of our own REST API. A bot gets all its data through this module."""
+"""Client of our own REST API. A bot or the website gets all its data through this module."""
 
 from collections.abc import Sequence
 from typing import Any
@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 from pydantic import TypeAdapter, ValidationError
 
-from app.bots.common.constants import (
+from app.clients.constants import (
     RAID_PROGRESS_PATH,
     RAIDS_PATH,
     RANKING_PATH,
@@ -29,7 +29,27 @@ _tournament = TypeAdapter(TournamentRead)
 
 
 class ApiError(Exception):
-    """The API is unreachable or gave an answer we cannot use."""
+    """The API is unreachable or gave an answer we cannot use.
+
+    When the API did answer with an error status, `status_code` is that status and `detail` is
+    its `detail` text if there was one (the API explains a 404 or a 422 in words).
+    """
+
+    def __init__(
+        self, message: str, *, status_code: int | None = None, detail: str | None = None
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.detail = detail
+
+
+def _detail_of(response: httpx.Response) -> str | None:
+    """The `detail` of an error answer, when it is a sentence (not a list of field errors)."""
+    try:
+        detail = response.json().get("detail")
+    except (ValueError, AttributeError):  # the body is not JSON, or not an object
+        return None
+    return detail if isinstance(detail, str) else None
 
 
 class ApiClient:
@@ -42,6 +62,12 @@ class ApiClient:
             response = await self._client.get(path, params=params)
             response.raise_for_status()
             return response.json()
+        except httpx.HTTPStatusError as error:  # must come before httpx.HTTPError
+            raise ApiError(
+                f"GET {path} failed: {error!r}",
+                status_code=error.response.status_code,
+                detail=_detail_of(error.response),
+            ) from error
         except (httpx.HTTPError, ValueError) as error:  # ValueError: the body is not JSON
             raise ApiError(f"GET {path} failed: {error!r}") from error
 

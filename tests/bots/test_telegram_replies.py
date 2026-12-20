@@ -9,7 +9,6 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.bots.common.api import ApiClient
 from app.bots.common.constants import (
     DISCORD_BOT_INVITE_URL,
     SOURCE_CODE_URL,
@@ -27,6 +26,7 @@ from app.bots.telegram_bot.replies import (
     tournament_reply,
     uwf_reply,
 )
+from app.clients.api import ApiClient
 from app.modules.wow.raid_progress import upsert_raid_progress
 from app.modules.wow.raids import CURRENT_RAID, RaidDifficulty
 from app.modules.wow.schemas import GuildCreate, UwfKillCreate

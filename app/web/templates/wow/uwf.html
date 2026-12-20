@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Ukrainian World First · {{ site_name }}{% endblock %}
+{% block content %}
+<h1>Ukrainian World First</h1>
+<div id="content" hx-target="#content" hx-select="#content" hx-swap="outerHTML" hx-push-url="true">
+  <nav class="tabs" aria-label="View">
+    {% for key, label in views.items() %}
+    {% set url = "/wow/uwf?view=" ~ key ~ (("&expansion=" ~ (expansion | urlencode)) if expansion else "") %}
+    <a href="{{ url }}" hx-get="{{ url }}"{% if key == view %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+  <nav class="tabs" aria-label="Expansion">
+    {% set all_url = "/wow/uwf?view=" ~ view %}
+    <a href="{{ all_url }}" hx-get="{{ all_url }}"{% if not expansion %} aria-current="page"{% endif %}>All expansions</a>
+    {% for name in expansions %}
+    {% set url = "/wow/uwf?view=" ~ view ~ "&expansion=" ~ (name | urlencode) %}
+    <a href="{{ url }}" hx-get="{{ url }}"{% if name | lower == (expansion or "") | lower %} aria-current="page"{% endif %}>{{ name }}</a>
+    {% endfor %}
+  </nav>
+
+  {% if empty %}
+  <p class="empty">Nothing found.</p>
+  {% elif view == "results" %}
+  {% for item in season_views %}
+  <section class="season">
+    <h2>{{ item.expansion }} · Season {{ item.season }} <span class="muted">{{ item.boss }}</span></h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th class="num">#</th><th>Guild</th><th>Realm</th><th>Progress</th>
+              <th class="num">World rank</th><th class="num">Pulls</th></tr>
+        </thead>
+        <tbody>
+          {% for row in item.rows %}
+          <tr>
+            <td class="num">{{ row.place }}</td>
+            <td><strong>{{ row.guild_name }}</strong>{% if row.renamed_to %} <span class="muted">→ {{ row.renamed_to }}</span>{% endif %}</td>
+            <td>{{ row.realm_name }}</td>
+            <td>{{ row.progress or "" }}</td>
+            <td class="num">{{ row.world_rank }}</td>
+            <td class="num">{{ row.pulls if row.pulls else "" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endfor %}
+  {% elif view == "champions" %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th class="num">#</th><th>Guild</th><th class="num">Wins</th></tr></thead>
+      <tbody>
+        {% for row in champions %}
+        <tr><td class="num">{{ row.number }}</td><td><strong>{{ row.guild_name }}</strong></td><td class="num">{{ row.wins }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th class="num">#</th><th>Guild</th><th class="num">Entries</th><th class="num">Best place</th></tr></thead>
+      <tbody>
+        {% for row in stats %}
+        <tr><td class="num">{{ row.number }}</td><td><strong>{{ row.guild_name }}</strong></td>
+            <td class="num">{{ row.entries }}</td><td class="num">{{ row.best_place }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

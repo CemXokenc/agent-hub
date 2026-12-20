@@ -1,0 +1,11 @@
+"""Constants of the client of our own REST API (used by the bots and by the website)."""
+
+# A client waits this long for the API.
+API_TIMEOUT_SECONDS = 10
+
+# Endpoints of the API.
+UWF_PATH = "/uwf"
+RANKING_PATH = "/characters/ranking"
+TOURNAMENT_PATH = "/tournament"
+RAIDS_PATH = "/raids"
+RAID_PROGRESS_PATH = "/raids/progress"

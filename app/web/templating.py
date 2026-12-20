@@ -1,0 +1,48 @@
+"""Jinja2 templates and what every page gets (the name of the site, the menu, the links)."""
+
+from typing import Any
+
+from fastapi import Request
+from fastapi.responses import HTMLResponse
+from fastapi.templating import Jinja2Templates
+
+from app.web.config import WebSettings
+from app.web.constants import (
+    DISCORD_BOT_INVITE_URL,
+    NAV_HOME,
+    NAV_WOW,
+    SITE_NAME,
+    SITE_TAGLINE,
+    SOURCE_CODE_URL,
+    TELEGRAM_BOT_URL,
+    TEMPLATES_DIR,
+    TOP_MARKER,
+)
+
+
+def _common(request: Request) -> dict[str, Any]:
+    settings: WebSettings = request.app.state.settings
+    path = request.url.path
+    return {
+        "site_name": SITE_NAME,
+        "site_tagline": SITE_TAGLINE,
+        "nav_home": NAV_HOME,
+        "nav_wow": NAV_WOW,
+        "current_path": path,
+        "canonical_url": f"{settings.site_url}{path}" if settings.site_url else "",
+        "top_marker": TOP_MARKER,
+        "footer_links": (
+            ("Source code", SOURCE_CODE_URL),
+            ("Telegram bot", TELEGRAM_BOT_URL),
+            ("Discord bot", DISCORD_BOT_INVITE_URL),
+        ),
+    }
+
+
+templates = Jinja2Templates(directory=TEMPLATES_DIR, context_processors=[_common])
+
+
+def render(
+    request: Request, name: str, context: dict[str, Any] | None = None, status_code: int = 200
+) -> HTMLResponse:
+    return templates.TemplateResponse(request, name, context or {}, status_code=status_code)

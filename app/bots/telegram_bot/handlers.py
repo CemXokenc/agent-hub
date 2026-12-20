@@ -14,7 +14,6 @@ from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import Command, CommandObject
 from aiogram.types import CallbackQuery, ErrorEvent, Message
 
-from app.bots.common.api import ApiClient, ApiError
 from app.bots.common.constants import ALL_GUILDS_WORD, GUILDS_MAX_LIMIT, RANK_DEFAULT_MIN_SCORE
 from app.bots.telegram_bot.args import (
     ArgumentError,
@@ -50,6 +49,7 @@ from app.bots.telegram_bot.replies import (
     tournament_reply,
     uwf_reply,
 )
+from app.clients.api import ApiClient, ApiError
 from app.modules.wow.constants import (
     MAX_SCORE_FILTER,
     RANKING_DEFAULT_LIMIT,

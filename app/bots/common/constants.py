@@ -1,19 +1,9 @@
-"""Constants shared by the bots: the API they talk to and decisions about the data.
+"""Constants shared by the bots: decisions about the data and the project links.
 
 Limits and decisions of one platform live in that bot's own constants.py.
 """
 
 from dataclasses import dataclass
-
-# A bot waits this long for the API.
-API_TIMEOUT_SECONDS = 10
-
-# Endpoints of the API the bots talk to.
-UWF_PATH = "/uwf"
-RANKING_PATH = "/characters/ranking"
-TOURNAMENT_PATH = "/tournament"
-RAIDS_PATH = "/raids"
-RAID_PROGRESS_PATH = "/raids/progress"
 
 # The age of an update in words: "12 min ago", "3 h ago", "2 d ago".
 MINUTES_PER_HOUR = 60

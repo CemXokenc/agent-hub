@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ site_name }}</h1>
+<p class="lead">{{ site_tagline }}</p>
+<div class="cards">
+  <section class="card">
+    <h2>World of Warcraft</h2>
+    <p>Ukrainian guilds and players, the same data as in the Discord and Telegram bots.</p>
+    <ul>
+      <li><a href="/wow/guilds">Guilds</a> - raid progress ranking</li>
+      <li><a href="/wow/rank">Rank</a> - the best Mythic+ characters</li>
+      <li><a href="/wow/tournament">Tournament</a> - the best players of one guild per role</li>
+      <li><a href="/wow/uwf">UWF</a> - Ukrainian World First history</li>
+    </ul>
+  </section>
+  <section class="card muted">
+    <h2>More to come</h2>
+    <p>The agent chat and other modules are planned.</p>
+  </section>
+</div>
+{% endblock %}

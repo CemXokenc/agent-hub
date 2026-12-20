@@ -5,23 +5,12 @@ The name of an environment variable that belongs to ONE bot starts with the name
 .env. What all bots share (API_URL) has no prefix. A name without the prefix (DISCORD_TOKEN) is
 NOT read: a variable left over from another bot must not be taken by mistake.
 
-Separate from app.core.config on purpose: a bot is a client of the REST API, so it must not
-need (or even see) the database password.
+A bot is a client of the REST API: it must not need (or even see) the database password, so it
+builds on app.clients.config and not on app.core.config.
 """
 
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
-
-from app.core.paths import BASE_DIR
+from app.clients.config import BaseClientSettings
 
 
-class BaseBotSettings(BaseSettings):
-    model_config = SettingsConfigDict(
-        env_file=BASE_DIR / ".env",
-        env_file_encoding="utf-8",
-        env_ignore_empty=True,  # "UAWOWRANKING_DISCORD_GUILD_ID=" means "not set"
-        extra="ignore",
-    )
-
-    # An alias is read as it is, without the prefix of a bot.
-    api_url: str = Field(default="http://127.0.0.1:8000", validation_alias="API_URL")
+class BaseBotSettings(BaseClientSettings):
+    """Settings of a bot: for now exactly what any client of the API has."""

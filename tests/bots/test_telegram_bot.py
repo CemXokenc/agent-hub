@@ -20,7 +20,6 @@ from aiogram.methods import (
 from aiogram.methods.base import TelegramMethod, TelegramType
 from aiogram.types import BotFullInfo, CallbackQuery, Chat, Message, Update, User
 
-from app.bots.common.api import ApiClient
 from app.bots.discord_bot.constants import ROLE_REQUEST_TEXT
 from app.bots.telegram_bot.bot import create_bot, create_dispatcher, set_command_menu
 from app.bots.telegram_bot.config import BotSettings
@@ -33,6 +32,7 @@ from app.bots.telegram_bot.handlers import (
 )
 from app.bots.telegram_bot.pagination import PageCallback, ReplyStore
 from app.bots.telegram_bot.replies import HELP_TEXT, START_TEXT
+from app.clients.api import ApiClient
 
 NOW = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
 BOT_USERNAME = "hub_bot"

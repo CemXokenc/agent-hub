@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Tournament · {{ guild_name }} · {{ site_name }}{% endblock %}
+{% block content %}
+<h1>Tournament · {{ guild_name }}</h1>
+<form class="filters" method="get" action="/wow/tournament" hx-get="/wow/tournament" hx-trigger="submit, change"
+      hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true">
+  <label>Format
+    <select name="format">
+      {% for key, label in formats.items() %}<option value="{{ key }}"{% if key == format %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Top
+    <input type="number" name="top" value="{{ top }}" min="1" max="{{ max_top }}">
+  </label>
+  <button type="submit">Show</button>
+</form>
+
+<div id="results">
+  {% if message %}
+  <p class="empty">{{ message }}</p>
+  {% elif not categories %}
+  <p class="empty">Nothing found.</p>
+  {% else %}
+  <div class="cards">
+    {% for category in categories %}
+    <section class="card">
+      <h2>{{ labels[category.key] }}</h2>
+      <table>
+        <tbody>
+          {% for entry in category.entries %}
+          <tr>
+            <td class="num">{{ loop.index }}</td>
+            <td><strong>{{ entry.name }}</strong><br>
+                <span class="muted">{{ [entry.active_spec, entry.class_name] | select | join(" ") }}</span></td>
+            <td class="num">{{ "%.1f" | format(entry.score) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    {% endfor %}
+  </div>
+  <p class="note">{{ result.season }} · players of {{ result.guild_name }}</p>
+  {% endif %}
+</div>
+{% endblock %}

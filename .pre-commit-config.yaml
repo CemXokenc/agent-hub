@@ -20,6 +20,9 @@ repos:
     hooks:
       - id: check-yaml
       - id: check-toml
+      # The vendored htmx file stays byte-for-byte what npm ships (app/web/static/README.md).
       - id: end-of-file-fixer
+        exclude: ^app/web/static/htmx\.min\.js$
       - id: trailing-whitespace
+        exclude: ^app/web/static/htmx\.min\.js$
       - id: check-added-large-files

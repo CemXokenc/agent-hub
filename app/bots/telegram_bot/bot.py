@@ -13,12 +13,12 @@ from aiogram.client.session.base import BaseSession
 from aiogram.enums import ParseMode
 from aiogram.types import BotCommand
 
-from app.bots.common.api import ApiClient
-from app.bots.common.constants import API_TIMEOUT_SECONDS
 from app.bots.telegram_bot.config import BotSettings
 from app.bots.telegram_bot.constants import BOT_COMMANDS
 from app.bots.telegram_bot.handlers import build_router
 from app.bots.telegram_bot.pagination import ReplyStore
+from app.clients.api import ApiClient
+from app.clients.constants import API_TIMEOUT_SECONDS
 
 logger = logging.getLogger(__name__)
 

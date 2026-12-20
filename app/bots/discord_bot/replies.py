@@ -12,7 +12,6 @@ from typing import Literal
 
 from discord.utils import escape_markdown
 
-from app.bots.common.api import ApiClient
 from app.bots.common.constants import ALL_GUILDS_WORD, TOP_MARKER, TOURNAMENT_GUILD
 from app.bots.common.helpers import (
     age_text,
@@ -28,6 +27,7 @@ from app.bots.discord_bot.constants import (
     MORE_NOTE_RESERVE,
     UWF_PAD_WIDTH,
 )
+from app.clients.api import ApiClient
 from app.modules.wow.constants import TOURNAMENT_MIN_SCORE
 from app.modules.wow.game_versions import DEFAULT_VERSION
 from app.modules.wow.raids import LETTER_OF_DIFFICULTY, RaidDifficulty

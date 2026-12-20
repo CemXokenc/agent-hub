@@ -11,10 +11,8 @@ import discord
 import httpx
 from discord import app_commands
 
-from app.bots.common.api import ApiClient, ApiError
 from app.bots.common.constants import (
     ALL_GUILDS_WORD,
-    API_TIMEOUT_SECONDS,
     GUILDS_MAX_LIMIT,
     RANK_DEFAULT_MIN_SCORE,
     TOURNAMENT_GUILD,
@@ -41,6 +39,8 @@ from app.bots.discord_bot.replies import (
     uwf_reply,
 )
 from app.bots.discord_bot.roles import RoleAnswer, role_request_answer
+from app.clients.api import ApiClient, ApiError
+from app.clients.constants import API_TIMEOUT_SECONDS
 from app.modules.wow.constants import (
     MAX_SCORE_FILTER,
     RANKING_DEFAULT_LIMIT,

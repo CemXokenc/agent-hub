@@ -1,0 +1,60 @@
+"""Reading the query strings: a wrong value becomes a sentence and a default, never an error."""
+
+from app.web.forms import (
+    parse_guild_search,
+    parse_rank_query,
+    parse_tournament_query,
+    parse_uwf_query,
+)
+
+
+def test_the_rank_query_has_the_defaults_of_the_bots() -> None:
+    query = parse_rank_query({})
+
+    assert (query.top, query.min_score, query.role) == (25, 2000, "all")
+    assert query.class_name is None
+    assert query.guilds_text == "all"
+    assert query.guild_names == ()
+    assert not query.guildless
+    assert query.errors == ()
+
+
+def test_the_guilds_field_understands_all_none_and_names() -> None:
+    query = parse_rank_query({"guilds": " Alpha , none,ALL, Бета "})
+
+    assert query.guild_names == ("Alpha", "Бета")
+    assert query.guildless
+
+
+def test_too_many_or_too_long_guild_names_are_an_error() -> None:
+    many = parse_rank_query({"guilds": ",".join(f"G{n}" for n in range(11))})
+    long = parse_rank_query({"guilds": "x" * 101})
+
+    assert many.errors == ("At most 10 guilds at once.",)
+    assert long.errors == ("A guild name is at most 100 characters long.",)
+
+
+def test_the_class_and_the_spec_are_written_as_the_api_spells_them() -> None:
+    query = parse_rank_query({"class": "death KNIGHT", "spec": " blood "})
+
+    assert (query.class_name, query.spec) == ("Death Knight", "Blood")
+    assert query.errors == ()
+
+
+def test_a_wrong_tournament_query_falls_back_to_the_defaults() -> None:
+    assert parse_tournament_query({"format": "x", "top": "99"}) == ("three_roles", 15)
+    assert parse_tournament_query({"format": "four_roles", "top": "5"}) == ("four_roles", 5)
+
+
+def test_the_uwf_query_ignores_what_it_does_not_know() -> None:
+    assert parse_uwf_query({"view": "x", "season": "-1"}) == ("results", None, None)
+    assert parse_uwf_query({"view": "stats", "expansion": " Midnight ", "season": "2"}) == (
+        "stats",
+        "Midnight",
+        2,
+    )
+
+
+def test_the_search_text_is_cut_to_a_sane_length() -> None:
+    assert parse_guild_search({"q": " " + "a" * 500}) == "a" * 100
+    assert parse_guild_search({}) == ""
