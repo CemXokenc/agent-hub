@@ -1,4 +1,4 @@
-# Handoff (15b finished: the stack runs on the Oracle VM; 15d auto-deploy built, waiting for the first live run; next: 15c)
+# Handoff (15b and 15d finished: the stack runs on the Oracle VM and CI deploys it; next: 15c)
 
 ## Goal
 1. UA WoW community platform: guilds and characters from raider.io (M+ scores, raid progress, UWF
@@ -259,7 +259,7 @@ owner before writing):
 - Clock change: Ukraine moves the clock on the last Sunday of March (2027-03-28) and October:
   `docker compose restart worker` afterwards (arq reads the UTC offset at the start).
 
-## Stage 15d: auto-deploy (BUILT and tested in a sandbox; the first live run on GitHub is the owner's)
+## Stage 15d: auto-deploy (DONE: the first live run of the `deploy` job was green, reported by the owner)
 After a green CI run on `main` the job `deploy` (`needs: image`, push to `main` only) connects to
 the VM over SSH and rolls out THAT commit. Runbook and the one-time setup: docs/DEPLOY.md, section 8.
 Decisions (all approved by the owner):
@@ -297,11 +297,20 @@ Decisions (all approved by the owner):
   `docker` (full deploy, stale, docs-only, docs-only with an unhealthy API, missing key, bad or
   foreign SHA, lock, pull failure, rollback, re-exec), and the forced command through a REAL sshd
   (valid SHA, any other command refused, no shell, wrong host key refused).
-- NOT verified: a real GitHub Actions run, the secrets/environment setup, port 22 from GitHub
-  runners, the real Docker/compose on the VM, the exec bit of `ssh-entry.sh` after a Windows commit
-  (`git update-index --chmod=+x`; check `ls -l` on the VM).
+- Verified live (owner): the key refuses everything but a SHA (`hello` -> "Refused: expected a
+  40-character commit SHA."), the environment `production` is limited to `main`, the four secrets
+  are set, the `deploy` job is green, `ssh-entry.sh` has the exec bit on the VM.
+- Found on the way: Windows `ssh-keygen` keys and a value pasted into the GitHub form can carry
+  CRLF, and Linux ssh then fails with "error in libcrypto" (reproduced), so the job strips `\r`;
+  Windows `ssh-keyscan` fails with "unsupported KEX method" (the host key line is taken on the VM);
+  a manual key test needs `-o IdentitiesOnly=yes`, else ssh offers another key and opens a shell.
+- Still to watch: what the log of the first docs-only push shows (it should say "No runtime
+  changes ... nothing restarted"); the first real queue (two quick pushes in a row); port 22 from
+  GitHub runners works today, a fail2ban ban of a runner IP after failed attempts is possible.
+- Next to do by hand when needed: a new variable in `deploy/env.prod.example` needs the same line
+  in `/opt/agent-hub/.env` on the VM before the deploy of that commit passes.
 
-## Stage 15c: data pages of the site (approach agreed, NOT built; after 15d)
+## Stage 15c: data pages of the site (approach agreed, NOT built; next)
 - ONE site, three parts: the REST API; data pages (15c, public, no login); the chat with the agent
   (16a, a page of the same site, login). Whether the chat stays in the same app is revisited at
   the start of 16a (private modules may call for a separate app under the same domain).
@@ -453,8 +462,8 @@ before the API is hosted.
 
 ## Next
 15b. DONE (see "Stage 15b", including what is still to watch).
-15d. Auto-deploy: BUILT (see "Stage 15d"); close it after the first green `deploy` run on GitHub.
-15c. The data pages of the site (approach in "Stage 15c"), after 15d.
+15d. DONE (see "Stage 15d", including what is still to watch).
+15c. The data pages of the site (approach in "Stage 15c"), NEXT, in its own chat.
 16. Assistant platform (plan above): 16a orchestrator MVP + the chat page, 16b free text in the bots.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.

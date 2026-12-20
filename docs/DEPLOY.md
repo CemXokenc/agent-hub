@@ -161,20 +161,24 @@ stays manual (section 5): migrations only go forward.
 0. Push the commit with this stage. The `deploy` job of that run turns red (no secrets yet).
 1. VM: `cd /opt/agent-hub && deploy/deploy.sh` (loads the new files; they are in Git).
    Check `ls -l deploy/ssh-entry.sh`: it must be executable (`-rwx`).
-2. PC (PowerShell): `ssh-keygen -t ed25519 -C github-deploy -f .\deploy_key`. Press Enter twice:
-   an empty passphrase, CI cannot type one.
+2. PC (PowerShell), in a folder OUTSIDE the repo, so the private key cannot get into a commit:
+   `mkdir $HOME\dk ; cd $HOME\dk ; ssh-keygen -t ed25519 -C github-deploy -f .\deploy_key`.
+   Press Enter twice: an empty passphrase, CI cannot type one.
 3. VM: `nano ~/.ssh/authorized_keys`, add ONE line: `command="/opt/agent-hub/deploy/ssh-entry.sh",restrict `
    followed by the content of `deploy_key.pub` (one line, `ssh-ed25519 AAAA... github-deploy`).
-4. Pin the host key. PC: `ssh-keyscan -t ed25519 <IP> | Out-File -Encoding ascii known_hosts.txt`.
-   Compare `ssh-keygen -lf .\known_hosts.txt` with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`
-   run on the VM: the fingerprints must be identical.
-5. Try the key by hand: `ssh -i .\deploy_key ubuntu@<IP> hello` must print
-   `Refused: expected a 40-character commit SHA.` and never give a shell.
+4. Pin the host key. VM: `echo "<IP> $(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)"`. The
+   printed line (`<IP> ssh-ed25519 AAAA...`) is the value of `DEPLOY_KNOWN_HOSTS`. It comes from
+   the VM itself, so no fingerprint comparison is needed. (`ssh-keyscan` of Windows OpenSSH fails
+   with "unsupported KEX method", do not use it.)
+5. Try the key by hand: `ssh -i .\deploy_key -o IdentitiesOnly=yes ubuntu@<IP> hello` must print
+   `Refused: expected a 40-character commit SHA.` and never give a shell. Without
+   `IdentitiesOnly=yes` ssh may offer your usual key first and open a normal shell: that proves
+   nothing (CI always passes the option).
 6. GitHub: Settings -> Environments -> New environment `production` -> Deployment branches:
    Selected branches -> `main`. Environment secrets: `DEPLOY_HOST` (the IP), `DEPLOY_USER`
-   (`ubuntu`), `DEPLOY_SSH_KEY` (the whole file `deploy_key`, with the BEGIN/END lines),
-   `DEPLOY_KNOWN_HOSTS` (the line of `known_hosts.txt`).
-7. PC: `Remove-Item .\deploy_key, .\deploy_key.pub, .\known_hosts.txt`.
+   (`ubuntu`), `DEPLOY_SSH_KEY` (`Get-Content .\deploy_key -Raw | Set-Clipboard`, then paste;
+   CRLF from Windows is stripped by the job), `DEPLOY_KNOWN_HOSTS` (the line of step 4).
+7. PC: `cd $HOME ; Remove-Item -Recurse -Force $HOME\dk` (only after the key is in the secret).
 8. Actions -> the red run -> "Re-run failed jobs". Green means the chain works.
 
 To revoke: delete the line from `authorized_keys` and the secret `DEPLOY_SSH_KEY`.
