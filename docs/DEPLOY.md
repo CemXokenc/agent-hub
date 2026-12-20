@@ -37,8 +37,14 @@ chains of Docker: restart Docker afterwards).
 
 Check that the containers can reach the internet (the bots need it):
 ```bash
-docker run --rm python:3.12-slim python -c "import urllib.request as u; print(u.urlopen('https://discord.com/api/v10/gateway', timeout=10).status)"
+docker run --rm curlimages/curl -s -o /dev/null -w "discord: %{http_code}\n" https://discord.com/api/v10/gateway
+docker run --rm curlimages/curl -s -o /dev/null -w "telegram: %{http_code}\n" https://api.telegram.org/
 ```
+Any 2xx/3xx/4xx code means the container got through (Telegram answers 302). Only `000` or
+"Could not resolve host" is a problem. Do not test with Python urllib: Discord answers 403 to its
+default User-Agent, which looks like a network error but is not.
+
+Paste commands into the SSH terminal one block at a time: a big paste can get mangled.
 
 ## 2. Settings
 ```bash
@@ -65,8 +71,12 @@ deploy/restore.sh ~/agent_hub.dump     # into the EMPTY database, before the fir
 deploy/deploy.sh                        # pulls the image, migrates, starts everything
 rm ~/agent_hub.dump                     # the dump is the whole database
 ```
+Compare the numbers with the PC (use plain quotes, no nested `sh -c`, in PowerShell):
+`docker compose exec -T postgres psql -U postgres -d agent_hub -At -c "select count(*) from characters"`
+(on the VM the same command must print the same number).
 Check: `docker compose ps` (api healthy, worker and telegram Up), `docker compose logs --tail 30 worker`,
-`/start` and `/guilds` in Telegram. The worker runs by its schedule (HANDOFF, decision 7); the
+`/start` and `/guilds` in Telegram (Telegram keeps the messages sent while the bot was off for up
+to 24 hours, so the bot answers them at the first start). The worker runs by its schedule (HANDOFF, decision 7); the
 first jobs show in the log at their time.
 
 ## 4. Backups

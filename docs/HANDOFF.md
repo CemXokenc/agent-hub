@@ -1,4 +1,4 @@
-# Handoff (stage 15 finished; 15b Oracle deploy: files written, NOT yet run on the VM)
+# Handoff (stage 15b finished: the stack runs on the Oracle VM; next: 15c)
 
 ## Goal
 1. UA WoW community platform: guilds and characters from raider.io (M+ scores, raid progress, UWF
@@ -8,8 +8,8 @@
 ## Environment
 Windows + PowerShell, PyCharm, uv, Docker Desktop (Postgres 16, Redis 7), Python 3.12, GitHub
 CemXokenc/agent-hub with CI. Old Discord bot files are a spec only.
-Oracle Cloud instance (created, running, nothing deployed yet; the deploy files exist since 15b,
-see "Stage 15b" below): region eu-frankfurt-1, shape
+Oracle Cloud instance (runs the production stack since 2026-12-20, see "Stage 15b" below):
+region eu-frankfurt-1, shape
 VM.Standard.A1.Flex with only 1 OCPU and 6 GB RAM (the free limit is 4 OCPU / 24 GB; a resize
 needs a reboot and free capacity), Ubuntu 24.04 aarch64 (so all images must be arm64), user
 `ubuntu`, SSH key login, a public IP, its own VCN. The IP and the OCID are not kept in the repo.
@@ -194,7 +194,7 @@ bots and in the README.
 - Duplicated on purpose (Discord code was not touched in this part): the pure UWF logic (filter,
   group, placements) and the option length limits. Candidates for `common/` later, with tests.
 
-## Stage 15b: Oracle deploy (files written and checked here; NOT yet run on the VM)
+## Stage 15b: Oracle deploy (DONE: running on the VM since 2026-12-20)
 Runbook with the exact commands: **docs/DEPLOY.md**. What was built and decided (agreed with the
 owner before writing):
 - `Dockerfile`: ONE arm64 image for api, worker, migrate and both bots (python:3.12-slim, uv
@@ -221,7 +221,7 @@ owner before writing):
   `env.prod.example`. Telegram stays on long polling (no inbound port, no domain).
 - `.gitignore` now ignores `*.dump`. Scripts need the executable bit in Git:
   `git update-index --chmod=+x deploy/*.sh` (Windows does not keep it).
-- Verified here: the runtime-only environment (`uv sync --locked --no-dev`) imports the API, the
+- Verified before the deploy (sandbox): the runtime-only environment (`uv sync --locked --no-dev`) imports the API, the
   worker and both bots and has the `alembic` and `arq` commands; ALL runtime dependencies have
   aarch64 wheels (`uv pip install --dry-run --python-platform aarch64-unknown-linux-gnu
   --only-binary :all:`), so the image needs no compiler; the compose file renders with
@@ -229,12 +229,34 @@ owner before writing):
   scripts were run against a real Postgres 16 (with `docker` replaced by a shim), including the
   refusal on a non-empty database, `--wipe`, the realm-slug trigger after a restore, and
   `alembic upgrade head` from scratch.
-- NOT verified (no Docker daemon and no Oracle access here): the image build itself, the arm64
-  run, the `image` job in GitHub Actions, GHCR pulls from the VM, `deploy.sh` and `setup-vm.sh` on
-  a real VM, the rclone + Oracle Object Storage setup, container access to the internet through
-  the iptables of the Oracle image, the memory figures.
-- Open: the Discord bot is switched in steps (DEPLOY.md, section 6); the old bot stays stopped for
-  a week. A failed nightly backup is silent (look at backup.log): a monitor can come later.
+- Result on the VM (confirmed by the owner): the `image` job is green (build 45 s on the native
+  arm64 runner); the GHCR package is public; `setup-vm.sh` ran (swap, Docker 29.10, fail2ban, SSH
+  keys only, time zone Europe/Kyiv); containers reach the internet (Telegram 302; Discord answers
+  403 to Python urllib because of its User-Agent, which is not a network problem); the local dump
+  was restored with `restore.sh` and matches the PC: 105 guilds, 19219 characters, alembic
+  `2654f9f36ce6`; `deploy.sh` pulled the image of the commit, made a pre-deploy backup, migrated,
+  started everything; Telegram works (`/start`, `/help`, `/guilds`); the stack came back by itself
+  after `sudo reboot`; `backup.sh` and `restore-check.sh` work (352 KB dump); the Discord bot works
+  in DMs with the token of the OLD application (global commands, `UAWOWRANKING_DISCORD_GUILD_ID`
+  empty). The test application was tried first (guild id set: commands only in that server).
+- Memory at rest (docker stats): telegram 174 MiB, worker 99, api 79, postgres 64, discord 49,
+  redis 19. The Telegram limit was raised from 256m to 384m.
+- Lessons: with `GUILD_ID` set the commands exist only in that server (not in DMs): clear it for
+  production. After a change in `.env` run `docker compose up -d`: only the changed services are
+  recreated. Pasting many commands into the SSH terminal at once can mangle them. In PowerShell
+  5.1 avoid nested quotes in `sh -c`.
+- STILL TO WATCH (not yet seen): the first scheduled runs of the worker (`sync_characters_1430`
+  etc.: `docker compose logs worker`), the first nightly backup at 03:10
+  (`~/backups/agent-hub/backup.log`), the role request in a real Discord server and the
+  permissions of the bot there, Message Content Intent of the old application. After ~2026-12-27
+  delete the old bot (`~/uawowguilds`, `~/uawowguilds.bak`, `~/old-crontab.bak`, `wowbot.service`)
+  if all is well.
+- Not done (decided to postpone): a copy of the backups OFF the VM. For now copy
+  `~/backups/agent-hub/weekly` (or `daily`) to the PC with `scp` from time to time; rclone + Oracle
+  Object Storage is described in DEPLOY.md, section 4 (not tested). A failed nightly backup is
+  silent (look at backup.log): a monitor can come later.
+- Clock change: Ukraine moves the clock on the last Sunday of March (2027-03-28) and October:
+  `docker compose restart worker` afterwards (arq reads the UTC offset at the start).
 
 ## Assistant platform plan (agreed in stage 15, built from stage 16)
 - Three layers: REST API (the single data contract) / orchestrator (separate service,
@@ -324,9 +346,7 @@ before the API is hosted.
   the server (one running copy per token).
 
 ## Next
-15b. Oracle deploy: files written (see "Stage 15b"); the owner runs docs/DEPLOY.md on the VM and
-    confirms; then replace the old Discord bot (DEPLOY.md, section 6). 15c: the data pages of the
-    site.
+15b. DONE (see "Stage 15b", including what is still to watch). 15c: the data pages of the site.
 16. Assistant platform (plan above): 16a orchestrator MVP + the chat page, 16b free text in the bots.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.
