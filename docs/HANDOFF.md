@@ -103,7 +103,8 @@ needs a reboot and free capacity), Ubuntu 24.04 aarch64 (so all images must be a
    limit: when a new season appears, /rank shows no top 0.1% markers until the next 07:00 run.
    SILVER mark (top 1%, DONE 2026-12-21, verified live: raider.io's `p990.all` exists): column
    `season_cutoffs.score_p990` (nullable until the first refresh after the migration; run
-   `uv run python -m scripts.sync_cutoffs` once after the deploy), one request per region gives both
+   once after the deploy, on the VM: `docker compose run --rm --no-deps api python -m scripts.sync_cutoffs`,
+   from `/opt/agent-hub`; the prod image has no `uv`), one request per region gives both
    values (`fetch_season_cutoffs` -> `RaiderIoCutoffs`). The API adds `in_silver_cutoff` (true also for
    the top 0.1%) and `silver_cutoffs` (region -> score); `in_top_cutoff` and `cutoffs` are unchanged.
    The bots and the site show 🏆 (top 0.1%), else 🎖️ (`SILVER_MARKER`, top 1%); the legend and /help
