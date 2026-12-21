@@ -310,7 +310,7 @@ Decisions (all approved by the owner):
 - Next to do by hand when needed: a new variable in `deploy/env.prod.example` needs the same line
   in `/opt/agent-hub/.env` on the VM before the deploy of that commit passes.
 
-## Stage 15c: data pages of the site (BUILT; not yet launched: the owner checks it, then opens it)
+## Stage 15c: data pages of the site (BUILT and deployed, the site itself is not yet public)
 - ONE site, three parts: the REST API; data pages (15c, public, no login); the chat with the agent
   (16a, a page of the same site, login). Whether the chat stays in the same app is revisited at
   the start of 16a (private modules may call for a separate app under the same domain).
@@ -375,6 +375,43 @@ together; compare with `docker stats` after a day).
 To watch: `deploy.sh` waits only for the API, so a broken `web` does not turn the deploy red (look
 at `docker compose ps`); DuckDNS downtime (forum reports, not measured; the bots do not depend on
 it, certificates renew ahead of time); the public IP must be a RESERVED one.
+
+### 15c polish (the owner's feedback after testing; approach to agree, then build in this stage)
+1. /wow/tournament: 4 role blocks (format `four_roles`) do not fit in a row: the grid shows 3 + 1.
+   Proposal: 2x2 when there are 4 blocks (3 in a row when there are 3, one column on a phone).
+2. /wow/rank: the spec field must be usable only when a class is chosen and offer only the specs
+   of that class. Proposal: a `<select>` rendered by the server for the current class, plus a small
+   vanilla JS file that rebuilds it when the class changes (data of all specs in a `data-` attribute).
+3. /wow/guilds: 20 guilds per page (`page`), and a way to see the full list (`all=1`). The search
+   filters first, then the pages; the place number stays the place in the whole ranking.
+4. /wow/uwf: one table for all seasons (a header row per season) so that the columns
+   (#, Guild, Realm, Progress, World rank, Pulls) are on the same level. The empty Progress and Pulls
+   of the older seasons are a DATA gap, not a bug: the old `uwf.txt` lines of those seasons had no
+   progress (the line format makes it optional), only Midnight has it. Show a dash for an unknown value.
+5. A "Reset" button for the filters (/wow/rank first).
+6. The text of a character row in the colour of its class (Blizzard class colours) on /wow/rank
+   and /wow/tournament. Warning: white (Priest) and yellow (Rogue) are unreadable on the light theme,
+   so the light theme needs darker variants. Verify the hex values from a source when building.
+7. The rest of the front end (a nicer look) is later and not a priority.
+
+### Backlog noted by the owner (separate tasks, each in its own chat; none is agreed or built)
+- Weekly IO gain in the ranking, computed in the API (FastAPI). Needs score history (a snapshot at
+  the weekly reset): the DB only keeps the current score and `updated_at` now, so this is a new
+  table + a worker job + a migration. Design to discuss first.
+- Investigate the sync: did raider.io block or throttle us (429/403, failed runs; look at the worker
+  logs), and why not every character is visible, especially the ones added by hand who have no
+  Ukrainian guild. Facts for the start: the site's default rating filter is 2000 (a low-rated
+  character is hidden by it, the bots do the same); the character queue is refreshed in batches
+  (`CHARACTERS_BATCH_LIMIT`), a private or failing profile moves to the back of the queue and a
+  character unknown to raider.io is marked `missing_since`; `GET /sync-runs` lists the runs.
+- Links to raider.io from guilds and characters (a small icon or make the name clickable). The URLs
+  are `raider.io/characters/<region>/<realm>/<name>` and `raider.io/guilds/<region>/<realm>/<name>`
+  (check the exact form). A ranking row has the character's realm but NOT the realm of its guild
+  (a guild can be cross-realm), so a guild link there needs a new API field; the guild pages
+  and the tournament page have everything already.
+- Help texts: (a) how to use the bot WITHOUT commands, through the agent (only after the agent
+  exists, stage 16); (b) a line that the bot is made by a guild, with a wish of luck, in a fitting
+  place (/start and /help of both bots, perhaps the site footer). The guild name is to confirm.
 
 ## Assistant platform plan (agreed in stage 15, built from stage 16)
 - Three layers: REST API (the single data contract) / orchestrator (separate service,
@@ -478,8 +515,9 @@ before the API is hosted.
 ## Next
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
-15c. BUILT (see "Stage 15c"). What is left is the owner's: add SITE_HOST to the VM .env, deploy, register
-    the DuckDNS name, open 80/443, switch the profile `web` on (docs/DEPLOY.md, section 9), check on a phone.
+15c. BUILT and DEPLOYED (CI green, 2026-12-20; `SITE_HOST=` is in the VM .env, the profile `web` is still
+    OFF). The owner tested it locally: it works. Open: the polish list below, then the public launch
+    (DuckDNS, 80/443, `web` in COMPOSE_PROFILES, docs/DEPLOY.md section 9, check on a phone).
 16. Assistant platform (plan above): 16a orchestrator MVP + the chat page, 16b free text in the bots.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.
