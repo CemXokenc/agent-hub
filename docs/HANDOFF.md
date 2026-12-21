@@ -524,7 +524,7 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
   `member_state`; `roles.py` then becomes that tool). Decide after 16b and the model eval. Unknown:
   how often newcomers write not by the template; if often, loosen the match first.
 
-## Renamed characters (BUILT, waiting for the owner's check)
+## Renamed characters (DONE, confirmed by the owner)
 - raider.io keeps the old page of a renamed or transferred character as `<name>-<digits>`. A real
   WoW name has no digits or hyphens (Blizzard naming policy), so the name alone tells them apart.
 - `RENAMED_NAME_PATTERN` (wow/constants.py) and `NOT_RENAMED` (service.py) hide such rows in the
