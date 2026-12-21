@@ -332,7 +332,7 @@ async def seed_scores(session: AsyncSession) -> None:
         session, "Ddd", guild_id=fortress, class_name="Druid", spec="Guardian",
         score_all=1500, score_tank=1500, score_spec_2=1500,
     )  # fmt: skip
-    await set_cutoff(session, "eu", 3200)
+    await set_cutoff(session, "eu", 3200, silver=2800)
     await session.commit()
 
 
@@ -346,10 +346,12 @@ async def test_rank_reply_marks_the_top_at_the_end_of_the_line(
     lines = reply.pages[0].splitlines()
     assert lines[0] == "Top 10 · Class: all · Role: all · Guilds: all · RIO ≥ 2000"
     assert lines[1] == "1. **Aaa** (Фортеця, Howling Fjord) - Frost Mage - RIO all: 3300.0 🏆"
-    assert lines[2] == "2. **Bbb** (\\*Other\\*, Howling Fjord) - Holy Priest - RIO all: 3000.0"
+    assert lines[2] == "2. **Bbb** (\\*Other\\*, Howling Fjord) - Holy Priest - RIO all: 3000.0 🎖️"
     assert lines[3] == "3. **Ccc** (no guild, Howling Fjord) - Arms Warrior - RIO all: 2500.0"
     assert len(lines) == 4  # Ddd is below the minimal rating
-    assert reply.summary == "season-mn-2 · 🏆 top 0.1% by overall rating: EU 3200"
+    assert (
+        reply.summary == "season-mn-2 · 🏆 top 0.1% by overall rating: EU 3200 · 🎖️ top 1%: EU 2800"
+    )
     assert not reply.all_at_once
 
 

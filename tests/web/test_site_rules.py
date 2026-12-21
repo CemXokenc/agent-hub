@@ -15,6 +15,7 @@ def test_the_decisions_copied_from_the_bots_are_still_equal() -> None:
     assert web.ALL_GUILDS_WORD == bots.ALL_GUILDS_WORD
     assert web.NO_GUILD_WORD == bots.NO_GUILD_WORD
     assert web.TOP_MARKER == bots.TOP_MARKER
+    assert web.SILVER_MARKER == bots.SILVER_MARKER
     assert web.SOURCE_CODE_URL == bots.SOURCE_CODE_URL
     assert web.TELEGRAM_BOT_URL == bots.TELEGRAM_BOT_URL
     assert web.DISCORD_BOT_INVITE_URL == bots.DISCORD_BOT_INVITE_URL

@@ -12,10 +12,12 @@ from datetime import UTC, datetime
 from itertools import groupby
 from typing import Literal
 
-from app.bots.common.constants import ALL_GUILDS_WORD, TOP_MARKER, TOURNAMENT_GUILD
+from app.bots.common.constants import ALL_GUILDS_WORD, SILVER_MARKER, TOP_MARKER, TOURNAMENT_GUILD
 from app.bots.common.helpers import (
     age_text,
     check_class_and_spec,
+    cutoff_marker,
+    cutoff_summary,
     medals_text,
     parse_guilds,
     project_links,
@@ -84,6 +86,7 @@ characters without a guild)
 - <code>role</code>: sort by the <code>all</code> (overall), <code>dps</code>, <code>healer</code> \
 or <code>tank</code> rating
 - {TOP_MARKER} marks the players whose overall rating is in the top 0.1% of their region
+- {SILVER_MARKER} marks those in the top 1% (but not in the top 0.1%)
 
 <b>/tournament</b> - The best players of {esc(TOURNAMENT_GUILD.name)} per role.
 - <code>format</code>: <code>3</code> = Tank / Healer / DPS, <code>4</code> = Tank / Healer / \
@@ -345,12 +348,7 @@ async def rank_reply(
         + (f" · Spec: {spec.strip()}" if spec else f" · Role: {role}")
         + f" · Guilds: {guilds.strip()} · RIO ≥ {min_score}"
     )
-    cutoffs = ", ".join(
-        f"{region.upper()} {score:g}" for region, score in sorted(ranking.cutoffs.items())
-    )
-    summary = f"{ranking.season} · {TOP_MARKER} top 0.1% by overall rating" + (
-        f": {cutoffs}" if cutoffs else ""
-    )
+    summary = cutoff_summary(ranking)
     pages = paginate(lines, header=esc(header), room=_room(title, summary))
     return Reply(title, tuple(pages), summary)
 
@@ -364,7 +362,8 @@ def _ranked_line(number: int, entry: RankedCharacterRead, shown_score: str) -> s
         f"{esc(playing)} - RIO {esc(shown_score)}: {entry.score:.1f}"
     )
     # At the end of the line, so that the columns of the list stay in place.
-    return f"{line} {TOP_MARKER}" if entry.in_top_cutoff else line
+    marker = cutoff_marker(entry)
+    return f"{line} {marker}" if marker else line
 
 
 TOURNAMENT_SEPARATOR = "\n\n"  # a blank line between the lists of a tournament

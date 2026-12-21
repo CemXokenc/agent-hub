@@ -12,10 +12,12 @@ from typing import Literal
 
 from discord.utils import escape_markdown
 
-from app.bots.common.constants import ALL_GUILDS_WORD, TOP_MARKER, TOURNAMENT_GUILD
+from app.bots.common.constants import ALL_GUILDS_WORD, SILVER_MARKER, TOP_MARKER, TOURNAMENT_GUILD
 from app.bots.common.helpers import (
     age_text,
     check_class_and_spec,
+    cutoff_marker,
+    cutoff_summary,
     medals_text,
     parse_guilds,
     project_links,
@@ -57,6 +59,7 @@ on top)
 - `class`, `spec`: only this class / specialization (the spec needs the class)
 - `role`: sort by the overall, DPS, healer or tank rating
 - {TOP_MARKER} marks the players whose overall rating is in the top 0.1% of their region
+- {SILVER_MARKER} marks those in the top 1% (but not in the top 0.1%)
 
 **/tournament** - The best players of {TOURNAMENT_GUILD.name} per role.
 - `format`: group the players as Tank / Healer / DPS, or split DPS into melee and ranged
@@ -277,12 +280,7 @@ async def rank_reply(
         + (f" · Spec: {spec.strip()}" if spec else f" · Role: {role}")
         + f" · Guilds: {guilds.strip()} · RIO ≥ {min_score}"
     )
-    cutoffs = ", ".join(
-        f"{region.upper()} {score:g}" for region, score in sorted(ranking.cutoffs.items())
-    )
-    summary = f"{ranking.season} · {TOP_MARKER} top 0.1% by overall rating" + (
-        f": {cutoffs}" if cutoffs else ""
-    )
+    summary = cutoff_summary(ranking)
     return Reply(title, tuple(paginate(lines, header=escape_markdown(header))), summary)
 
 
@@ -295,7 +293,8 @@ def _ranked_line(number: int, entry: RankedCharacterRead, shown_score: str) -> s
         f"{escape_markdown(playing)} - RIO {escape_markdown(shown_score)}: {entry.score:.1f}"
     )
     # At the end of the line, so that the columns of the list stay in place.
-    return f"{line} {TOP_MARKER}" if entry.in_top_cutoff else line
+    marker = cutoff_marker(entry)
+    return f"{line} {marker}" if marker else line
 
 
 TournamentFormatChoice = Literal["three_roles", "four_roles"]

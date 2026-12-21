@@ -172,7 +172,8 @@ async def character_ranking(
     """The best characters of a season, by overall, role or spec score.
 
     Without `guild` and `guildless` everybody is ranked. `in_top_cutoff` marks characters whose
-    OVERALL score is in the top 0.1% of their region, whichever score the list is sorted by.
+    OVERALL score is in the top 0.1% of their region, whichever score the list is sorted by;
+    `in_silver_cutoff` does the same for the top 1%.
     """
     try:
         result = await ranking.rank_characters(

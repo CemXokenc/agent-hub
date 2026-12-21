@@ -12,7 +12,7 @@ from app.integrations.raider_io import (
     fetch_character,
     fetch_guild,
     fetch_guild_raids,
-    fetch_top_cutoff,
+    fetch_season_cutoffs,
 )
 
 
@@ -242,7 +242,7 @@ async def test_fetch_character_reads_season_scores() -> None:
     assert (season.scores.score_all, season.scores.score_spec_2) == (4143.3, 4143.3)
 
 
-async def test_fetch_top_cutoff_reads_the_overall_p999_value() -> None:
+async def test_fetch_season_cutoffs_reads_the_overall_values() -> None:
     seen: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -256,9 +256,9 @@ async def test_fetch_top_cutoff_reads_the_overall_p999_value() -> None:
         return httpx.Response(200, json=body)
 
     async with make_client(httpx.MockTransport(handler)) as client:
-        value = await fetch_top_cutoff(client, season="season-mn-2", region="eu")
+        value = await fetch_season_cutoffs(client, season="season-mn-2", region="eu")
 
-    assert value == 3157.5
+    assert (value.top_0_1_percent, value.top_1_percent) == (3157.5, 2800.0)
     assert seen[0].url.path.endswith("/mythic-plus/season-cutoffs")
     assert dict(seen[0].url.params) == {"season": "season-mn-2", "region": "eu"}
 
@@ -269,13 +269,14 @@ async def test_fetch_top_cutoff_reads_the_overall_p999_value() -> None:
         httpx.Response(404),
         httpx.Response(500),
         httpx.Response(200, json={"cutoffs": {}}),
+        httpx.Response(200, json={"cutoffs": {"p999": {"all": {"quantileMinValue": 1}}}}),
         httpx.Response(200, text="<html>"),
     ],
 )
-async def test_fetch_top_cutoff_failures_are_raider_io_errors(response: httpx.Response) -> None:
+async def test_fetch_season_cutoffs_failures_are_raider_io_errors(response: httpx.Response) -> None:
     async with make_client(httpx.MockTransport(lambda _: response)) as client:
         with pytest.raises(RaiderIoError):
-            await fetch_top_cutoff(client, season="season-mn-2", region="eu")
+            await fetch_season_cutoffs(client, season="season-mn-2", region="eu")
 
 
 async def test_fetch_guild_raids_reads_progress_and_ranks() -> None:

@@ -13,6 +13,7 @@ from app.web.constants import (
     DISCORD_BOT_INVITE_URL,
     NAV_HOME,
     NAV_WOW,
+    SILVER_MARKER,
     SITE_NAME,
     SITE_TAGLINE,
     SOURCE_CODE_URL,
@@ -33,6 +34,7 @@ def _common(request: Request) -> dict[str, Any]:
         "current_path": path,
         "canonical_url": f"{settings.site_url}{path}" if settings.site_url else "",
         "top_marker": TOP_MARKER,
+        "silver_marker": SILVER_MARKER,
         "medals_icons": (GOLD_MEDAL, SILVER_MEDAL, BRONZE_MEDAL),
         "footer_links": (
             ("Source code", SOURCE_CODE_URL),

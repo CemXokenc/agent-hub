@@ -196,9 +196,9 @@ class Season(Base):
 
 
 class SeasonCutoff(Base):
-    """The lowest overall score that is still in the top 0.1% of a region in a season.
+    """The lowest overall scores still in the top 0.1% and top 1% of a region in a season.
 
-    Refreshed daily from raider.io; the rankings compare `score_all` with it.
+    Refreshed daily from raider.io; the rankings compare `score_all` with them.
     """
 
     __tablename__ = "season_cutoffs"
@@ -209,6 +209,10 @@ class SeasonCutoff(Base):
     )
     region: Mapped[str] = mapped_column(String(REGION_MAX_LENGTH), primary_key=True)
     score_p999: Mapped[float] = mapped_column(
+        Numeric(SCORE_PRECISION, SCORE_SCALE, asdecimal=False)
+    )
+    # None until the first refresh after the column was added.
+    score_p990: Mapped[float | None] = mapped_column(
         Numeric(SCORE_PRECISION, SCORE_SCALE, asdecimal=False)
     )
     updated_at: Mapped[datetime] = mapped_column(

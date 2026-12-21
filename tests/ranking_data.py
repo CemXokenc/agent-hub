@@ -82,7 +82,17 @@ async def add_player(
 
 
 async def set_cutoff(
-    session: AsyncSession, region: str, score: float, season: str = SEASON
+    session: AsyncSession,
+    region: str,
+    score: float,
+    season: str = SEASON,
+    silver: float | None = None,
 ) -> None:
     season_id = await get_or_create_season(session, game_version="retail", slug=season)
-    await upsert_cutoff(session, season_id=season_id, region=region, score=score)
+    await upsert_cutoff(
+        session,
+        season_id=season_id,
+        region=region,
+        score_p999=score,
+        score_p990=score if silver is None else silver,
+    )

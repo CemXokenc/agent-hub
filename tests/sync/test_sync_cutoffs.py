@@ -1,4 +1,4 @@
-"""The daily refresh of the top 0.1% cutoffs."""
+"""The daily refresh of the top 0.1% and top 1% cutoffs."""
 
 import httpx
 from sqlalchemy import select
@@ -9,10 +9,16 @@ from app.modules.wow.service import get_or_create_season
 from app.modules.wow.sync import sync_season_cutoffs
 
 Factory = async_sessionmaker[AsyncSession]
+SILVER_GAP = 200.0
 
 
 def cutoff_body(value: float) -> dict[str, object]:
-    return {"cutoffs": {"p999": {"all": {"quantileMinValue": value}}}}
+    return {
+        "cutoffs": {
+            "p999": {"all": {"quantileMinValue": value}},
+            "p990": {"all": {"quantileMinValue": value - SILVER_GAP}},
+        }
+    }
 
 
 def fake(handler: httpx.MockTransport) -> httpx.AsyncClient:
@@ -46,6 +52,11 @@ async def test_every_region_of_the_current_season_is_stored(session_factory: Fac
     assert run.status == SyncStatus.SUCCESS
     assert sorted(requests) == [("season-mn-2", "eu"), ("season-mn-2", "us")]
     assert await stored(session_factory) == {"eu": 3100.0, "us": 3300.5}
+    async with session_factory() as session:
+        silver = await session.scalars(
+            select(SeasonCutoff.score_p990).order_by(SeasonCutoff.region)
+        )
+        assert list(silver) == [2900.0, 3100.5]
 
 
 async def test_a_new_value_replaces_the_old_one(session_factory: Factory) -> None:

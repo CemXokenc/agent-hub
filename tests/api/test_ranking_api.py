@@ -48,7 +48,7 @@ async def seed(session: AsyncSession) -> None:
         session, "Aaa", guild_id=fortress, class_name="Mage", spec="Frost", season="season-mn-1",
         score_all=9000, score_dps=9000,
     )  # fmt: skip
-    await set_cutoff(session, "eu", 3200)
+    await set_cutoff(session, "eu", 3200, silver=2800)
     await session.commit()
 
 
@@ -72,6 +72,9 @@ async def test_the_overall_ranking_of_the_current_season(
 
     assert body["season"] == "season-mn-2"
     assert body["cutoffs"] == {"eu": 3200.0}  # what the marker is compared with
+    assert body["silver_cutoffs"] == {"eu": 2800.0}
+    silver = {entry["name"] for entry in body["entries"] if entry["in_silver_cutoff"]}
+    assert silver == {"Aaa", "Hybrid", "Bbb", "Ccc"}
     assert names(body) == ["Usa", "Aaa", "Hybrid", "Bbb", "Ccc", "Ddd", "Low"]
     assert body["total"] == 7
     assert body["entries"][1]["score"] == body["entries"][1]["score_all"] == 3300
@@ -163,7 +166,7 @@ async def test_an_older_season_can_be_asked_for(client: AsyncClient, session: As
 async def test_no_scores_yet(client: AsyncClient) -> None:
     body = await ranking(client)
 
-    assert body == {"season": None, "total": 0, "entries": [], "cutoffs": {}}
+    assert body == {"season": None, "total": 0, "entries": [], "cutoffs": {}, "silver_cutoffs": {}}
 
 
 async def test_bad_requests(client: AsyncClient, session: AsyncSession) -> None:

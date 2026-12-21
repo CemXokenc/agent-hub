@@ -17,6 +17,7 @@ RANK_DEFAULT_MIN_SCORE = 2000
 ALL_GUILDS_WORD = "all"
 NO_GUILD_WORD = "none"  # in the list of guilds: also characters without a guild
 TOP_MARKER = "🏆"  # at the end of a line: the overall score is in the top 0.1% of the region
+SILVER_MARKER = "🎖️"  # the same for the top 1%; shown only without TOP_MARKER
 
 
 # /tournament: the only guild that uses it. Identity of a guild = region + realm + name.

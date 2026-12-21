@@ -48,6 +48,7 @@ class RankedCharacter:
     score: float  # the score the list is sorted by
     score_all: float  # the overall score (what the top 0.1% marker is about)
     in_top_cutoff: bool
+    in_silver_cutoff: bool
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,7 @@ class Ranking:
     total: int  # how many characters match, before the limit
     entries: list[RankedCharacter]
     cutoffs: dict[str, float]  # region -> the lowest overall score of the top 0.1%
+    silver_cutoffs: dict[str, float]  # the same for the top 1%
 
 
 class TournamentFormat(StrEnum):
@@ -110,6 +112,9 @@ async def _ranked(
             func.coalesce(CharacterScore.score_all >= SeasonCutoff.score_p999, False).label(
                 "in_top_cutoff"
             ),
+            func.coalesce(CharacterScore.score_all >= SeasonCutoff.score_p990, False).label(
+                "in_silver_cutoff"
+            ),
             func.count().over().label("total"),
         )
         .select_from(CharacterScore)
@@ -146,6 +151,7 @@ async def _ranked(
             score=row.score,
             score_all=row.score_all,
             in_top_cutoff=row.in_top_cutoff,
+            in_silver_cutoff=row.in_silver_cutoff,
         )
         for row in rows
     ]
@@ -200,17 +206,23 @@ async def rank_characters(
 
     found = await _find_season(session, game_version, season)
     if found is None:
-        return Ranking(season=None, total=0, entries=[], cutoffs={})
+        return Ranking(season=None, total=0, entries=[], cutoffs={}, silver_cutoffs={})
     total, entries = await _ranked(
         session, season=found, score=score, min_score=min_score, conditions=conditions, limit=limit
     )
-    cutoffs = await session.execute(
-        select(SeasonCutoff.region, SeasonCutoff.score_p999).where(
-            SeasonCutoff.season_id == found.id
+    rows = (
+        await session.execute(
+            select(SeasonCutoff.region, SeasonCutoff.score_p999, SeasonCutoff.score_p990).where(
+                SeasonCutoff.season_id == found.id
+            )
         )
-    )
+    ).all()
     return Ranking(
-        season=found.slug, total=total, entries=entries, cutoffs=dict(cutoffs.tuples().all())
+        season=found.slug,
+        total=total,
+        entries=entries,
+        cutoffs={row.region: row.score_p999 for row in rows},
+        silver_cutoffs={row.region: row.score_p990 for row in rows if row.score_p990 is not None},
     )
 
 

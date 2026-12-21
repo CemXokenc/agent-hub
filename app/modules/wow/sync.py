@@ -32,7 +32,7 @@ from app.integrations.raider_io import (
     fetch_character,
     fetch_guild,
     fetch_guild_raids,
-    fetch_top_cutoff,
+    fetch_season_cutoffs,
 )
 from app.modules.wow.constants import (
     CHARACTERS_BATCH_LIMIT,
@@ -581,9 +581,9 @@ async def sync_season_cutoffs(
     *,
     max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES,
 ) -> SyncRun:
-    """Refresh the top 0.1% cutoff of the current season, one request per region.
+    """Refresh the top 0.1% and top 1% cutoffs of the current season, one request per region.
 
-    A failed region keeps its previous value (a cutoff moves slowly), so the rankings never lose
+    A failed region keeps its previous values (a cutoff moves slowly), so the rankings never lose
     the marker because of one bad night.
     """
     async with session_factory() as session:
@@ -596,10 +596,16 @@ async def sync_season_cutoffs(
 
     async def process(index: int) -> str:
         season_id, slug, region = wanted[index]
-        score = await fetch_top_cutoff(client, season=slug, region=region)
+        cutoffs = await fetch_season_cutoffs(client, season=slug, region=region)
         async with session_factory.begin() as session:
-            await upsert_cutoff(session, season_id=season_id, region=region, score=score)
-        return str(score)
+            await upsert_cutoff(
+                session,
+                season_id=season_id,
+                region=region,
+                score_p999=cutoffs.top_0_1_percent,
+                score_p990=cutoffs.top_1_percent,
+            )
+        return f"{cutoffs.top_0_1_percent} / {cutoffs.top_1_percent}"
 
     return await _run_bulk(
         session_factory,

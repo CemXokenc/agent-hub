@@ -294,14 +294,20 @@ async def get_season(session: AsyncSession, *, game_version: str, slug: str) -> 
 
 
 async def upsert_cutoff(
-    session: AsyncSession, *, season_id: int, region: str, score: float
+    session: AsyncSession, *, season_id: int, region: str, score_p999: float, score_p990: float
 ) -> None:
-    """Store the top 0.1% cutoff of a region, replacing the previous value."""
-    statement = insert(SeasonCutoff).values(season_id=season_id, region=region, score_p999=score)
+    """Store the cutoffs of a region, replacing the previous values."""
+    statement = insert(SeasonCutoff).values(
+        season_id=season_id, region=region, score_p999=score_p999, score_p990=score_p990
+    )
     await session.execute(
         statement.on_conflict_do_update(
             index_elements=[SeasonCutoff.season_id, SeasonCutoff.region],
-            set_={"score_p999": statement.excluded.score_p999, "updated_at": func.now()},
+            set_={
+                "score_p999": statement.excluded.score_p999,
+                "score_p990": statement.excluded.score_p990,
+                "updated_at": func.now(),
+            },
         )
     )
 

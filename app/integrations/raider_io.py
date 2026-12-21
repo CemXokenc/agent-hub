@@ -163,6 +163,14 @@ class _SeasonCutoffs(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     p999: _CutoffGroup
+    p990: _CutoffGroup
+
+
+class RaiderIoCutoffs(BaseModel):
+    """The lowest overall M+ scores that are still in the top of a region."""
+
+    top_0_1_percent: float  # raider.io's p999
+    top_1_percent: float  # raider.io's p990
 
 
 class _SeasonCutoffsResponse(BaseModel):
@@ -290,8 +298,10 @@ async def fetch_character(
         raise RaiderIoError("Unexpected response format from raider.io") from error
 
 
-async def fetch_top_cutoff(client: httpx.AsyncClient, *, season: str, region: str) -> float:
-    """The lowest overall M+ score of the top 0.1% (p999) of a region in a season."""
+async def fetch_season_cutoffs(
+    client: httpx.AsyncClient, *, season: str, region: str
+) -> RaiderIoCutoffs:
+    """The top 0.1% and top 1% cutoffs of a region in a season (one request)."""
     payload = await _get_json(
         client,
         SEASON_CUTOFFS_PATH,
@@ -299,11 +309,13 @@ async def fetch_top_cutoff(client: httpx.AsyncClient, *, season: str, region: st
         not_found=RaiderIoError(f"No cutoffs for {season} in {region}"),
     )
     try:
-        return _SeasonCutoffsResponse.model_validate(
-            payload
-        ).cutoffs.p999.overall.quantile_min_value
+        cutoffs = _SeasonCutoffsResponse.model_validate(payload).cutoffs
     except ValidationError as error:
         raise RaiderIoError("Unexpected response format from raider.io") from error
+    return RaiderIoCutoffs(
+        top_0_1_percent=cutoffs.p999.overall.quantile_min_value,
+        top_1_percent=cutoffs.p990.overall.quantile_min_value,
+    )
 
 
 async def fetch_guild_raids(

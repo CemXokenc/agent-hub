@@ -101,6 +101,13 @@ needs a reboot and free capacity), Ubuntu 24.04 aarch64 (so all images must be a
    the worker (`sync_season_cutoffs`; a failed region keeps its old value). "Current season" =
    the newest row of `seasons` of the game version (confirmed in use by the owner). Known
    limit: when a new season appears, /rank shows no top 0.1% markers until the next 07:00 run.
+   SILVER mark (top 1%, DONE 2026-12-21, verified live: raider.io's `p990.all` exists): column
+   `season_cutoffs.score_p990` (nullable until the first refresh after the migration; run
+   `uv run python -m scripts.sync_cutoffs` once after the deploy), one request per region gives both
+   values (`fetch_season_cutoffs` -> `RaiderIoCutoffs`). The API adds `in_silver_cutoff` (true also for
+   the top 0.1%) and `silver_cutoffs` (region -> score); `in_top_cutoff` and `cutoffs` are unchanged.
+   The bots and the site show 🏆 (top 0.1%), else 🎖️ (`SILVER_MARKER`, top 1%); the legend and /help
+   explain both; `cutoff_marker` and `cutoff_summary` live in `bots/common/helpers.py`.
 6. **/tournament.** A separate route; the query itself is a function in service.py shared with
    /rank; grouping by role and melee/ranged lives in the service, not in the bot. The guild is a
    named constant in the bot's constants: eu / howling-fjord / "Фортеця" (check the exact name
@@ -449,35 +456,18 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
   `/characters/ranking` carries the realm of the CHARACTER, which can differ (a Silvermoon character
   in a Tarren Mill guild), and the row has `guild_name` only: a guild link there needs a new API
   field (the realm of the guild). The guild pages and the tournament page have everything already.
-- A SILVER mark for the top 1% next to the gold trophy (top 0.1%). The data comes from raider.io too and
-  should be stored where the 0.1% cutoff is (the owner's idea: the same table). Facts: the cutoff
-  response model in `integrations/raider_io.py` reads only `p999`; the same raider.io cutoffs answer
-  also has a `p990` group (to verify against a live response); the table is `season_cutoffs`; the API
-  returns `in_top_cutoff` and `cutoffs` (region -> score). Open: one more column vs more rows (a
-  percentile), the API field(s), and the SYMBOL: there is no silver trophy emoji, and 🥈 would clash with
-  the UWF silver medal (decide before building). The bots, the site and the tests use `TOP_MARKER`.
-- CHARACTER RENAMES (to think through, then discover what actually happens). When a character changes
-  its name, the old page may keep being refreshed (the owner's observation: raider.io still updates
-  the old page's rating), and our DB then has two characters (identity = game_version, region, realm,
-  lower(name)); the old one must stop counting. Rule that holds: characters are NEVER deleted, so the
-  old one must be marked (hidden from the ranking), not removed. To find out first: what raider.io returns
-  for an old name (404, a stale profile, a redirect, a field such as `last_crawled_at` or a previous
-  name), which of the two pages is current, and a way to detect pairs in our DB (the same realm,
-  class, guild or a very similar history). Then the policy and a migration (a flag or a link to the
-  new character).
-- ALL raids in `/guilds` (the owner's task for the future). Today `/guilds` has the current raids
-  (The Venomous Abyss, Midnight tier 1); the owner wants every season that exists in UWF (older
-  expansions too). A guild that had no progress in a raid is NOT shown for that raid (it may not have
-  existed yet). Open questions: where the old raids come from (what raider.io still returns for old tiers
-  and which endpoint), how to parse it, and where to store it (the existing raid + raid_progress tables,
-  how `sync_raid_progress` and the worker window would treat finished raids: probably fetched once and
-  not refreshed). To discuss before any code, in its own chat.
-- Help texts of both bots (and maybe the site footer). The owner's draft, in English only:
-  `/help - Information about the available commands.` then `Powered by Нехай Щастить` (this is how
-  the garbled line was understood: to confirm that the guild is "Нехай Щастить"), then
-  `Source code:`, `Telegram bot:`, `Discord bot:` with the three links that already exist. CONFIRMED by the owner
-  (the guild is Нехай Щастить).
-  Later, when the agent exists (stage 16): how to use the bot without commands, through the agent.
+- CHARACTER RENAMES (own chat; the discovery is DONE, 2026-12-21). Findings from the owner's check
+  (Restroqueeny -> Nesamøvyta, eu Tarren Mill): raider.io has NO profile under the plain old name any
+  more, but our DB holds the row `Restroqueeny-218704530` (id 3800, not missing, synced the same day,
+  the same score 4165.3 as the new one, id 3843). So raider.io keeps the old page under the old name
+  plus a numeric suffix, and the old row counts as a second character in the ranking. The owner's rule:
+  a name that looks like `<Name>-<digits>` is a renamed (old) character: it must not be shown. A real
+  WoW name has no digits or hyphens (to confirm), so the rule is safe. Characters are NEVER deleted:
+  hide them (filter in the ranking and other lists, or a stored flag set by the sync; the owner
+  allows "delete, or at least ignore when showing"). Open for the chat: how the suffixed name got
+  into the DB (guild roster?), whether to stop syncing such rows, whether to link them to the new
+  character, and a one-off check of how many such rows exist. `Napling-242948563` (silvermoon, noted
+  before as missing) is probably the same case.
 - SITE HEADER with three links (the owner's idea): the home page (later the chat with the agent,
   stage 16a), the data pages (what exists now, `/wow/...`), and the API docs generated by FastAPI,
   open to everybody but with sensible limits. To design: today the API is internal (Caddy proxies
@@ -491,6 +481,19 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
   consent covers where the recordings and the model live and who may use the voice (private module,
   never public); the data terms of any cloud service; where real-time synthesis can run (very
   unlikely on the current 1 OCPU VM). The recordings never go into the repo.
+- ALL raids in `/guilds` (the owner's task for the future). Today `/guilds` has the current raids
+  (The Venomous Abyss, Midnight tier 1); the owner wants every season that exists in UWF (older
+  expansions too). A guild that had no progress in a raid is NOT shown for that raid (it may not have
+  existed yet). Open questions: where the old raids come from (what raider.io still returns for old tiers
+  and which endpoint), how to parse it, and where to store it (the existing raid + raid_progress tables,
+  how `sync_raid_progress` and the worker window would treat finished raids: probably fetched once and
+  not refreshed). To discuss before any code, in its own chat.
+- Help texts of both bots (and maybe the site footer). The owner's draft, in English only:
+  `/help - Information about the available commands.` then `Powered by Нехай Щастить` (this is how
+  the garbled line was understood: to confirm that the guild is "Нехай Щастить"), then
+  `Source code:`, `Telegram bot:`, `Discord bot:` with the three links that already exist. CONFIRMED by the owner
+  (the guild is Нехай Щастить).
+  Later, when the agent exists (stage 16): how to use the bot without commands, through the agent.
 
 ## Assistant platform plan (agreed in stage 15, built from stage 16)
 - Three layers: REST API (the single data contract) / orchestrator (separate service,

@@ -9,10 +9,13 @@ from app.bots.common.constants import (
     MINUTES_PER_DAY,
     MINUTES_PER_HOUR,
     NO_GUILD_WORD,
+    SILVER_MARKER,
     SOURCE_CODE_URL,
     TELEGRAM_BOT_URL,
+    TOP_MARKER,
 )
 from app.modules.wow.constants import BRONZE_MEDAL, GOLD_MEDAL, SILVER_MEDAL
+from app.modules.wow.schemas import RankedCharacterRead, RankingRead
 from app.modules.wow.specs import (
     CLASS_SPECS,
     UnknownClassError,
@@ -85,3 +88,22 @@ def project_links(
     """(label, url) of every project link that is set; a link that is not set yet is skipped."""
     links = (("Source code", source), ("Telegram bot", telegram), ("Discord bot", discord))
     return [(label, url) for label, url in links if url]
+
+
+def cutoff_marker(entry: RankedCharacterRead) -> str:
+    """The mark of the best cutoff the character is in, or an empty string."""
+    if entry.in_top_cutoff:
+        return TOP_MARKER
+    return SILVER_MARKER if entry.in_silver_cutoff else ""
+
+
+def cutoff_summary(ranking: RankingRead) -> str:
+    """The legend of the marks with the scores of each region."""
+    gold = _with_scores(f"{TOP_MARKER} top 0.1% by overall rating", ranking.cutoffs)
+    silver = _with_scores(f"{SILVER_MARKER} top 1%", ranking.silver_cutoffs)
+    return f"{ranking.season} · {gold} · {silver}"
+
+
+def _with_scores(label: str, cutoffs: dict[str, float]) -> str:
+    scores = ", ".join(f"{region.upper()} {score:g}" for region, score in sorted(cutoffs.items()))
+    return f"{label}: {scores}" if scores else label

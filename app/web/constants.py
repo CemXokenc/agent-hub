@@ -51,6 +51,7 @@ RANK_MAX_GUILDS = 10  # names in the `guilds` field
 ALL_GUILDS_WORD = "all"
 NO_GUILD_WORD = "none"  # in the list of guilds: also characters without a guild
 TOP_MARKER = "🏆"  # the overall score is in the top 0.1% of the region (or a mythic full clear)
+SILVER_MARKER = "🎖️"  # the overall score is in the top 1% of the region
 
 # /wow/tournament
 TOURNAMENT_DEFAULT_FORMAT = "three_roles"

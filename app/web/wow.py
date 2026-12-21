@@ -188,9 +188,12 @@ async def rank_page(request: Request, api: Api) -> HTMLResponse:
             if sentence is None:
                 raise
             errors.append(sentence)
-    cutoffs = ""
+    cutoffs = silver_cutoffs = ""
     if result is not None:
         cutoffs = ", ".join(f"{r.upper()} {s:g}" for r, s in sorted(result.cutoffs.items()))
+        silver_cutoffs = ", ".join(
+            f"{r.upper()} {s:g}" for r, s in sorted(result.silver_cutoffs.items())
+        )
     return render(
         request,
         "wow/rank.html",
@@ -199,6 +202,7 @@ async def rank_page(request: Request, api: Api) -> HTMLResponse:
             "errors": errors,
             "result": result,
             "cutoffs": cutoffs,
+            "silver_cutoffs": silver_cutoffs,
             "score_label": query.spec or query.role,
             "class_names": CLASS_NAMES,
             # What the spec list may hold for each class; rank.js uses it when the class changes.

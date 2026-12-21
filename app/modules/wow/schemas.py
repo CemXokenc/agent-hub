@@ -174,6 +174,7 @@ class RankedCharacterRead(_WithRealmName):
     score: float  # the score the list is sorted by
     score_all: float  # the overall score
     in_top_cutoff: bool  # the overall score is in the top 0.1% of the region
+    in_silver_cutoff: bool = False  # ... in the top 1% (true for the top 0.1% as well)
 
 
 class RankingRead(BaseModel):
@@ -184,6 +185,8 @@ class RankingRead(BaseModel):
     entries: list[RankedCharacterRead]
     # region -> the lowest overall score of the top 0.1% (what in_top_cutoff is compared with)
     cutoffs: dict[str, float] = Field(default_factory=dict)
+    # The same for the top 1% (in_silver_cutoff).
+    silver_cutoffs: dict[str, float] = Field(default_factory=dict)
 
 
 class TournamentCategoryRead(BaseModel):
