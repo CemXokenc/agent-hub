@@ -1,9 +1,15 @@
+import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.wow.models import Character, Guild
 from app.modules.wow.schemas import CharacterCreate, GuildCreate
-from app.modules.wow.service import list_characters, upsert_characters, upsert_guild
+from app.modules.wow.service import (
+    list_characters,
+    list_characters_to_sync,
+    upsert_characters,
+    upsert_guild,
+)
 
 
 def character(name: str, **extra: str | None) -> CharacterCreate:
@@ -108,3 +114,28 @@ async def test_list_characters_filters(session: AsyncSession) -> None:
     assert {c.name for c in in_grim} == {"Alice", "Bob"}
     assert {c.name for c in mages} == {"Alice", "Carol"}
     assert [c.name for c in grim_mages] == ["Alice"]
+
+
+async def test_renamed_characters_are_stored_but_not_listed(session: AsyncSession) -> None:
+    await upsert_characters(session, None, [character("Newname"), character("Oldname-218704530")])
+
+    listed = await list_characters(session)
+
+    assert [c.name for c in listed] == ["Newname"]
+    assert await count_characters(session) == 2
+
+
+@pytest.mark.parametrize("per_guild", [None, 1])
+async def test_renamed_characters_are_not_queued(
+    session: AsyncSession, per_guild: int | None
+) -> None:
+    guild = await make_guild(session)
+    # The renamed one is first, so it must not take the only place of the guild either.
+    await upsert_characters(session, guild.id, [character("Oldname-218704530")])
+    await upsert_characters(session, guild.id, [character("Newname")])
+
+    queued = await list_characters_to_sync(
+        session, game_versions=["retail"], limit=None, per_guild=per_guild
+    )
+
+    assert [c.name for c in queued] == ["Newname"]

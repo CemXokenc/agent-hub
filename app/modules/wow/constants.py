@@ -1,5 +1,9 @@
 """Constants of the WoW module that are decisions of the code, not of the deployment."""
 
+# raider.io keeps the old page of a renamed or transferred character as "<name>-<digits>".
+# A real WoW name has no digits or hyphens, so such a row is hidden (never deleted) and not synced.
+RENAMED_NAME_PATTERN = "-[0-9]+$"
+
 # Rankings (GET /characters/ranking).
 RANKING_DEFAULT_LIMIT = 10
 RANKING_MAX_LIMIT = 50

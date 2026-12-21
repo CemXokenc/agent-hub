@@ -19,7 +19,7 @@ from app.modules.wow.constants import (
     TOURNAMENT_MIN_SCORE,
 )
 from app.modules.wow.models import Character, CharacterScore, Guild, Season, SeasonCutoff
-from app.modules.wow.service import get_current_season, get_season
+from app.modules.wow.service import NOT_RENAMED, get_current_season, get_season
 from app.modules.wow.specs import (
     Role,
     UnknownSpecError,
@@ -132,6 +132,7 @@ async def _ranked(
             Character.game_version == season.game_version,
             # raider.io no longer knows these: their scores are stale.
             Character.missing_since.is_(None),
+            NOT_RENAMED,
             score > 0,
             score >= min_score,
             *conditions,

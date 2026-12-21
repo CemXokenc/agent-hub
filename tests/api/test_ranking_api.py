@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.wow.models import Character
 from app.modules.wow.service import get_or_create_season
-from tests.ranking_data import add_guild, add_player, set_cutoff
+from tests.ranking_data import add_guild, add_player, add_player_with, set_cutoff
 
 
 async def seed(session: AsyncSession) -> None:
@@ -183,3 +183,24 @@ async def test_bad_requests(client: AsyncClient, session: AsyncSession) -> None:
     for params in bad:
         response = await client.get("/characters/ranking", params=params)
         assert response.status_code == 422, params
+
+
+async def test_renamed_characters_are_not_ranked(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    await seed(session)
+    before = await ranking(client)
+    await add_player_with(
+        session,
+        "Oldname-218704530",
+        guild_id=None,
+        class_name="Mage",
+        spec="Frost",
+        scores={"score_all": 4999},
+    )
+    await session.commit()
+
+    after = await ranking(client)
+
+    assert names(after) == names(before)
+    assert after["total"] == before["total"]

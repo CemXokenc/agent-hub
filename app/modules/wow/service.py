@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.wow.constants import (
     CHARACTER_BATCH_SIZE,
     DEFAULT_PAGE_SIZE,
+    RENAMED_NAME_PATTERN,
     SYNC_RUNS_DEFAULT_LIMIT,
 )
 from app.modules.wow.models import (
@@ -45,6 +46,10 @@ CHARACTER_IDENTITY: list[Any] = [
     Character.realm_slug,
     func.lower(Character.name),
 ]
+
+
+# Filter for every list of characters and for the sync queue (see RENAMED_NAME_PATTERN).
+NOT_RENAMED = ~Character.name.regexp_match(RENAMED_NAME_PATTERN)
 
 
 async def upsert_guild(session: AsyncSession, data: GuildCreate) -> Guild:
@@ -174,7 +179,7 @@ async def list_characters(
     limit: int = DEFAULT_PAGE_SIZE,
     offset: int = 0,
 ) -> list[Character]:
-    statement = select(Character)
+    statement = select(Character).where(NOT_RENAMED)
     # Filters are optional: each one is added to the query only when it was provided.
     if game_version is not None:
         statement = statement.where(Character.game_version == game_version)
@@ -255,10 +260,10 @@ async def list_characters_to_sync(
 
     per_guild caps how many characters of one guild are taken (the first ones of its own queue),
     so a small batch covers every guild instead of the first few. Characters without a guild
-    are skipped in that mode.
+    are skipped in that mode. Renamed characters are never queued.
     """
     queue_order = (Character.sync_attempted_at.asc().nulls_first(), Character.id)
-    query = select(Character).where(Character.game_version.in_(game_versions))
+    query = select(Character).where(Character.game_version.in_(game_versions), NOT_RENAMED)
     if per_guild is not None:
         position = (
             func.row_number()
@@ -267,7 +272,11 @@ async def list_characters_to_sync(
         )
         ranked = (
             select(Character.id, position)
-            .where(Character.game_version.in_(game_versions), Character.guild_id.is_not(None))
+            .where(
+                Character.game_version.in_(game_versions),
+                Character.guild_id.is_not(None),
+                NOT_RENAMED,
+            )
             .subquery()
         )
         query = query.join(ranked, ranked.c.id == Character.id).where(
