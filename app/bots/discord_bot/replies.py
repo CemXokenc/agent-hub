@@ -16,6 +16,7 @@ from app.bots.common.constants import ALL_GUILDS_WORD, TOP_MARKER, TOURNAMENT_GU
 from app.bots.common.helpers import (
     age_text,
     check_class_and_spec,
+    medals_text,
     parse_guilds,
     project_links,
 )
@@ -32,6 +33,7 @@ from app.modules.wow.constants import TOURNAMENT_MIN_SCORE
 from app.modules.wow.game_versions import DEFAULT_VERSION
 from app.modules.wow.raids import LETTER_OF_DIFFICULTY, RaidDifficulty
 from app.modules.wow.schemas import RankedCharacterRead, UwfKillRead
+from app.modules.wow.uwf_views import medal_table, statistics
 
 _LINKS = "\n".join(f"{label}: {url}" for label, url in project_links())
 
@@ -43,8 +45,8 @@ the last result.
 - {TOP_MARKER} marks the guilds that cleared the whole raid on mythic
 
 **/uwf** - Ukrainian World First: raid ranking history of Ukrainian guilds.
-- `view`: `results` (default), `champions` (guilds that finished 1st at least once) \
-or `stats` (every guild that appeared in the rankings)
+- `view`: `results` (default), `champions` (a medal table: how many times a guild finished 1st, \
+2nd and 3rd) or `stats` (every guild that appeared in the rankings, the best place first)
 - `expansion`: only one expansion, e.g. Midnight (all its seasons are shown at once, season 1 \
 on top)
 - `season`: only one season number
@@ -153,22 +155,18 @@ async def uwf_reply(
         pages = [page for rows in reversed(seasons) for page in _season_pages(rows)]
         return Reply(title, tuple(pages), "Newest season first")
 
-    placements = _placements(seasons)
     if view == "champions":
-        champions = sorted(
-            (places for places in placements if 1 in places[1]),
-            key=lambda p: (-p[1].count(1), sum(p[1]) / len(p[1]), p[0].casefold()),
-        )
         lines = [
-            f"{number}. **{escape_markdown(name)}** - wins: {places.count(1)}"
-            for number, (name, places) in enumerate(champions, start=1)
+            f"{row.number}. **{escape_markdown(row.guild_name)}** - "
+            f"{medals_text(row.gold, row.silver, row.bronze)}"
+            for row in medal_table(seasons)
         ]
         return Reply(f"{title} · Champions", tuple(paginate(lines)))
 
-    ranking = sorted(placements, key=lambda p: (-len(p[1]), min(p[1]), p[0].casefold()))
     lines = [
-        f"{number}. **{escape_markdown(name)}** - entries: {len(places)}, best place: {min(places)}"
-        for number, (name, places) in enumerate(ranking, start=1)
+        f"{row.number}. **{escape_markdown(row.guild_name)}** - "
+        f"best place: {row.best_place}, entries: {row.entries}"
+        for row in statistics(seasons)
     ]
     return Reply(f"{title} · Guild statistics", tuple(paginate(lines)))
 
@@ -236,18 +234,6 @@ def _season_lines(rows: Sequence[UwfKillRead]) -> list[str]:
                 line += f", {escape_markdown(kill.renamed_to_realm_name)}"
         lines.append(line)
     return lines
-
-
-def _placements(seasons: Sequence[Sequence[UwfKillRead]]) -> list[tuple[str, list[int]]]:
-    """For every guild: its latest spelling and its place in each season it appeared in."""
-    names: dict[str, str] = {}
-    places: dict[str, list[int]] = {}
-    for rows in seasons:
-        for place, kill in enumerate(rows, start=1):
-            key = kill.guild_name.casefold()
-            names[key] = kill.guild_name
-            places.setdefault(key, []).append(place)
-    return [(names[key], places[key]) for key in names]
 
 
 RankRole = Literal["all", "dps", "healer", "tank"]

@@ -225,8 +225,14 @@ async def test_uwf_views_follow_the_rules_of_the_bots() -> None:
     assert results.text.index("Midnight · Season 1") < results.text.index("Dragonflight · Season 1")
     assert "→ New, Hellscream" in results.text
     assert "Midnight · Season 1" not in one.text
-    assert '<strong>First</strong></td><td class="num">1</td>' in champions.text
-    assert 'class="num">2</td><td class="num">1</td>' in stats.text  # Old: 2 entries, best place 1
+    # Old: 1st in Dragonflight and 2nd in Midnight; First: 1st in Midnight. Old has more silver.
+    assert cells_after(champions.text, "Old") == ["1", "1", DASH]
+    assert cells_after(champions.text, "First") == ["1", DASH, DASH]
+    assert "🥇 1st" in champions.text
+    assert champions.text.index("<strong>Old</strong>") < champions.text.index(
+        "<strong>First</strong>"
+    )
+    assert cells_after(stats.text, "Old") == ["1", "2"]  # best place 1, two entries
     assert "Nothing found." in nothing.text
 
 
@@ -267,6 +273,13 @@ async def test_the_pages_work_with_the_real_api(client: AsyncClient, session: As
 
 
 DASH = "\N{EN DASH}"  # what the page shows for an unknown value
+
+
+def cells_after(page: str, name: str) -> list[str]:
+    """The texts of the cells that follow the guild's name in its table row."""
+    row = re.search(rf"<strong>{name}</strong></td>(.*?)</tr>", page, re.S)
+    assert row is not None, name
+    return re.findall(r"<td[^>]*>([^<]*)</td>", row[1])
 
 
 def _many_guilds(count: int) -> Any:

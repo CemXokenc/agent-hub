@@ -1,7 +1,8 @@
-"""Ukrainian World First: turning the history from the API into the three views of the page.
+"""Ukrainian World First: the results view of the page (seasons, rows, filters).
 
-The same rules as the bots: the API gives seasons in the order they were imported and, inside a
-season, the best world rank first. The place of a guild is its position in that season.
+The medal table and the statistics are in app.modules.wow.uwf_views, shared with the bots.
+The API gives seasons in the order they were imported and, inside a season, the best world rank
+first. The place of a guild is its position in that season.
 """
 
 from collections.abc import Sequence
@@ -27,21 +28,6 @@ class UwfSeason:
     season: int
     boss: str
     rows: tuple[UwfRow, ...]
-
-
-@dataclass(frozen=True)
-class ChampionRow:
-    number: int
-    guild_name: str
-    wins: int
-
-
-@dataclass(frozen=True)
-class StatsRow:
-    number: int
-    guild_name: str
-    entries: int
-    best_place: int
 
 
 def filter_kills(
@@ -98,35 +84,4 @@ def season_views(
             rows=tuple(_row(place, kill) for place, kill in enumerate(rows, start=1)),
         )
         for rows in ordered
-    ]
-
-
-def _placements(seasons: Sequence[Sequence[UwfKillRead]]) -> list[tuple[str, list[int]]]:
-    """For every guild: its latest spelling and its place in each season it appeared in."""
-    names: dict[str, str] = {}
-    places: dict[str, list[int]] = {}
-    for rows in seasons:
-        for place, kill in enumerate(rows, start=1):
-            key = kill.guild_name.casefold()
-            names[key] = kill.guild_name
-            places.setdefault(key, []).append(place)
-    return [(names[key], places[key]) for key in names]
-
-
-def champions(seasons: Sequence[Sequence[UwfKillRead]]) -> list[ChampionRow]:
-    """Guilds that won a season, the most wins first (then the better average place)."""
-    winners = sorted(
-        (item for item in _placements(seasons) if 1 in item[1]),
-        key=lambda item: (-item[1].count(1), sum(item[1]) / len(item[1]), item[0].casefold()),
-    )
-    return [ChampionRow(n, name, places.count(1)) for n, (name, places) in enumerate(winners, 1)]
-
-
-def statistics(seasons: Sequence[Sequence[UwfKillRead]]) -> list[StatsRow]:
-    """Every guild: in how many seasons it appeared and its best place."""
-    ranked = sorted(
-        _placements(seasons), key=lambda item: (-len(item[1]), min(item[1]), item[0].casefold())
-    )
-    return [
-        StatsRow(n, name, len(places), min(places)) for n, (name, places) in enumerate(ranked, 1)
     ]

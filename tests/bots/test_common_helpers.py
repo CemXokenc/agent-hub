@@ -13,6 +13,7 @@ from app.bots.common.helpers import (
     GuildFilter,
     age_text,
     check_class_and_spec,
+    medals_text,
     parse_guilds,
     project_links,
 )
@@ -93,3 +94,7 @@ def test_the_invite_link_asks_for_the_bot_and_the_slash_commands_scopes() -> Non
     ) == DISCORD_BOT_INVITE_URL
     # View channels, send messages, embed links, add reactions, read message history.
     assert DISCORD_BOT_PERMISSIONS == 1 << 10 | 1 << 11 | 1 << 14 | 1 << 6 | 1 << 16
+
+
+def test_medals_are_one_line_with_the_zeros_shown() -> None:
+    assert medals_text(8, 2, 0) == "🥇 8 · 🥈 2 · 🥉 0"

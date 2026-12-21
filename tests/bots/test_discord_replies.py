@@ -264,10 +264,10 @@ async def test_replies_work_with_the_real_api(client: AsyncClient, session: Asyn
     assert only.rpartition("\n")[0] == oldest  # plus the invisible line that sets the width
     assert older.all_at_once
     assert champions.pages[0].splitlines() == [
-        "1. **First** - wins: 1",
-        "2. **Old** - wins: 1",
+        "1. **Old** - 🥇 1 · 🥈 1 · 🥉 0",  # the same gold, more silver
+        "2. **First** - 🥇 1 · 🥈 0 · 🥉 0",
     ]
-    assert stats.pages[0].startswith("1. **Old** - entries: 2, best place: 1")
+    assert stats.pages[0].startswith("1. **Old** - best place: 1, entries: 2")
     assert nothing.pages == ("Nothing found.",)
 
 

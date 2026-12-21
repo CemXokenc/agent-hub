@@ -28,7 +28,7 @@ the database: both talk to the REST API through app/clients/.
 | Use cases: all syncing | app/modules/wow/sync.py |
 | /rank and /tournament queries | app/modules/wow/ranking.py, specs.py |
 | Raid progress | app/modules/wow/raid_progress.py, raids.py |
-| UWF history (entered by hand) | app/modules/wow/uwf.py |
+| UWF history (entered by hand) | app/modules/wow/uwf.py; the guild tables built from it (placements, medal table, statistics: pure, shared by the site and both bots) app/modules/wow/uwf_views.py |
 | Realm slugs and display names | app/modules/wow/utils.py, realms.py |
 | Regions, game versions | app/modules/wow/regions.py, game_versions.py |
 | Constants (one `constants.py` per package) | app/modules/wow/ (also column lengths), app/modules/auth/, app/integrations/, app/clients/, app/bots/common/, app/bots/discord_bot/, app/web/ |
@@ -37,7 +37,7 @@ the database: both talk to the REST API through app/clients/.
 | Code shared by the bots | app/bots/common/: config.py (BaseBotSettings), constants.py (shared decisions, project links), helpers.py (age_text, parse_guilds, check_class_and_spec, project_links) |
 | Discord bot | app/bots/discord_bot/: bot.py (commands), replies.py (texts), pagination.py, roles.py (role request) |
 | Telegram bot | app/bots/telegram_bot/: bot.py (start, polling, command menu), handlers.py (commands, page buttons, free-text seam, error handler), args.py (`key=value` arguments), replies.py (HTML pages), pagination.py (reply store + buttons) |
-| Website | app/web/: main.py (create_app, error pages, security headers, /health), wow.py (the four pages), forms.py (query strings), uwf.py (UWF views), cache.py (CachedApi: TTL cache of API answers), config.py (SITE_HOST), constants.py, templating.py, templates/, static/ (site.css, htmx.min.js, rank.js) |
+| Website | app/web/: main.py (create_app, error pages, security headers, /health), wow.py (the four pages), forms.py (query strings), uwf.py (the UWF results view), cache.py (CachedApi: TTL cache of API answers), config.py (SITE_HOST), constants.py, templating.py, templates/, static/ (site.css, htmx.min.js, rank.js) |
 | CLI tools and one-off imports | scripts/ |
 | Deploy: image, prod compose, VM scripts, runbook | Dockerfile, docker-compose.prod.yml (the dev one is docker-compose.yml), deploy/ (deploy.sh, ssh-entry.sh, backup.sh, restore.sh, restore-check.sh, setup-vm.sh, env.prod.example, Caddyfile), docs/DEPLOY.md, jobs `image` and `deploy` in .github/workflows/ci.yml |
 | Migrations | migrations/ |

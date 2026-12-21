@@ -221,11 +221,11 @@ async def test_replies_work_with_the_real_api(client: AsyncClient, session: Asyn
     assert older.separate
     assert older.pages == (oldest,)
     assert champions.pages[0].splitlines() == [
-        "1. <b>First</b> - wins: 1",
-        "2. <b>Old</b> - wins: 1",
+        "1. <b>Old</b> - 🥇 1 · 🥈 1 · 🥉 0",  # the same gold, more silver
+        "2. <b>First</b> - 🥇 1 · 🥈 0 · 🥉 0",
     ]
     assert champions.title == "Ukrainian World First · Champions"
-    assert stats.pages[0].startswith("1. <b>Old</b> - entries: 2, best place: 1")
+    assert stats.pages[0].startswith("1. <b>Old</b> - best place: 1, entries: 2")
     assert nothing.pages == ("Nothing found.",)
 
 

@@ -15,6 +15,7 @@ from app.modules.wow.game_versions import DEFAULT_VERSION
 from app.modules.wow.raids import LETTER_OF_DIFFICULTY, RaidDifficulty
 from app.modules.wow.schemas import RaidProgressEntryRead
 from app.modules.wow.specs import CLASS_NAMES, CLASS_SPECS
+from app.modules.wow.uwf_views import medal_table, statistics
 from app.web import uwf
 from app.web.cache import CachedApi
 from app.web.constants import (
@@ -272,8 +273,8 @@ async def uwf_page(request: Request, api: Api) -> HTMLResponse:
             "season_views": uwf.season_views(seasons, one_expansion=expansion is not None)
             if view == "results"
             else [],
-            "champions": uwf.champions(seasons) if view == "champions" else [],
-            "stats": uwf.statistics(seasons) if view == "stats" else [],
+            "medals": medal_table(seasons) if view == "champions" else [],
+            "stats": statistics(seasons) if view == "stats" else [],
             "empty": not kills,
         },
     )

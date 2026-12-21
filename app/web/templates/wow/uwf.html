@@ -49,10 +49,21 @@
   {% elif view == "champions" %}
   <div class="table-wrap">
     <table>
-      <thead><tr><th class="num">#</th><th>Guild</th><th class="num">Wins</th></tr></thead>
+      <thead>
+        <tr><th class="num">#</th><th>Guild</th>
+            <th class="num medal" title="1st place">{{ medals_icons[0] }} 1st</th>
+            <th class="num medal" title="2nd place">{{ medals_icons[1] }} 2nd</th>
+            <th class="num medal" title="3rd place">{{ medals_icons[2] }} 3rd</th></tr>
+      </thead>
       <tbody>
-        {% for row in champions %}
-        <tr><td class="num">{{ row.number }}</td><td><strong>{{ row.guild_name }}</strong></td><td class="num">{{ row.wins }}</td></tr>
+        {% for row in medals %}
+        <tr>
+          <td class="num">{{ row.number }}</td>
+          <td><strong>{{ row.guild_name }}</strong></td>
+          <td class="num">{{ row.gold or "–" }}</td>
+          <td class="num">{{ row.silver or "–" }}</td>
+          <td class="num">{{ row.bronze or "–" }}</td>
+        </tr>
         {% endfor %}
       </tbody>
     </table>
@@ -60,11 +71,11 @@
   {% else %}
   <div class="table-wrap">
     <table>
-      <thead><tr><th class="num">#</th><th>Guild</th><th class="num">Entries</th><th class="num">Best place</th></tr></thead>
+      <thead><tr><th class="num">#</th><th>Guild</th><th class="num">Best place</th><th class="num">Entries</th></tr></thead>
       <tbody>
         {% for row in stats %}
         <tr><td class="num">{{ row.number }}</td><td><strong>{{ row.guild_name }}</strong></td>
-            <td class="num">{{ row.entries }}</td><td class="num">{{ row.best_place }}</td></tr>
+            <td class="num">{{ row.best_place }}</td><td class="num">{{ row.entries }}</td></tr>
         {% endfor %}
       </tbody>
     </table>

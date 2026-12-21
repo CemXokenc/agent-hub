@@ -192,7 +192,8 @@ bots and in the README.
   commands only (`/cmd@botname`), never free text; in a private chat any free text gets "I only
   understand commands for now" (the seam for the orchestrator), also the role request text.
 - Duplicated on purpose (Discord code was not touched in this part): the pure UWF logic (filter,
-  group, placements) and the option length limits. Candidates for `common/` later, with tests.
+  group) and the option length limits. UPDATE: the placements, the medal table and the statistics are
+  now ONE shared module, `app/modules/wow/uwf_views.py` (used by the site and both bots, 15c polish 7).
 
 ## Stage 15b: Oracle deploy (DONE: running on the VM since 2026-12-20)
 Runbook with the exact commands: **docs/DEPLOY.md**. What was built and decided (agreed with the
@@ -403,6 +404,17 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
    channel is invisible). Contrast against the dark background is 3.1 (DK), 3.3 (DH), 3.8 (Shaman),
    the rest are above 4.5; bold text compensates. Light theme: darkened variants (contrast >= 4.5).
 6. The rest of the front end (a nicer look) is later and not a priority.
+7. UWF `champions` is a MEDAL TABLE on the site AND in both bots (BUILT; the owner asked for it after the
+   browser check). `app/modules/wow/uwf_views.py` (pure, no database, shared by the site and both bots,
+   it replaced three copies of the old rule): `guild_places`, `medal_table`, `statistics`. The medal
+   table lists EVERY guild that finished in the top 3 at least once (decided by the owner), sorted by
+   gold, then silver, then bronze, then name (the old tie-break by the mean place is gone). Statistics
+   (also changed by the owner): the best place first, then the MOST entries (descending: our reading of
+   the request), then the name; the columns are now "Best place, Entries" in that order, also in the
+   bots' lines (`best place: 1, entries: 2`). The view parameter is still `champions`; the bots' help
+   says "a medal table". Site: `# | Guild | 🥇 1st | 🥈 2nd | 🥉 3rd`, zero is a dash. Bots: one line
+   `1. Guild - 🥇 8 · 🥈 2 · 🥉 0` (`medals_text` in `bots/common/helpers.py`, zeros shown). The medals are
+   constants in `modules/wow/constants.py` (`GOLD_MEDAL`, ...). Verified: 435 tests, ruff, mypy.
 
 ### Backlog noted by the owner (separate tasks, each in its own chat; none is agreed or built)
 - Investigate the sync (the next chat). (a) Did raider.io block or throttle us: the worker logs and
@@ -418,22 +430,53 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
   filter is 2000 (a lower-rated character is hidden, the bots do the same); the character queue is
   refreshed in batches (`CHARACTERS_BATCH_LIMIT`); a private or failing profile moves to the back
   of the queue; a character unknown to raider.io gets `missing_since`; `GET /sync-runs` lists runs.
-- Weekly IO gain in the ranking, computed in the API (FastAPI). The WoW week starts on Wednesday
+  First look at the VM log (2026-12-21): run 27 `success (19219 ok, 0 failed)` with 63 private profiles,
+  runs 28 (cutoffs) and 29 (105 guilds) ok. NB: the grep `429|403` also matched the milliseconds of the
+  timestamps (`05:03:35,429`), use `" 429 "` or `status 429`-like patterns. One character shows
+  `missing on raider.io` with an odd name (`Napling-242948563`, eu silvermoon).
+- Weekly IO gain in the ranking, computed in the API (FastAPI). DECIDED output: `RIO all: 4276.4 (+54.2) 🏆`
+  (the gain in brackets after the score). The WoW week starts on Wednesday
   (the owner's idea: keep only the score as it was on Wednesday of this week and renew it every
   week). The DB only keeps the current score and `updated_at` now, so this needs a stored baseline
   (a column or a small table), one job that renews it once a week, and a migration. Open: the
   output format ("+120" next to the score?), and whether it disturbs the existing workers (it should
   not: a separate weekly job that writes its own data; to be confirmed when designing).
-- Links to raider.io from guilds and characters (a small icon, or the name becomes clickable). The
+- Links to raider.io from guilds and characters. DECIDED: ONE link column per command (`/rank`: the
+  characters; `/guilds` and `/uwf`: the guilds), also in the bots' commands. Open: a separate small button
+  or a clickable name (proposal: the name itself is the link; revisit when own character pages exist). The
   URLs are `raider.io/characters/<region>/<realm>/<name>` and `raider.io/guilds/<region>/<realm>/<name>`
   (check the exact form). A guild has exactly ONE realm (the one on /wow/guilds), but a row of
   `/characters/ranking` carries the realm of the CHARACTER, which can differ (a Silvermoon character
   in a Tarren Mill guild), and the row has `guild_name` only: a guild link there needs a new API
   field (the realm of the guild). The guild pages and the tournament page have everything already.
+- A SILVER mark for the top 1% next to the gold trophy (top 0.1%). The data comes from raider.io too and
+  should be stored where the 0.1% cutoff is (the owner's idea: the same table). Facts: the cutoff
+  response model in `integrations/raider_io.py` reads only `p999`; the same raider.io cutoffs answer
+  also has a `p990` group (to verify against a live response); the table is `season_cutoffs`; the API
+  returns `in_top_cutoff` and `cutoffs` (region -> score). Open: one more column vs more rows (a
+  percentile), the API field(s), and the SYMBOL: there is no silver trophy emoji, and 🥈 would clash with
+  the UWF silver medal (decide before building). The bots, the site and the tests use `TOP_MARKER`.
+- CHARACTER RENAMES (to think through, then discover what actually happens). When a character changes
+  its name, the old page may keep being refreshed (the owner's observation: raider.io still updates
+  the old page's rating), and our DB then has two characters (identity = game_version, region, realm,
+  lower(name)); the old one must stop counting. Rule that holds: characters are NEVER deleted, so the
+  old one must be marked (hidden from the ranking), not removed. To find out first: what raider.io returns
+  for an old name (404, a stale profile, a redirect, a field such as `last_crawled_at` or a previous
+  name), which of the two pages is current, and a way to detect pairs in our DB (the same realm,
+  class, guild or a very similar history). Then the policy and a migration (a flag or a link to the
+  new character).
+- ALL raids in `/guilds` (the owner's task for the future). Today `/guilds` has the current raids
+  (The Venomous Abyss, Midnight tier 1); the owner wants every season that exists in UWF (older
+  expansions too). A guild that had no progress in a raid is NOT shown for that raid (it may not have
+  existed yet). Open questions: where the old raids come from (what raider.io still returns for old tiers
+  and which endpoint), how to parse it, and where to store it (the existing raid + raid_progress tables,
+  how `sync_raid_progress` and the worker window would treat finished raids: probably fetched once and
+  not refreshed). To discuss before any code, in its own chat.
 - Help texts of both bots (and maybe the site footer). The owner's draft, in English only:
   `/help - Information about the available commands.` then `Powered by Нехай Щастить` (this is how
   the garbled line was understood: to confirm that the guild is "Нехай Щастить"), then
-  `Source code:`, `Telegram bot:`, `Discord bot:` with the three links that already exist.
+  `Source code:`, `Telegram bot:`, `Discord bot:` with the three links that already exist. CONFIRMED by the owner
+  (the guild is Нехай Щастить).
   Later, when the agent exists (stage 16): how to use the bot without commands, through the agent.
 
 ## Assistant platform plan (agreed in stage 15, built from stage 16)

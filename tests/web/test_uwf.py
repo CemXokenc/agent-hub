@@ -1,4 +1,4 @@
-"""UWF views: the same placements, champions and statistics as the bots show."""
+"""UWF results view of the website: grouping, order, renames and filters."""
 
 from typing import Any
 
@@ -38,25 +38,6 @@ def test_a_renamed_guild_shows_its_new_name_and_realm() -> None:
     row = uwf.season_views(uwf.group_seasons(data), one_expansion=False)[0].rows[0]
 
     assert row.renamed_to == "New, Tarren Mill"
-
-
-def test_champions_and_statistics_count_places_by_the_latest_spelling() -> None:
-    data = kills(
-        kill("old name", 1, season=1),
-        kill("Second", 2, season=1),
-        kill("Old Name", 1, season=2),
-        kill("Second", 2, season=2),
-    )
-    seasons = uwf.group_seasons(data)
-
-    champions = uwf.champions(seasons)
-    stats = uwf.statistics(seasons)
-
-    assert [(c.guild_name, c.wins) for c in champions] == [("Old Name", 2)]
-    assert [(s.guild_name, s.entries, s.best_place) for s in stats] == [
-        ("Old Name", 2, 1),
-        ("Second", 2, 2),
-    ]
 
 
 def test_filtering_ignores_case_and_a_season_number() -> None:

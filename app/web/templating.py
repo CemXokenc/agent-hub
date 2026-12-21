@@ -6,6 +6,7 @@ from fastapi import Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
+from app.modules.wow.constants import BRONZE_MEDAL, GOLD_MEDAL, SILVER_MEDAL
 from app.modules.wow.specs import CLASS_NAMES
 from app.web.config import WebSettings
 from app.web.constants import (
@@ -32,6 +33,7 @@ def _common(request: Request) -> dict[str, Any]:
         "current_path": path,
         "canonical_url": f"{settings.site_url}{path}" if settings.site_url else "",
         "top_marker": TOP_MARKER,
+        "medals_icons": (GOLD_MEDAL, SILVER_MEDAL, BRONZE_MEDAL),
         "footer_links": (
             ("Source code", SOURCE_CODE_URL),
             ("Telegram bot", TELEGRAM_BOT_URL),

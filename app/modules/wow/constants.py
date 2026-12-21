@@ -76,3 +76,8 @@ SCORE_PRECISION = 7
 SCORE_SCALE = 1
 PERCENT_PRECISION = 5
 PERCENT_SCALE = 2
+
+# The medals of the UWF table: 1st, 2nd and 3rd place of a season.
+GOLD_MEDAL = "🥇"
+SILVER_MEDAL = "🥈"
+BRONZE_MEDAL = "🥉"

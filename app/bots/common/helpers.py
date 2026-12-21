@@ -12,6 +12,7 @@ from app.bots.common.constants import (
     SOURCE_CODE_URL,
     TELEGRAM_BOT_URL,
 )
+from app.modules.wow.constants import BRONZE_MEDAL, GOLD_MEDAL, SILVER_MEDAL
 from app.modules.wow.specs import (
     CLASS_SPECS,
     UnknownClassError,
@@ -19,6 +20,11 @@ from app.modules.wow.specs import (
     canonical_class,
     spec_index,
 )
+
+
+def medals_text(gold: int, silver: int, bronze: int) -> str:
+    """The medals of a guild in one line: "🥇 8 · 🥈 2 · 🥉 0" (zeros are shown)."""
+    return f"{GOLD_MEDAL} {gold} · {SILVER_MEDAL} {silver} · {BRONZE_MEDAL} {bronze}"
 
 
 def age_text(then: datetime, now: datetime) -> str:
