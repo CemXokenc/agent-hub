@@ -21,31 +21,31 @@
   {% if empty %}
   <p class="empty">Nothing found.</p>
   {% elif view == "results" %}
-  {% for item in season_views %}
-  <section class="season">
-    <h2>{{ item.expansion }} · Season {{ item.season }} <span class="muted">{{ item.boss }}</span></h2>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr><th class="num">#</th><th>Guild</th><th>Realm</th><th>Progress</th>
-              <th class="num">World rank</th><th class="num">Pulls</th></tr>
-        </thead>
-        <tbody>
-          {% for row in item.rows %}
-          <tr>
-            <td class="num">{{ row.place }}</td>
-            <td><strong>{{ row.guild_name }}</strong>{% if row.renamed_to %} <span class="muted">→ {{ row.renamed_to }}</span>{% endif %}</td>
-            <td>{{ row.realm_name }}</td>
-            <td>{{ row.progress or "" }}</td>
-            <td class="num">{{ row.world_rank }}</td>
-            <td class="num">{{ row.pulls if row.pulls else "" }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </section>
-  {% endfor %}
+  <div class="table-wrap">
+    <table class="uwf">
+      <thead>
+        <tr><th class="num">#</th><th>Guild</th><th>Realm</th><th>Progress</th>
+            <th class="num">World rank</th><th class="num">Pulls</th></tr>
+      </thead>
+      {% for item in season_views %}
+      <tbody>
+        <tr class="season-row">
+          <th colspan="6">{{ item.expansion }} · Season {{ item.season }} <span class="muted">{{ item.boss }}</span></th>
+        </tr>
+        {% for row in item.rows %}
+        <tr>
+          <td class="num">{{ row.place }}</td>
+          <td><strong>{{ row.guild_name }}</strong>{% if row.renamed_to %} <span class="muted">→ {{ row.renamed_to }}</span>{% endif %}</td>
+          <td>{{ row.realm_name }}</td>
+          <td>{{ row.progress or "–" }}</td>
+          <td class="num">{{ row.world_rank }}</td>
+          <td class="num">{{ row.pulls if row.pulls else "–" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      {% endfor %}
+    </table>
+  </div>
   {% elif view == "champions" %}
   <div class="table-wrap">
     <table>

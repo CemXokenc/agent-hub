@@ -6,6 +6,7 @@ from fastapi import Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
+from app.modules.wow.specs import CLASS_NAMES
 from app.web.config import WebSettings
 from app.web.constants import (
     DISCORD_BOT_INVITE_URL,
@@ -39,7 +40,17 @@ def _common(request: Request) -> dict[str, Any]:
     }
 
 
+# The CSS class that gives a row the colour of its WoW class (site.css has one rule per class; a
+# test keeps the two in step). An unknown or missing class gets no colour.
+CLASS_CSS = {name: "c-" + name.lower().replace(" ", "-") for name in CLASS_NAMES}
+
+
+def class_css(class_name: str | None) -> str:
+    return CLASS_CSS.get(class_name or "", "")
+
+
 templates = Jinja2Templates(directory=TEMPLATES_DIR, context_processors=[_common])
+templates.env.filters["class_css"] = class_css
 
 
 def render(

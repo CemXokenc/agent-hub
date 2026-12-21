@@ -9,6 +9,7 @@
   {% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
   <link rel="stylesheet" href="/static/site.css">
   <script src="/static/htmx.min.js" defer></script>
+  {% block head_extra %}{% endblock %}
 </head>
 <body>
   <header class="top">

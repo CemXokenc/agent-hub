@@ -33,3 +33,17 @@ def test_the_site_does_not_load_the_database_settings() -> None:
     )
 
     assert result.stdout.strip() == "[]"
+
+
+def test_every_class_has_a_colour_in_the_stylesheet() -> None:
+    """A new class would otherwise show up uncoloured and nobody would notice."""
+    from app.modules.wow.specs import CLASS_NAMES
+    from app.web.constants import STATIC_DIR
+    from app.web.templating import class_css
+
+    css = (STATIC_DIR / "site.css").read_text(encoding="utf-8")
+    for name in CLASS_NAMES:
+        slug = class_css(name)
+        assert slug, name
+        assert f".{slug} {{" in css, name
+        assert f"--{slug[0]}-{slug[2:]}:" in css, name  # the variable of the light/dark palette

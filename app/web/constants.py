@@ -35,6 +35,8 @@ CACHE_MAX_ENTRIES = 256
 # /wow/guilds: the page asks again this often (the worker refreshes the data every 20 minutes
 # inside the raid window, so a shorter period would show nothing new).
 GUILDS_POLL_SECONDS = 60
+GUILDS_PAGE_SIZE = 20  # guilds on one page; `all=1` shows the whole list
+GUILDS_PAGE_DIGITS = 4  # a `page` longer than this is not a page number
 GUILDS_LIMIT = 200  # what the API gives at most; there are about a hundred tracked guilds
 GUILD_SEARCH_MAX_LENGTH = 100
 

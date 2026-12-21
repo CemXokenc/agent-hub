@@ -9,6 +9,7 @@ from app.modules.wow.specs import CLASS_SPECS, UnknownClassError, canonical_clas
 from app.web.constants import (
     ALL_GUILDS_WORD,
     GUILD_SEARCH_MAX_LENGTH,
+    GUILDS_PAGE_DIGITS,
     NO_GUILD_WORD,
     RANK_DEFAULT_MIN_SCORE,
     RANK_DEFAULT_ROLE,
@@ -155,6 +156,13 @@ def parse_uwf_query(params: Mapping[str, str]) -> tuple[str, str | None, int | N
     season_text = (params.get("season") or "").strip()
     season = int(season_text) if season_text.isdigit() and len(season_text) <= 3 else None
     return view, expansion, season
+
+
+def parse_guild_page(params: Mapping[str, str]) -> tuple[int, bool]:
+    """(page, show_all) of /wow/guilds. A wrong page is the first page."""
+    text = (params.get("page") or "").strip()
+    page = int(text) if text.isdigit() and len(text) <= GUILDS_PAGE_DIGITS else 1
+    return max(page, 1), params.get("all") == "1"
 
 
 def parse_guild_search(params: Mapping[str, str]) -> str:

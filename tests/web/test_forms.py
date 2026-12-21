@@ -1,6 +1,7 @@
 """Reading the query strings: a wrong value becomes a sentence and a default, never an error."""
 
 from app.web.forms import (
+    parse_guild_page,
     parse_guild_search,
     parse_rank_query,
     parse_tournament_query,
@@ -58,3 +59,11 @@ def test_the_uwf_query_ignores_what_it_does_not_know() -> None:
 def test_the_search_text_is_cut_to_a_sane_length() -> None:
     assert parse_guild_search({"q": " " + "a" * 500}) == "a" * 100
     assert parse_guild_search({}) == ""
+
+
+def test_the_guild_page_is_a_positive_number_and_all_is_only_one() -> None:
+    assert parse_guild_page({}) == (1, False)
+    assert parse_guild_page({"page": "3", "all": "1"}) == (3, True)
+    assert parse_guild_page({"page": "0"}) == (1, False)
+    assert parse_guild_page({"page": "-2", "all": "yes"}) == (1, False)
+    assert parse_guild_page({"page": "9" * 50}) == (1, False)

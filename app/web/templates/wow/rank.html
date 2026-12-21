@@ -1,9 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Mythic+ ranking · {{ site_name }}{% endblock %}
+{% block head_extra %}<script src="/static/rank.js" defer></script>{% endblock %}
 {% block content %}
 <h1>Mythic+ ranking</h1>
-<form class="filters" method="get" action="/wow/rank" hx-get="/wow/rank" hx-trigger="submit, change"
-      hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true">
+<form id="rank-form" class="filters" method="get" action="/wow/rank" hx-get="/wow/rank"
+      hx-trigger="submit, change" hx-target="#results" hx-select="#results" hx-swap="outerHTML"
+      hx-push-url="true">
   <label>Top
     <input type="number" name="top" value="{{ query.top }}" min="1" max="{{ max_top }}">
   </label>
@@ -14,8 +16,10 @@
     </select>
   </label>
   <label>Spec
-    <input type="text" name="spec" value="{{ query.spec or '' }}" list="spec-names" maxlength="50" placeholder="needs a class">
-    <datalist id="spec-names">{% for name in spec_names %}<option value="{{ name }}">{% endfor %}</datalist>
+    <select name="spec" data-specs='{{ specs_by_class | tojson }}'{% if not class_specs %} disabled{% endif %}>
+      <option value="">Any</option>
+      {% for name in class_specs %}<option{% if name == query.spec %} selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select>
   </label>
   <label>Role
     <select name="role">
@@ -30,6 +34,7 @@
            placeholder="all, or names separated by commas (none = no guild)">
   </label>
   <button type="submit">Show</button>
+  <a class="button" href="/wow/rank">Reset</a>
 </form>
 
 <div id="results">
@@ -46,10 +51,10 @@
       </thead>
       <tbody>
         {% for entry in result.entries %}
-        <tr>
+        <tr class="{{ entry.class_name | class_css }}">
           <td class="num">{{ loop.index }}</td>
-          <td><strong>{{ entry.name }}</strong></td>
-          <td>{{ [entry.active_spec, entry.class_name] | select | join(" ") }}</td>
+          <td class="who"><strong>{{ entry.name }}</strong></td>
+          <td class="who">{{ [entry.active_spec, entry.class_name] | select | join(" ") }}</td>
           <td>{{ entry.guild_name if entry.guild_name else "no guild" }}</td>
           <td>{{ entry.realm_name }} <span class="muted">{{ entry.region | upper }}</span></td>
           <td class="num">{{ "%.1f" | format(entry.score) }}{% if entry.in_top_cutoff %} {{ top_marker }}{% endif %}</td>

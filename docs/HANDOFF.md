@@ -336,7 +336,7 @@ What was built (commits: refactor, feat(web) skeleton, feat(web) pages, chore(de
 - Guilds: raid tabs (newest first) + a search box that filters the progress table INSIDE the web
   app (no API change; a guild without a progress row cannot be found; the place number stays the
   place in the whole ranking) + polling `every 60s` of the table only.
-- Rank: top, class, spec (a text field with a datalist), role, rating from, guilds (text, as in the
+- Rank: top, class, spec (a select that follows the class, see the polish), role, rating from, guilds (text, as in the
   bots: `all`, names with commas, `none`). Tournament: format + top. UWF: results / champions /
   statistics, filter by expansion (the same rules as the bots; logic in `app/web/uwf.py`).
 - Security headers on every answer (nosniff, X-Frame-Options DENY, Referrer-Policy); Caddy adds
@@ -376,42 +376,65 @@ To watch: `deploy.sh` waits only for the API, so a broken `web` does not turn th
 at `docker compose ps`); DuckDNS downtime (forum reports, not measured; the bots do not depend on
 it, certificates renew ahead of time); the public IP must be a RESERVED one.
 
-### 15c polish (the owner's feedback after testing; approach to agree, then build in this stage)
-1. /wow/tournament: 4 role blocks (format `four_roles`) do not fit in a row: the grid shows 3 + 1.
-   Proposal: 2x2 when there are 4 blocks (3 in a row when there are 3, one column on a phone).
-2. /wow/rank: the spec field must be usable only when a class is chosen and offer only the specs
-   of that class. Proposal: a `<select>` rendered by the server for the current class, plus a small
-   vanilla JS file that rebuilds it when the class changes (data of all specs in a `data-` attribute).
-3. /wow/guilds: 20 guilds per page (`page`), and a way to see the full list (`all=1`). The search
-   filters first, then the pages; the place number stays the place in the whole ranking.
-4. /wow/uwf: one table for all seasons (a header row per season) so that the columns
-   (#, Guild, Realm, Progress, World rank, Pulls) are on the same level. The empty Progress and Pulls
-   of the older seasons are a DATA gap, not a bug: the old `uwf.txt` lines of those seasons had no
-   progress (the line format makes it optional), only Midnight has it. Show a dash for an unknown value.
-5. A "Reset" button for the filters (/wow/rank first).
-6. The text of a character row in the colour of its class (Blizzard class colours) on /wow/rank
-   and /wow/tournament. Warning: white (Priest) and yellow (Rogue) are unreadable on the light theme,
-   so the light theme needs darker variants. Verify the hex values from a source when building.
-7. The rest of the front end (a nicer look) is later and not a priority.
+### 15c polish (the owner's feedback after testing; BUILT as agreed, waiting for the owner's check)
+Verified in the sandbox: ruff, ruff format, mypy, 430 tests on a real Postgres 16, `rank.js` run
+against the real rendered page in jsdom (class change: the spec list, disabled state, reset of the
+spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layout, the pager), a phone.
+1. /wow/tournament: with 4 blocks the grid is `cards cards-4` = 2x2 (one column under 36rem); with
+   3 blocks it stays one row. The row text (name, spec + class) has the colour of the class.
+2. /wow/rank: Spec is a `<select>` rendered for the chosen class (disabled without a class).
+   `static/rank.js` (the FIRST own JS of the project, ~20 lines, no dependencies) rebuilds it when the
+   class changes, from `data-specs` (all classes and their specs, a SINGLE-quoted attribute: `tojson`
+   does not escape double quotes, a double-quoted attribute would break). Without JS the form still
+   works (press "Show"). Ranking rows and the name get the class colour. A "Reset" link (a plain link,
+   the form is not swapped by htmx, so the fields reset with a full load).
+3. /wow/guilds: `GUILDS_PAGE_SIZE = 20`, `?page=N` (a page beyond the end is the last one, a wrong
+   value is page 1), `?all=1` shows everything, "Show by pages" goes back. The search filters first,
+   then the pages; a search keeps `all`; changing the raid or the search starts at page 1. The poll
+   asks for the page the visitor is on. The place number stays the place in the whole ranking.
+   The URLs are built in Python (`guilds_url`), not in the template.
+4. /wow/uwf: ONE table for all seasons (one header, a header row per season), so the columns line up.
+   An unknown progress or pulls is an en dash. The missing progress of the older seasons is a data
+   gap (the owner fills it by hand), not a bug.
+5. Class colours: `site.css` has a variable and a rule per class (`.c-<slug>`, the slug comes from
+   `class_css` in templating.py); `tests/web/test_site_rules.py` fails when a class has no rule.
+   Dark theme: the exact Blizzard values (RAID_CLASS_COLORS; verified on warcraft.wiki.gg for DK,
+   DH, Druid, Evoker, Hunter, Priest; the rest are the standard values, a difference of 1 in one
+   channel is invisible). Contrast against the dark background is 3.1 (DK), 3.3 (DH), 3.8 (Shaman),
+   the rest are above 4.5; bold text compensates. Light theme: darkened variants (contrast >= 4.5).
+6. The rest of the front end (a nicer look) is later and not a priority.
 
 ### Backlog noted by the owner (separate tasks, each in its own chat; none is agreed or built)
-- Weekly IO gain in the ranking, computed in the API (FastAPI). Needs score history (a snapshot at
-  the weekly reset): the DB only keeps the current score and `updated_at` now, so this is a new
-  table + a worker job + a migration. Design to discuss first.
-- Investigate the sync: did raider.io block or throttle us (429/403, failed runs; look at the worker
-  logs), and why not every character is visible, especially the ones added by hand who have no
-  Ukrainian guild. Facts for the start: the site's default rating filter is 2000 (a low-rated
-  character is hidden by it, the bots do the same); the character queue is refreshed in batches
-  (`CHARACTERS_BATCH_LIMIT`), a private or failing profile moves to the back of the queue and a
-  character unknown to raider.io is marked `missing_since`; `GET /sync-runs` lists the runs.
-- Links to raider.io from guilds and characters (a small icon or make the name clickable). The URLs
-  are `raider.io/characters/<region>/<realm>/<name>` and `raider.io/guilds/<region>/<realm>/<name>`
-  (check the exact form). A ranking row has the character's realm but NOT the realm of its guild
-  (a guild can be cross-realm), so a guild link there needs a new API field; the guild pages
-  and the tournament page have everything already.
-- Help texts: (a) how to use the bot WITHOUT commands, through the agent (only after the agent
-  exists, stage 16); (b) a line that the bot is made by a guild, with a wish of luck, in a fitting
-  place (/start and /help of both bots, perhaps the site footer). The guild name is to confirm.
+- Investigate the sync (the next chat). (a) Did raider.io block or throttle us: the worker logs and
+  `sync_runs`. Run `docker compose ...` ONLY from `/opt/agent-hub` (from the home directory the
+  command prints "no configuration file", and a grep on it shows nothing: this already happened).
+  (b) Why a character is missing from the ranking: the owner's character Eldruin (eu Tarren Mill)
+  must be in the top 30 and is not. The owner gave a list of 26 characters to check in the DB
+  (eu: Summernight, Áldaföðr, Eldruin, Hvatmóðr, Pilara, Arkdk, Arkdru, Happychad, Blackoutt, Kodidh,
+  Kodibrew, Mdsl, Loudbass, Ròguè, Brewdrama, Zelyawl, Zelyapump of Tarren Mill; Innervoice, Failder,
+  Gouma, Mozartclap, Mozartdh, Oscutter of Silvermoon; Yomikade of Ravencrest; Yleni of Twisting Nether;
+  Velodh of Terokkar). (c) A script that finds gaps (tracked characters without a score row, never
+  synced, `missing_since`, stale `updated_at`). Facts for the start: the site's default rating
+  filter is 2000 (a lower-rated character is hidden, the bots do the same); the character queue is
+  refreshed in batches (`CHARACTERS_BATCH_LIMIT`); a private or failing profile moves to the back
+  of the queue; a character unknown to raider.io gets `missing_since`; `GET /sync-runs` lists runs.
+- Weekly IO gain in the ranking, computed in the API (FastAPI). The WoW week starts on Wednesday
+  (the owner's idea: keep only the score as it was on Wednesday of this week and renew it every
+  week). The DB only keeps the current score and `updated_at` now, so this needs a stored baseline
+  (a column or a small table), one job that renews it once a week, and a migration. Open: the
+  output format ("+120" next to the score?), and whether it disturbs the existing workers (it should
+  not: a separate weekly job that writes its own data; to be confirmed when designing).
+- Links to raider.io from guilds and characters (a small icon, or the name becomes clickable). The
+  URLs are `raider.io/characters/<region>/<realm>/<name>` and `raider.io/guilds/<region>/<realm>/<name>`
+  (check the exact form). A guild has exactly ONE realm (the one on /wow/guilds), but a row of
+  `/characters/ranking` carries the realm of the CHARACTER, which can differ (a Silvermoon character
+  in a Tarren Mill guild), and the row has `guild_name` only: a guild link there needs a new API
+  field (the realm of the guild). The guild pages and the tournament page have everything already.
+- Help texts of both bots (and maybe the site footer). The owner's draft, in English only:
+  `/help - Information about the available commands.` then `Powered by Нехай Щастить` (this is how
+  the garbled line was understood: to confirm that the guild is "Нехай Щастить"), then
+  `Source code:`, `Telegram bot:`, `Discord bot:` with the three links that already exist.
+  Later, when the agent exists (stage 16): how to use the bot without commands, through the agent.
 
 ## Assistant platform plan (agreed in stage 15, built from stage 16)
 - Three layers: REST API (the single data contract) / orchestrator (separate service,

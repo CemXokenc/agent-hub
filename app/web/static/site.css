@@ -44,3 +44,43 @@ th { color: var(--muted); font-weight: 600; font-size: .85rem; }
 .season { margin: 1.5rem 0; }
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; padding-top: 1rem; padding-bottom: 1.5rem;
          border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; }
+
+/* ---- pages added in the polish: pager, reset button, season rows, class colours ---- */
+a.button { display: inline-block; padding: .35rem .75rem; border: 1px solid var(--line); border-radius: .4rem;
+           text-decoration: none; color: var(--fg); }
+.pager { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; align-items: center; margin: .75rem 0; }
+select:disabled { opacity: .5; }
+.uwf .season-row th { padding-top: 1.25rem; font-size: 1rem; color: var(--fg); border-bottom: 2px solid var(--line); }
+
+/* Four role blocks (the tournament format with melee and ranged): two by two, one column on a phone. */
+.cards.cards-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 36rem) { .cards.cards-4 { grid-template-columns: 1fr; } }
+
+/* The colour of a row's class (Blizzard class colours, RAID_CLASS_COLORS). The light theme gets
+   darker variants: white (Priest) and yellow (Rogue) cannot be read on white. */
+:root {
+  --c-death-knight: #C41E3A; --c-demon-hunter: #A330C9; --c-druid: #BC5800; --c-evoker: #2E8472;
+  --c-hunter: #5A7F28; --c-mage: #11819F; --c-monk: #00854F; --c-paladin: #E1166F; --c-priest: #757575;
+  --c-rogue: #817800; --c-shaman: #0070DD; --c-warlock: #6365E9; --c-warrior: #9B6D3C;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --c-death-knight: #C41E3A; --c-demon-hunter: #A330C9; --c-druid: #FF7C0A; --c-evoker: #33937F;
+    --c-hunter: #AAD372; --c-mage: #3FC7EB; --c-monk: #00FF98; --c-paladin: #F48CBA; --c-priest: #FFFFFF;
+    --c-rogue: #FFF468; --c-shaman: #0070DD; --c-warlock: #8788EE; --c-warrior: #C69B6D;
+  }
+}
+.who { color: var(--cc, inherit); font-weight: 600; }
+.c-death-knight { --cc: var(--c-death-knight); }
+.c-demon-hunter { --cc: var(--c-demon-hunter); }
+.c-druid { --cc: var(--c-druid); }
+.c-evoker { --cc: var(--c-evoker); }
+.c-hunter { --cc: var(--c-hunter); }
+.c-mage { --cc: var(--c-mage); }
+.c-monk { --cc: var(--c-monk); }
+.c-paladin { --cc: var(--c-paladin); }
+.c-priest { --cc: var(--c-priest); }
+.c-rogue { --cc: var(--c-rogue); }
+.c-shaman { --cc: var(--c-shaman); }
+.c-warlock { --cc: var(--c-warlock); }
+.c-warrior { --cc: var(--c-warrior); }

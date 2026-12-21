@@ -21,17 +21,17 @@
   {% elif not categories %}
   <p class="empty">Nothing found.</p>
   {% else %}
-  <div class="cards">
+  <div class="cards cards-{{ categories | length }}">
     {% for category in categories %}
     <section class="card">
       <h2>{{ labels[category.key] }}</h2>
       <table>
         <tbody>
           {% for entry in category.entries %}
-          <tr>
+          <tr class="{{ entry.class_name | class_css }}">
             <td class="num">{{ loop.index }}</td>
-            <td><strong>{{ entry.name }}</strong><br>
-                <span class="muted">{{ [entry.active_spec, entry.class_name] | select | join(" ") }}</span></td>
+            <td class="who"><strong>{{ entry.name }}</strong><br>
+                <span>{{ [entry.active_spec, entry.class_name] | select | join(" ") }}</span></td>
             <td class="num">{{ "%.1f" | format(entry.score) }}</td>
           </tr>
           {% endfor %}

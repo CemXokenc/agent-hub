@@ -3,7 +3,9 @@ swaps the part of the page that changed (the server always answers with the whol
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from math import ceil
 from typing import Annotated, cast
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -17,6 +19,7 @@ from app.web import uwf
 from app.web.cache import CachedApi
 from app.web.constants import (
     GUILDS_LIMIT,
+    GUILDS_PAGE_SIZE,
     GUILDS_POLL_SECONDS,
     RANK_MAX_TOP,
     RANK_ROLES,
@@ -28,6 +31,7 @@ from app.web.constants import (
 )
 from app.web.format import age_text
 from app.web.forms import (
+    parse_guild_page,
     parse_guild_search,
     parse_rank_query,
     parse_tournament_query,
@@ -87,6 +91,18 @@ def _guild_row(number: int, entry: RaidProgressEntryRead) -> GuildRow:
     )
 
 
+def guilds_url(raid: str, *, search: str = "", page: int = 1, show_all: bool = False) -> str:
+    """The address of /wow/guilds with only the parameters that differ from the defaults."""
+    params = {"raid": raid}
+    if search:
+        params["q"] = search
+    if show_all:
+        params["all"] = "1"
+    elif page > 1:
+        params["page"] = str(page)
+    return f"/wow/guilds?{urlencode(params)}"
+
+
 @router.get("/guilds", response_class=HTMLResponse)
 async def guilds_page(request: Request, api: Api) -> HTMLResponse:
     params = request.query_params
@@ -102,6 +118,19 @@ async def guilds_page(request: Request, api: Api) -> HTMLResponse:
         for number, entry in enumerate(progress.entries, start=1)
         if needle in entry.guild_name.casefold()
     ]
+    page, show_all = parse_guild_page(params)
+    pages = max(ceil(len(rows) / GUILDS_PAGE_SIZE), 1)
+    if show_all:
+        page, visible = 1, rows
+    else:
+        page = min(page, pages)  # a page beyond the end is the last page
+        start = (page - 1) * GUILDS_PAGE_SIZE
+        visible = rows[start : start + GUILDS_PAGE_SIZE]
+    current = progress.raid.slug
+
+    def url(page_number: int, all_pages: bool = False) -> str:
+        return guilds_url(current, search=search, page=page_number, show_all=all_pages)
+
     updated = None
     if progress.updated_at is not None:
         updated = age_text(progress.updated_at, datetime.now(UTC))
@@ -109,14 +138,27 @@ async def guilds_page(request: Request, api: Api) -> HTMLResponse:
         request,
         "wow/guilds.html",
         {
-            "raids": list(reversed(raids)),  # the newest raid first
+            # The newest raid first; the tabs keep the search but start from the first page.
+            "tabs": [
+                (item.name, item.slug == current, guilds_url(item.slug, search=search))
+                for item in reversed(raids)
+            ],
             "raid": progress.raid,
-            "rows": rows,
+            "rows": visible,
             "search": search,
+            "count": len(rows),  # after the search
             "total": progress.total,
             "shown_count": len(progress.entries),
             "updated": updated,
             "poll_seconds": GUILDS_POLL_SECONDS,
+            "poll_url": url(page, show_all),
+            "page": page,
+            "pages": pages,
+            "show_all": show_all,
+            "prev_url": url(page - 1) if page > 1 else None,
+            "next_url": url(page + 1) if page < pages else None,
+            "all_url": url(1, True) if pages > 1 and not show_all else None,
+            "paged_url": url(1) if show_all and pages > 1 else None,
         },
     )
 
@@ -158,7 +200,11 @@ async def rank_page(request: Request, api: Api) -> HTMLResponse:
             "cutoffs": cutoffs,
             "score_label": query.spec or query.role,
             "class_names": CLASS_NAMES,
-            "spec_names": sorted({s.name for specs in CLASS_SPECS.values() for s in specs}),
+            # What the spec list may hold for each class; rank.js uses it when the class changes.
+            "specs_by_class": {name: [s.name for s in CLASS_SPECS[name]] for name in CLASS_NAMES},
+            "class_specs": [s.name for s in CLASS_SPECS[query.class_name]]
+            if query.class_name
+            else [],
             "roles": RANK_ROLES,
             "max_top": RANK_MAX_TOP,
         },

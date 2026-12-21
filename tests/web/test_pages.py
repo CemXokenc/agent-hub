@@ -1,6 +1,9 @@
 """The pages of the website, over a faked API (edge cases) and over the real one (the contract)."""
 
 import html
+import json
+import re
+from typing import Any
 
 import httpx
 import pytest
@@ -8,6 +11,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.wow.schemas import UwfKillCreate
+from app.modules.wow.specs import CLASS_NAMES
 from app.modules.wow.uwf import import_kills
 from tests.ranking_data import add_guild, add_player, set_cutoff
 from tests.web.helpers import (
@@ -260,3 +264,153 @@ async def test_the_pages_work_with_the_real_api(client: AsyncClient, session: As
     assert tournament.status_code == 200
     assert "<strong>Aaa</strong>" in tournament.text
     assert "<strong>First</strong>" in uwf.text
+
+
+DASH = "\N{EN DASH}"  # what the page shows for an unknown value
+
+
+def _many_guilds(count: int) -> Any:
+    rows = [progress_row(guild_name=f"Guild {n:02d}") for n in range(1, count + 1)]
+    return progress(*rows)
+
+
+async def test_guilds_are_shown_twenty_to_a_page_with_the_place_in_the_whole_ranking() -> None:
+    table: dict[str, Any] = {"/raids": [RAID], "/raids/progress": _many_guilds(45)}
+    async with site_for(routes(table)) as site:
+        first = await site.get("/wow/guilds")
+        last = await site.get("/wow/guilds", params={"page": "3"})
+        beyond = await site.get("/wow/guilds", params={"page": "99"})
+        garbage = await site.get("/wow/guilds", params={"page": "-5"})
+
+    assert first.text.count("<strong>Guild") == 20
+    assert "Page 1 of 3" in first.text
+    assert "← Previous" in first.text
+    assert 'hx-get="/wow/guilds?raid=raid&amp;page=2"' in first.text
+    assert last.text.count("<strong>Guild") == 5
+    assert '<td class="num">45</td>' in last.text  # the place, not the position on the page
+    assert "Page 3 of 3" in last.text
+    assert beyond.text.count("<strong>Guild") == 5  # a page beyond the end is the last page
+    assert "Page 3 of 3" in beyond.text
+    assert "Page 1 of 3" in garbage.text
+
+
+async def test_guilds_can_show_the_whole_list_and_go_back_to_pages() -> None:
+    table: dict[str, Any] = {"/raids": [RAID], "/raids/progress": _many_guilds(45)}
+    async with site_for(routes(table)) as site:
+        everything = await site.get("/wow/guilds", params={"all": "1"})
+        first = await site.get("/wow/guilds")
+
+    assert everything.text.count("<strong>Guild") == 45
+    assert "All 45 guilds" in everything.text
+    assert "Show by pages" in everything.text
+    assert 'name="all" value="1"' in everything.text  # a search keeps the whole list
+    assert "Show all" in first.text
+    assert 'hx-get="/wow/guilds?raid=raid&amp;all=1"' in first.text
+
+
+async def test_the_search_filters_before_the_pages_and_a_short_list_has_no_pager() -> None:
+    table: dict[str, Any] = {"/raids": [RAID], "/raids/progress": _many_guilds(45)}
+    async with site_for(routes(table)) as site:
+        found = await site.get("/wow/guilds", params={"q": "guild 4"})
+
+    assert found.text.count("<strong>Guild") == 6  # 40..45
+    assert "Page " not in found.text
+    assert "6 guilds found" in found.text
+
+
+async def test_the_polled_table_asks_for_the_page_the_visitor_is_on() -> None:
+    table: dict[str, Any] = {"/raids": [RAID], "/raids/progress": _many_guilds(45)}
+    async with site_for(routes(table)) as site:
+        response = await site.get("/wow/guilds", params={"page": "2", "q": "guild"})
+
+    assert 'id="table" hx-get="/wow/guilds?raid=raid&amp;q=guild&amp;page=2"' in response.text
+
+
+async def test_the_spec_list_holds_only_the_specs_of_the_chosen_class() -> None:
+    table: dict[str, Any] = {
+        "/characters/ranking": {"season": None, "total": 0, "cutoffs": {}, "entries": []}
+    }
+    async with site_for(routes(table)) as site:
+        mage = await site.get("/wow/rank", params={"class": "Mage", "spec": "Frost"})
+        none = await site.get("/wow/rank")
+
+    tag, _, rest = mage.text.split('name="spec"')[1].partition(">")
+    options = rest.split("</select>")[0]
+    assert "<option selected>Frost</option>" in options
+    assert "<option>Fire</option>" in options
+    assert "Holy" not in options  # a spec of another class
+    assert "disabled" not in tag
+    tag, _, rest = none.text.split('name="spec"')[1].partition(">")
+    assert "disabled" in tag
+    assert "Frost" not in rest.split("</select>")[0]
+    # every class and its specs go to the script that rebuilds the list (a single-quoted attribute)
+    match = re.search(r"data-specs='([^']*)'", mage.text)
+    assert match is not None
+    specs = json.loads(match[1])
+    assert list(specs) == list(CLASS_NAMES)
+    assert specs["Mage"] == ["Arcane", "Fire", "Frost"]
+
+
+async def test_the_rank_form_has_a_reset_link_and_loads_its_script() -> None:
+    table: dict[str, Any] = {
+        "/characters/ranking": {"season": None, "total": 0, "cutoffs": {}, "entries": []}
+    }
+    async with site_for(routes(table)) as site:
+        response = await site.get("/wow/rank", params={"top": "7"})
+        script = await site.get("/static/rank.js")
+
+    assert '<a class="button" href="/wow/rank">Reset</a>' in response.text
+    assert '<script src="/static/rank.js" defer></script>' in response.text
+    assert script.status_code == 200
+
+
+async def test_a_character_row_gets_the_colour_of_its_class() -> None:
+    entries = [ranked("Mia", class_name="Priest"), ranked("Odd", class_name="<b>x</b>")]
+    body = {"season": "s", "total": 2, "cutoffs": {}, "entries": entries}
+    async with site_for(routes({"/characters/ranking": body})) as site:
+        response = await site.get("/wow/rank")
+
+    assert '<tr class="c-priest">' in response.text
+    assert '<tr class="">' in response.text  # an unknown class gets no colour
+    assert "<b>x</b>" not in response.text
+
+
+async def test_four_role_blocks_get_their_own_layout() -> None:
+    def block(key: str) -> dict[str, Any]:
+        return {"key": key, "entries": [ranked("P", class_name="Mage")]}
+
+    four = {
+        "season": "s",
+        "guild_name": "G",
+        "categories": [block(k) for k in ("tank", "healer", "melee", "ranged")],
+    }
+    three = {
+        "season": "s",
+        "guild_name": "G",
+        "categories": [block(k) for k in ("tank", "healer", "dps")],
+    }
+    async with site_for(routes({"/tournament": four})) as site:
+        four_page = await site.get("/wow/tournament", params={"format": "four_roles"})
+    async with site_for(routes({"/tournament": three})) as site:
+        three_page = await site.get("/wow/tournament")
+
+    assert 'class="cards cards-4"' in four_page.text
+    assert 'class="cards cards-3"' in three_page.text
+    assert '<tr class="c-mage">' in four_page.text
+
+
+async def test_uwf_results_are_one_table_with_a_header_row_per_season_and_dashes() -> None:
+    kills = [
+        kill("Old", 1, expansion="Dragonflight", season=1),
+        kill("Now", 1, season=1, progress="9/9 M", pulls=486),
+    ]
+    async with site_for(routes({"/uwf": kills})) as site:
+        response = await site.get("/wow/uwf")
+
+    page = response.text
+    assert page.count("<table") == 1
+    assert page.count('class="season-row"') == 2
+    assert page.count("<thead>") == 1
+    assert "<td>9/9 M</td>" in page
+    assert page.count(f"<td>{DASH}</td>") == 1  # no progress for the old season
+    assert f'<td class="num">{DASH}</td>' in page  # no pulls

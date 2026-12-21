@@ -4,21 +4,20 @@
 <h1>Guilds</h1>
 <div id="content" hx-target="#content" hx-select="#content" hx-swap="outerHTML" hx-push-url="true">
   <nav class="tabs" aria-label="Raid">
-    {% for item in raids %}
-    {% set url = "/wow/guilds?raid=" ~ (item.slug | urlencode) ~ (("&q=" ~ (search | urlencode)) if search else "") %}
-    <a href="{{ url }}" hx-get="{{ url }}"{% if item.slug == raid.slug %} aria-current="page"{% endif %}>{{ item.name }}</a>
+    {% for name, current, url in tabs %}
+    <a href="{{ url }}" hx-get="{{ url }}"{% if current %} aria-current="page"{% endif %}>{{ name }}</a>
     {% endfor %}
   </nav>
 
   <form class="filters" method="get" action="/wow/guilds">
     <input type="hidden" name="raid" value="{{ raid.slug }}">
+    {% if show_all %}<input type="hidden" name="all" value="1">{% endif %}
     <input type="search" name="q" value="{{ search }}" maxlength="100" placeholder="Search a guild"
            aria-label="Search a guild" hx-get="/wow/guilds" hx-trigger="input changed delay:300ms, search"
-           hx-include="[name='raid']" hx-target="#table" hx-select="#table">
+           hx-include="[name='raid'], [name='all']" hx-target="#table" hx-select="#table">
     <button type="submit">Search</button>
   </form>
 
-  {% set poll_url = "/wow/guilds?raid=" ~ (raid.slug | urlencode) ~ (("&q=" ~ (search | urlencode)) if search else "") %}
   <div id="table" hx-get="{{ poll_url }}" hx-trigger="every {{ poll_seconds }}s" hx-target="this"
        hx-select="#table" hx-swap="outerHTML" hx-push-url="false">
     {% if rows %}
@@ -48,9 +47,24 @@
     {% else %}
     <p class="empty">No guild has progress in this raid yet.</p>
     {% endif %}
+
+    {% if pages > 1 %}
+    <nav class="pager" aria-label="Pages">
+      {% if show_all %}
+      <span>All {{ count }} guilds</span>
+      <a href="{{ paged_url }}" hx-get="{{ paged_url }}" hx-push-url="true">Show by pages</a>
+      {% else %}
+      {% if prev_url %}<a href="{{ prev_url }}" hx-get="{{ prev_url }}" hx-push-url="true">← Previous</a>{% else %}<span class="muted">← Previous</span>{% endif %}
+      <span>Page {{ page }} of {{ pages }}</span>
+      {% if next_url %}<a href="{{ next_url }}" hx-get="{{ next_url }}" hx-push-url="true">Next →</a>{% else %}<span class="muted">Next →</span>{% endif %}
+      <a href="{{ all_url }}" hx-get="{{ all_url }}" hx-push-url="true">Show all</a>
+      {% endif %}
+    </nav>
+    {% endif %}
     <p class="note">
-      {% if total > shown_count %}Showing {{ shown_count }} of {{ total }} · {% endif %}
-      {% if updated %}Updated {{ updated }} · {% endif %}{{ top_marker }} mythic full clear
+      {{ count }} {{ "guild" if count == 1 else "guilds" }}{% if search %} found{% endif %}
+      {% if total > shown_count %} · the first {{ shown_count }} of {{ total }} are loaded{% endif %}
+      {% if updated %} · Updated {{ updated }}{% endif %} · {{ top_marker }} mythic full clear
     </p>
   </div>
 </div>
