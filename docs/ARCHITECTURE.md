@@ -46,6 +46,8 @@ the database: both talk to the REST API through app/clients/.
 ## Decisions that are easy to break
 - Layers: router (thin) -> service (no commit) -> integrations. Use cases live in sync.py.
 - Identity: (game_version, region, realm_slug, lower(name)). Characters are never deleted.
+- A name like `<name>-<digits>` is a renamed character: every list of characters and the sync queue
+  must filter it with `service.NOT_RENAMED`.
 - The realm slug rule exists twice: utils.py and the trigger in models.py. Change both.
 - Schema changes: alembic autogenerate, then add CHECKs, triggers and renames by hand.
 - No magic numbers: constants.py of the package; Settings only for per-environment values.
