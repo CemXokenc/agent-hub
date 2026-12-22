@@ -523,15 +523,15 @@ Three lines in both bots: season / `🏆 top 0.1%: ...` / `🎖️ top 1%: ...` 
 `bots/common/helpers.py`; "by overall rating" was dropped, /help still says it). Discord puts
 `Page N/M · ` before the first line; Telegram shows the page only on the buttons.
 
-## raider.io links in the bots (BUILT, waiting for the owner's check)
+## raider.io links in the bots (DONE, confirmed by the owner)
 - The name is the link: `/rank` the character, `/guilds` and `/uwf` the guild. No API change.
 - A renamed UWF guild links to the NEW name and realm (in the results the link is on the name after
   the arrow; medal table and statistics link the shown name to the latest known one).
 - `/uwf expansion=...` shows everything at once, so links never push a result out: Discord drops
   them for the whole message when a season does not fit, Telegram for that season's message only.
 - Paged lists count the links towards the message size: a page may hold fewer than 20 lines.
-- Not verified: the links in a browser (slugs without apostrophes / with diacritics on the website,
-  the `/characters/` form); disbanded guilds may lead to an empty page.
+- Not checked one by one: slugs without apostrophes / with diacritics on the website,
+  disbanded guilds (may lead to an empty page).
 
 ## Renamed characters (DONE, confirmed by the owner)
 - raider.io keeps the old page of a renamed or transferred character as `<name>-<digits>`. A real
