@@ -322,9 +322,11 @@ Decisions (all approved by the owner):
 ## Stage 15c: data pages of the site (DONE: public at https://agent-hub-ua.duckdns.org)
 Launch 2026-12-22 (by the owner): reserved public IP, DuckDNS, 80/443 open in the Security List
 (no iptables change was needed), profiles `telegram,discord,web`, Let's Encrypt certificate
-obtained. Both ports answered from the owner's PC. NOT confirmed yet: the pages on a phone over
-mobile data (this also covers the check of the 15c polish), a green `deploy` job after the new IP
-secrets, the memory of web + caddy. /help of both bots and the README link to the site and /help
+obtained. Both ports answered from the owner's PC. Confirmed by the owner: everything opens on a
+phone, /help shows the new links (so the new image runs on the VM). Memory at rest (docker stats):
+web 46 MiB, caddy 15 MiB. NOT reported: the colour of the `deploy` job after the new IP secrets
+(if the last run on `main` is red, check `DEPLOY_HOST` and `DEPLOY_KNOWN_HOSTS`).
+/help of both bots and the README link to the site and /help
 says "Powered by Нехай Щастить" (`SITE_URL`, `POWERED_BY` in `bots/common/constants.py`; a new
 domain needs a code change).
 - ONE site, three parts: the REST API; data pages (15c, public, no login); the chat with the agent
@@ -622,7 +624,7 @@ before the API is hosted.
 ## Next
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
-15c. DONE: the site is public (see "Stage 15c", including what is not confirmed yet).
+15c. DONE: the site is public (see "Stage 15c").
 16. Assistant platform (plan above): 16a orchestrator MVP + the chat page, 16b free text in the bots.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.
