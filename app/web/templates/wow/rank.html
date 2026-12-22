@@ -57,7 +57,7 @@
           <td class="who">{{ [entry.active_spec, entry.class_name] | select | join(" ") }}</td>
           <td>{{ entry.guild_name if entry.guild_name else "no guild" }}</td>
           <td>{{ entry.realm_name }} <span class="muted">{{ entry.region | upper }}</span></td>
-          <td class="num">{{ "%.1f" | format(entry.score) }}{% if entry.in_top_cutoff %} {{ top_marker }}{% elif entry.in_silver_cutoff %} {{ silver_marker }}{% endif %}</td>
+          <td class="num">{{ "%.1f" | format(entry.score) }}{% if entry.weekly_gain %} <span class="muted">({{ "%+.1f" | format(entry.weekly_gain) }})</span>{% endif %}{% if entry.in_top_cutoff %} {{ top_marker }}{% elif entry.in_silver_cutoff %} {{ silver_marker }}{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>

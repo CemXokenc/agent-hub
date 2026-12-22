@@ -3,17 +3,21 @@
 import html
 import json
 import re
+from datetime import datetime
 from typing import Any
 
 import httpx
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.wow.models import CharacterScoreHistory
 from app.modules.wow.schemas import UwfKillCreate
+from app.modules.wow.service import get_or_create_season, record_scores
 from app.modules.wow.specs import CLASS_NAMES
 from app.modules.wow.uwf import import_kills
-from tests.ranking_data import add_guild, add_player, set_cutoff
+from tests.ranking_data import SEASON, add_guild, add_player, set_cutoff
 from tests.web.helpers import (
     OLD_RAID,
     RAID,
@@ -273,6 +277,26 @@ async def test_the_pages_work_with_the_real_api(client: AsyncClient, session: As
     assert tournament.status_code == 200
     assert "<strong>Aaa</strong>" in tournament.text
     assert "<strong>First</strong>" in uwf.text
+
+
+async def test_the_rank_page_shows_the_weekly_gain(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    character_id = await add_player(
+        session, "Aaa", guild_id=None, class_name="Mage", spec="Frost", score_all=3000
+    )
+    # Date the first snapshot long before any reset, then raise the score.
+    await session.execute(update(CharacterScoreHistory).values(recorded_at=datetime(2000, 1, 1)))
+    season_id = await get_or_create_season(session, game_version="retail", slug=SEASON)
+    await record_scores(
+        session, character_id=character_id, season_id=season_id, scores={"score_all": 3054.2}
+    )
+    await session.commit()
+
+    async with site_over(client) as site:
+        rank = await site.get("/wow/rank", params={"rio": "0"})
+
+    assert '3054.2 <span class="muted">(+54.2)</span>' in rank.text
 
 
 DASH = "\N{EN DASH}"  # what the page shows for an unknown value
