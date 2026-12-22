@@ -174,6 +174,14 @@ fi
 echo "==> Starting the stack (migrations run first)"
 "${COMPOSE[@]}" up -d --remove-orphans
 
+# Caddyfile is mounted as a single file: after `git merge` the running container still sees the
+# old one and `up -d` does not notice. Recreate Caddy only when the two differ.
+if [[ -n "$("${COMPOSE[@]}" ps -q --status running caddy)" ]] \
+    && ! "${COMPOSE[@]}" exec -T caddy cat /etc/caddy/Caddyfile | cmp -s - deploy/Caddyfile; then
+    echo "==> Caddyfile changed: recreating caddy"
+    "${COMPOSE[@]}" up -d --force-recreate --no-deps caddy
+fi
+
 echo "==> Waiting for the API (up to ${HEALTH_TIMEOUT_S} s)"
 waited=0
 while true; do
