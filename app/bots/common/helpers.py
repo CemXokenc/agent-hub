@@ -98,10 +98,10 @@ def cutoff_marker(entry: RankedCharacterRead) -> str:
 
 
 def cutoff_summary(ranking: RankingRead) -> str:
-    """The legend of the marks with the scores of each region."""
-    gold = _with_scores(f"{TOP_MARKER} top 0.1% by overall rating", ranking.cutoffs)
+    """The season and the legend of the marks with the scores of each region, one per line."""
+    gold = _with_scores(f"{TOP_MARKER} top 0.1%", ranking.cutoffs)
     silver = _with_scores(f"{SILVER_MARKER} top 1%", ranking.silver_cutoffs)
-    return f"{ranking.season} · {gold} · {silver}"
+    return f"{ranking.season}\n{gold}\n{silver}"
 
 
 def _with_scores(label: str, cutoffs: dict[str, float]) -> str:

@@ -10,7 +10,7 @@ import pytest
 from app.bots.discord_bot.bot import API_DOWN, Bot, spec_choices
 from app.bots.discord_bot.config import BotSettings
 from app.bots.discord_bot.constants import ROLE_REQUEST_TEXT, RULES_URL
-from app.bots.discord_bot.pagination import Paginator
+from app.bots.discord_bot.pagination import Paginator, build_embed
 from app.bots.discord_bot.replies import Reply
 from app.bots.discord_bot.roles import RoleAnswer, role_request_answer
 
@@ -224,3 +224,9 @@ async def test_guilds_shows_everybody_by_default() -> None:
         await bot.close()
 
     assert asked[0]["limit"] == "200"  # the most the API gives: pages are made by the bot
+
+
+def test_footer_puts_the_page_number_before_the_first_summary_line() -> None:
+    reply = Reply("Title", ("one", "two"), "season\ngold\nsilver")
+
+    assert build_embed(reply, 0).footer.text == "Page 1/2 · season\ngold\nsilver"

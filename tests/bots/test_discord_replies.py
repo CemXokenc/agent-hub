@@ -349,9 +349,7 @@ async def test_rank_reply_marks_the_top_at_the_end_of_the_line(
     assert lines[2] == "2. **Bbb** (\\*Other\\*, Howling Fjord) - Holy Priest - RIO all: 3000.0 🎖️"
     assert lines[3] == "3. **Ccc** (no guild, Howling Fjord) - Arms Warrior - RIO all: 2500.0"
     assert len(lines) == 4  # Ddd is below the minimal rating
-    assert (
-        reply.summary == "season-mn-2 · 🏆 top 0.1% by overall rating: EU 3200 · 🎖️ top 1%: EU 2800"
-    )
+    assert reply.summary == "season-mn-2\n🏆 top 0.1%: EU 3200\n🎖️ top 1%: EU 2800"
     assert not reply.all_at_once
 
 
