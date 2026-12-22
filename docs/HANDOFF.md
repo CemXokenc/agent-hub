@@ -529,7 +529,7 @@ Three lines in both bots: season / `🏆 top 0.1%: ...` / `🎖️ top 1%: ...` 
 - Not checked one by one: slugs without apostrophes / with diacritics on the website,
   disbanded guilds (may lead to an empty page).
 
-## raider.io links on the site (BUILT, waiting for the owner's check)
+## raider.io links on the site (DONE, confirmed by the owner)
 - The name is the link, as in the bots: `/wow/guilds` the guild, `/wow/rank` the character, `/wow/uwf`
   the guild (all three views; a renamed guild in the results links on the NEW name after the arrow).
   `/wow/tournament` was not part of the task and has no links. No API change.
