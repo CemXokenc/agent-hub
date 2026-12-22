@@ -92,3 +92,14 @@ def test_statistics_put_the_best_place_first_then_the_most_entries_then_the_name
         (4, "W", 2, 2),  # best place 2 and two entries: W before Z by the name
         (5, "Z", 2, 2),
     ]
+
+
+def test_a_renamed_guild_is_linked_under_its_new_name_and_realm() -> None:
+    [kill] = season("Old")
+    renamed = kill.model_copy(
+        update={"renamed_to_name": "New", "renamed_to_realm_slug": "tarren-mill"}
+    )
+
+    [guild] = guild_places([[renamed]])
+
+    assert (guild.name, guild.url) == ("Old", "https://raider.io/guilds/eu/tarren-mill/New")

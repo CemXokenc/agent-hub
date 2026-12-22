@@ -85,3 +85,6 @@ PERCENT_SCALE = 2
 GOLD_MEDAL = "🥇"
 SILVER_MEDAL = "🥈"
 BRONZE_MEDAL = "🥉"
+
+# The website of raider.io (the API of the integration lives under another path).
+RAIDER_IO_SITE_URL = "https://raider.io"
