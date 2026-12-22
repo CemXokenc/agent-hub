@@ -34,6 +34,7 @@ from app.modules.wow.raids import CURRENT_RAID, RaidDifficulty
 from app.modules.wow.schemas import GuildCreate, UwfKillCreate
 from app.modules.wow.service import track_guilds, upsert_guild
 from app.modules.wow.uwf import import_kills
+from tests.bots.links import plain
 from tests.ranking_data import add_guild, add_player, add_player_with, set_cutoff
 
 
@@ -71,7 +72,9 @@ async def test_guilds_reply_shows_progress_rank_pulls_and_best_percent() -> None
     reply = await guilds_reply(fake_api(transport), limit=10, now=NOW)
 
     assert reply.title == "Guilds · The Raid"
-    assert reply.pages == ("1. **Grim**, Tarren Mill, 3/9 H, 120 rank, 45 pulls, 12.5% best",)
+    assert tuple(map(plain, reply.pages)) == (
+        "1. **Grim**, Tarren Mill, 3/9 H, 120 rank, 45 pulls, 12.5% best",
+    )
     assert reply.summary == "Updated 12 min ago"
 
 
@@ -99,7 +102,7 @@ async def test_guilds_reply_is_paginated_when_there_are_many_guilds() -> None:
     reply = await guilds_reply(fake_api(transport), limit=200, now=NOW)
 
     assert len(reply.pages) == 3  # 20 + 20 + 5 lines
-    assert reply.pages[1].startswith("21. **Guild 20**")
+    assert plain(reply.pages[1]).startswith("21. **Guild 20**")
     assert reply.summary == "Updated 12 min ago"
 
 
@@ -109,7 +112,7 @@ async def test_guilds_reply_leaves_out_what_is_unknown() -> None:
 
     reply = await guilds_reply(fake_api(transport), limit=10, now=NOW)
 
-    assert reply.pages == ("1. **Grim**, Tarren Mill, 3/9 M",)
+    assert tuple(map(plain, reply.pages)) == ("1. **Grim**, Tarren Mill, 3/9 M",)
 
 
 async def test_guilds_reply_asks_for_the_raid_and_says_how_many_are_cut() -> None:
@@ -168,7 +171,7 @@ async def test_guilds_reply_works_with_the_real_api(
     reply = await guilds_reply(ApiClient(client), limit=10)
 
     assert reply.title == f"Guilds · {CURRENT_RAID.name}"
-    assert reply.pages == (
+    assert tuple(map(plain, reply.pages)) == (
         "1. **First**, Tarren Mill, 5/9 H, 90 rank\n2. **Second**, Tarren Mill, 2/9 H, 50 rank",
     )
     assert reply.summary is not None
@@ -259,15 +262,16 @@ async def test_replies_work_with_the_real_api(client: AsyncClient, session: Asyn
     newest, oldest = results.pages
     assert newest.startswith("**Midnight · Season 1** - Midnight Falls")
     assert newest.index("First") < newest.index("Old")
-    assert "200 rank → New" in newest
+    assert "200 rank → New" in plain(newest)
+    assert "→ [New](https://raider.io/guilds/eu/hellscream/New)" in newest
     [only] = older.pages
     assert only.rpartition("\n")[0] == oldest  # plus the invisible line that sets the width
     assert older.all_at_once
-    assert champions.pages[0].splitlines() == [
+    assert plain(champions.pages[0]).splitlines() == [
         "1. **Old** - 🥇 1 · 🥈 1 · 🥉 0",  # the same gold, more silver
         "2. **First** - 🥇 1 · 🥈 0 · 🥉 0",
     ]
-    assert stats.pages[0].startswith("1. **Old** - best place: 1, entries: 2")
+    assert plain(stats.pages[0]).startswith("1. **Old** - best place: 1, entries: 2")
     assert nothing.pages == ("Nothing found.",)
 
 
@@ -343,7 +347,8 @@ async def test_rank_reply_marks_the_top_at_the_end_of_the_line(
 
     reply = await rank_reply(ApiClient(client), top=10, min_score=2000)
 
-    lines = reply.pages[0].splitlines()
+    assert "**[Aaa](https://raider.io/characters/eu/howling-fjord/Aaa)**" in reply.pages[0]
+    lines = plain(reply.pages[0]).splitlines()
     assert lines[0] == "Top 10 · Class: all · Role: all · Guilds: all · RIO ≥ 2000"
     assert lines[1] == "1. **Aaa** (Фортеця, Howling Fjord) - Frost Mage - RIO all: 3300.0 🏆"
     assert lines[2] == "2. **Bbb** (\\*Other\\*, Howling Fjord) - Holy Priest - RIO all: 3000.0 🎖️"
@@ -362,7 +367,7 @@ async def test_rank_reply_filters(client: AsyncClient, session: AsyncSession) ->
     by_role = await rank_reply(api, top=10, min_score=0, role="healer")
     nothing = await rank_reply(api, top=10, min_score=0, guilds="Nobody")
 
-    assert [line.split("**")[1] for line in guilds.pages[0].splitlines()[1:]] == [
+    assert [plain(line).split("**")[1] for line in guilds.pages[0].splitlines()[1:]] == [
         "Aaa", "Ccc", "Ddd"
     ]  # fmt: skip
     assert (
@@ -453,3 +458,39 @@ async def test_a_tournament_without_data_says_so(
     reply = await tournament_reply(ApiClient(client), top=15, tournament_format="three_roles")
 
     assert reply.pages == ("Nothing found.",)
+
+
+async def test_guild_names_link_to_raider_io() -> None:
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=progress(guild_name="A B")))
+
+    reply = await guilds_reply(fake_api(transport), limit=10, now=NOW)
+
+    assert reply.pages[0].startswith(
+        "1. **[A B](https://raider.io/guilds/eu/tarren-mill/A%20B)**, "
+    )
+
+
+async def test_an_expansion_too_long_with_links_is_shown_without_them(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    await import_kills(
+        session,
+        [
+            UwfKillCreate(
+                expansion="Midnight",
+                season=1,
+                boss="Boss",
+                realm="hellscream",
+                guild_name=f"Guild {number:02}",
+                world_rank=number + 1,
+            )
+            for number in range(50)
+        ],
+    )
+    await session.commit()
+
+    reply = await uwf_reply(ApiClient(client), expansion="midnight")
+
+    [page] = reply.pages
+    assert "https://" not in page
+    assert "Guild 49" in page  # no result is pushed out by the links

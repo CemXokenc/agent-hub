@@ -31,9 +31,10 @@ from app.bots.telegram_bot.constants import (
 from app.clients.api import ApiClient
 from app.modules.wow.constants import TOURNAMENT_MIN_SCORE
 from app.modules.wow.game_versions import DEFAULT_VERSION
+from app.modules.wow.raider_io_links import character_url, guild_url
 from app.modules.wow.raids import LETTER_OF_DIFFICULTY, RaidDifficulty
 from app.modules.wow.schemas import RankedCharacterRead, UwfKillRead
-from app.modules.wow.uwf_views import medal_table, statistics
+from app.modules.wow.uwf_views import kill_url, medal_table, statistics
 
 UwfView = Literal["results", "champions", "stats"]
 RankRole = Literal["all", "dps", "healer", "tank"]
@@ -49,6 +50,10 @@ TOURNAMENT_FORMATS: dict[str, TournamentFormatChoice] = {
     "three_roles": "three_roles",
     "four_roles": "four_roles",
 }
+
+
+def link(text: str, url: str) -> str:
+    return f'<a href="{html.escape(url)}">{esc(text)}</a>'
 
 
 def esc(text: str) -> str:
@@ -200,8 +205,10 @@ async def guilds_reply(
     lines = []
     for number, entry in enumerate(result.entries, start=1):
         letter = LETTER_OF_DIFFICULTY[RaidDifficulty(entry.difficulty)]
+        url = guild_url(entry.region, entry.realm_slug, entry.guild_name)
+        name = link(entry.guild_name, url)
         parts = [
-            f"{number}. <b>{esc(entry.guild_name)}</b>",
+            f"{number}. <b>{name}</b>",
             esc(entry.realm_name),
             f"{entry.bosses_killed}/{entry.bosses_total} {letter}",
         ]
@@ -254,7 +261,7 @@ async def uwf_reply(
 
     if view == "champions":
         lines = [
-            f"{row.number}. <b>{esc(row.guild_name)}</b> - "
+            f"{row.number}. <b>{link(row.guild_name, row.url)}</b> - "
             f"{medals_text(row.gold, row.silver, row.bronze)}"
             for row in medal_table(seasons)
         ]
@@ -262,7 +269,7 @@ async def uwf_reply(
         return Reply(view_title, tuple(paginate(lines, room=_room(view_title, None))))
 
     lines = [
-        f"{row.number}. <b>{esc(row.guild_name)}</b> - "
+        f"{row.number}. <b>{link(row.guild_name, row.url)}</b> - "
         f"best place: {row.best_place}, entries: {row.entries}"
         for row in statistics(seasons)
     ]
@@ -278,10 +285,17 @@ def _expansion_reply(title: str, seasons: Sequence[Sequence[UwfKillRead]]) -> Re
     seasons = sorted(seasons, key=lambda rows: rows[0].season)
     summary = "Oldest season first"
     limit = _room(title, summary)
-    pages = tuple(
-        fit_lines(_season_header(rows[0]), _season_lines(rows), limit) for rows in seasons
-    )
+    pages = tuple(_season_message(rows, limit) for rows in seasons)
     return Reply(title, pages, summary, separate=True)
+
+
+def _season_message(rows: Sequence[UwfKillRead], limit: int) -> str:
+    """One season as one message. The links are long and never push a result out."""
+    header = _season_header(rows[0])
+    text = "\n".join([header, *_season_lines(rows)])
+    if len(text) <= limit:
+        return text
+    return fit_lines(header, _season_lines(rows, links=False), limit)
 
 
 def _season_header(first: UwfKillRead) -> str:
@@ -292,10 +306,16 @@ def _season_pages(rows: Sequence[UwfKillRead], room: int) -> list[str]:
     return paginate(_season_lines(rows), header=_season_header(rows[0]), room=room)
 
 
-def _season_lines(rows: Sequence[UwfKillRead]) -> list[str]:
+def _season_lines(rows: Sequence[UwfKillRead], *, links: bool = True) -> list[str]:
     lines = []
     for place, kill in enumerate(rows, start=1):
-        parts = [f"{place}. <b>{esc(kill.guild_name)}</b>", esc(kill.realm_name)]
+        # A renamed guild gets the link on the new name: the old page is gone.
+        name = (
+            link(kill.guild_name, kill_url(kill))
+            if links and kill.renamed_to_name is None
+            else esc(kill.guild_name)
+        )
+        parts = [f"{place}. <b>{name}</b>", esc(kill.realm_name)]
         if kill.progress:
             parts.append(esc(kill.progress))
         parts.append(f"{kill.world_rank} rank")
@@ -303,7 +323,10 @@ def _season_lines(rows: Sequence[UwfKillRead]) -> list[str]:
             parts.append(f"{kill.pulls} pulls")
         line = ", ".join(parts)
         if kill.renamed_to_name:
-            line += f" → {esc(kill.renamed_to_name)}"
+            new_name = (
+                link(kill.renamed_to_name, kill_url(kill)) if links else esc(kill.renamed_to_name)
+            )
+            line += f" → {new_name}"
             if kill.renamed_to_realm_name:
                 line += f", {esc(kill.renamed_to_realm_name)}"
         lines.append(line)
@@ -357,8 +380,9 @@ def _ranked_line(number: int, entry: RankedCharacterRead, shown_score: str) -> s
     guild = esc(entry.guild_name) if entry.guild_name else "no guild"
     realm = esc(entry.realm_name)
     playing = " ".join(part for part in (entry.active_spec, entry.class_name) if part)
+    name = link(entry.name, character_url(entry.region, entry.realm_slug, entry.name))
     line = (
-        f"{number}. <b>{esc(entry.name)}</b> ({guild}, {realm}) - "
+        f"{number}. <b>{name}</b> ({guild}, {realm}) - "
         f"{esc(playing)} - RIO {esc(shown_score)}: {entry.score:.1f}"
     )
     # At the end of the line, so that the columns of the list stay in place.

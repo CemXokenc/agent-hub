@@ -33,6 +33,7 @@ from app.bots.telegram_bot.handlers import (
 from app.bots.telegram_bot.pagination import PageCallback, ReplyStore
 from app.bots.telegram_bot.replies import HELP_TEXT, START_TEXT
 from app.clients.api import ApiClient
+from tests.bots.links import plain
 
 NOW = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
 BOT_USERNAME = "hub_bot"
@@ -162,7 +163,9 @@ async def test_a_command_answers_with_html_and_shows_typing() -> None:
         SendMessage,
     ]
     [text] = harness.texts
-    assert text.startswith("<b>Guilds · The Raid</b>\n\n1. <b>Guild 0</b>, Tarren Mill, 3/9 H")
+    assert plain(text).startswith(
+        "<b>Guilds · The Raid</b>\n\n1. <b>Guild 0</b>, Tarren Mill, 3/9 H"
+    )
     assert harness.session.of(SendMessage)[0].reply_markup is None  # one page: no buttons
 
 
@@ -259,7 +262,7 @@ async def test_a_long_answer_has_buttons_that_work_only_for_the_author() -> None
 
     await harness.press(next_button)  # the author
     [edit] = harness.session.of(EditMessageText)
-    assert "21. <b>Guild 20</b>" in edit.text
+    assert "21. <b>Guild 20</b>" in plain(edit.text)
     assert [button.action for button in keyboard_of(edit)] == ["prev", "noop", "next"]
 
 
