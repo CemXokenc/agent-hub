@@ -100,6 +100,8 @@ needs a reboot and free capacity), Ubuntu 24.04 aarch64 (so all images must be a
   Limits: `recorded_at` is the sync time, so keys run after the last sync before the reset count
   into the new week; a long unsynced character can carry older gains. WoW Forever uses the same
   reset times as retail; its exact EU hour is not confirmed by Blizzard.
+  NOT YET VERIFIED on real data: the owner watches it after the resets of 2026-12-22/23. Local
+  check on 2026-12-22: 407 characters had a snapshot before the EU reset of 2026-12-23.
 5. **/rank.** `GET /characters/ranking` (season, guilds, class, spec, role, min score, limit); the
    bot only passes parameters. Spec is chosen by name (autocomplete); the (class, spec) -> raider.io
    spec index map lives in code. The top 0.1% marker is the trophy emoji at the END of the line (so
