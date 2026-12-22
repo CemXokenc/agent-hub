@@ -19,6 +19,7 @@ the database: both talk to the REST API through app/clients/.
 | Area | Files |
 |---|---|
 | App entry, settings, DB session | app/main.py, app/core/ |
+| Rules of the public API (read-only, rate limit) | app/core/public_api.py, constants.py; deploy/Caddyfile |
 | raider.io client, rate limit, retries | app/integrations/ (raider_io.py, resilience.py) |
 | API keys for write endpoints | app/modules/auth/ |
 | Tables, DB trigger for realm slugs | app/modules/wow/models.py |
@@ -69,7 +70,8 @@ the database: both talk to the REST API through app/clients/.
   is checked in forms.py before it reaches the API and the cache (the cache is bounded).
 - Tests need a real Postgres (<db>_test); raider.io is faked with httpx.MockTransport.
 - Production: ONE image for api, worker, migrate, the bots and the site; the worker is ONE container;
-  only `caddy` (profile `web`) publishes ports, 80 and 443 (the API is internal); a service gets only the variables it needs (listed in
+  only `caddy` (profile `web`) publishes ports, 80 and 443 (the API is public under `/api`, read-only,
+  see app/core/public_api.py: a new GET endpoint is public by default); a service gets only the variables it needs (listed in
   docker-compose.prod.yml); the image of a commit is `ghcr.io/cemxokenc/agent-hub:<sha>`.
 
 ## Normalization

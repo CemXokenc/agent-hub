@@ -252,8 +252,13 @@ obtained, the usual causes are: the DuckDNS record points to another IP (9.1), p
 (9.2), or `SITE_HOST` is empty (Caddy then serves only `localhost`).
 
 ### 9.4 Check and switch off
-A change of `deploy/Caddyfile` is not applied by a deploy (the file is mounted alone, the running
-container keeps the old one): `docker compose up -d --force-recreate caddy`.
+`deploy.sh` recreates `caddy` when `deploy/Caddyfile` changed (the file is mounted alone, so the
+running container keeps the old one). By hand: `docker compose up -d --force-recreate caddy`.
+
+The REST API is public under `/api` (docs: `/api/docs`): GET only, no `/sync-runs`, 60 requests per
+minute per address (`app/core/public_api.py`). A rollback to an image older than these rules keeps
+the Caddyfile, so that API would be public WITHOUT them: then remove the `/api` blocks from
+`deploy/Caddyfile` and recreate `caddy`.
 
 ```bash
 docker stats --no-stream                # memory of web and caddy against their mem_limit
