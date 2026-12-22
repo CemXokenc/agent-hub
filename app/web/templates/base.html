@@ -14,11 +14,19 @@
 <body>
   <header class="top">
     <a class="brand" href="/">{{ site_name }}</a>
-    <nav aria-label="WoW">
+    <nav aria-label="Main">
+      {% for label, path in nav_main %}
+      {% set in_section = path != "/" and current_path.startswith(path ~ "/") %}
+      <a href="{{ path }}"{% if current_path == path %} aria-current="page"{% elif in_section %} aria-current="true"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    {% if current_path.startswith("/wow/") %}
+    <nav class="sub" aria-label="WoW">
       {% for label, path in nav_wow %}
       <a href="{{ path }}"{% if current_path == path %} aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>
+    {% endif %}
   </header>
   <main>
     {% block content %}{% endblock %}

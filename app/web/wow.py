@@ -8,7 +8,7 @@ from typing import Annotated, cast
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.clients.api import ApiError
 from app.modules.wow.game_versions import DEFAULT_VERSION
@@ -105,6 +105,12 @@ def guilds_url(raid: str, *, search: str = "", page: int = 1, show_all: bool = F
     elif page > 1:
         params["page"] = str(page)
     return f"/wow/guilds?{urlencode(params)}"
+
+
+@router.get("")
+async def wow_home() -> RedirectResponse:
+    """The WoW section has no page of its own yet (307: browsers must not remember it)."""
+    return RedirectResponse(f"{router.prefix}/guilds")
 
 
 @router.get("/guilds", response_class=HTMLResponse)

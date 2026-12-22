@@ -18,8 +18,13 @@ STATIC_DIR = WEB_DIR / "static"
 SITE_NAME = "agent-hub"
 SITE_TAGLINE = "A personal agent platform. The first module is a tracker of Ukrainian WoW guilds."
 
-# One entry of the top menu: (label, path).
-NAV_HOME = ("Home", "/")
+# Entries of the menus: (label, path). The header has the main row on every page and the WoW
+# row on the WoW pages only.
+NAV_MAIN = (
+    ("Home", "/"),
+    ("WoW", "/wow"),
+    ("API", "/api"),  # served by Caddy from the API (deploy/Caddyfile): 404 in a local run
+)
 NAV_WOW = (
     ("Guilds", "/wow/guilds"),
     ("Rank", "/wow/rank"),

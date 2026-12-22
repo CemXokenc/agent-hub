@@ -12,7 +12,7 @@ from app.modules.wow.specs import CLASS_NAMES
 from app.web.config import WebSettings
 from app.web.constants import (
     DISCORD_BOT_INVITE_URL,
-    NAV_HOME,
+    NAV_MAIN,
     NAV_WOW,
     SILVER_MARKER,
     SITE_NAME,
@@ -30,7 +30,7 @@ def _common(request: Request) -> dict[str, Any]:
     return {
         "site_name": SITE_NAME,
         "site_tagline": SITE_TAGLINE,
-        "nav_home": NAV_HOME,
+        "nav_main": NAV_MAIN,
         "nav_wow": NAV_WOW,
         "current_path": path,
         "canonical_url": f"{settings.site_url}{path}" if settings.site_url else "",

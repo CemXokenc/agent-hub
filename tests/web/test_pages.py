@@ -478,3 +478,23 @@ async def test_names_link_to_raider_io_with_everything_encoded() -> None:
     character = "pozzo-delleternit%C3%A0/R%C3%B2gu%C3%A8"
     assert f'href="https://raider.io/characters/eu/{character}"' in rank.text
     assert 'href="https://raider.io/guilds/eu/hellscream/A%22B%20%28x%29"' in uwf.text
+
+
+async def test_the_header_has_the_main_row_everywhere_and_the_wow_row_in_its_section() -> None:
+    async with site_for(routes({"/raids": [RAID], "/uwf": []})) as site:
+        home = (await site.get("/")).text
+        uwf = (await site.get("/wow/uwf")).text
+
+    assert '<a href="/" aria-current="page">Home</a>' in home
+    assert '<a href="/api">API</a>' in home
+    assert 'aria-label="WoW"' not in home
+    assert '<a href="/wow" aria-current="true">WoW</a>' in uwf
+    assert '<a href="/wow/uwf" aria-current="page">UWF</a>' in uwf
+
+
+async def test_the_wow_address_leads_to_the_guilds() -> None:
+    async with site_for(routes({})) as site:
+        response = await site.get("/wow")
+
+    assert response.status_code == 307
+    assert response.headers["location"] == "/wow/guilds"
