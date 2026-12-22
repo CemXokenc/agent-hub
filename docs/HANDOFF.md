@@ -522,11 +522,10 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
   `member_state`; `roles.py` then becomes that tool). Decide after 16b and the model eval. Unknown:
   how often newcomers write not by the template; if often, loosen the match first.
 
-## /rank footer (BUILT, waiting for the owner's check)
+## /rank footer (DONE, confirmed by the owner)
 Three lines in both bots: season / `🏆 top 0.1%: ...` / `🎖️ top 1%: ...` (`cutoff_summary` in
 `bots/common/helpers.py`; "by overall rating" was dropped, /help still says it). Discord puts
-`Page N/M · ` before the first line; Telegram shows the page only on the buttons. Not checked in
-real clients.
+`Page N/M · ` before the first line; Telegram shows the page only on the buttons.
 
 ## Renamed characters (DONE, confirmed by the owner)
 - raider.io keeps the old page of a renamed or transferred character as `<name>-<digits>`. A real
