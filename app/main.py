@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.core.database import engine
+from app.core.public_api import RateLimiter, add_public_access_rules
 from app.integrations.raider_io import make_client
 from app.modules.wow.router import (
     characters_router,
@@ -26,12 +27,17 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     await engine.dispose()  # close database connections cleanly
 
 
-app = FastAPI(title="agent-hub", lifespan=lifespan)
+app = FastAPI(
+    title="agent-hub",
+    description="The public address (/api) is read-only and rate limited per client.",
+    lifespan=lifespan,
+)
+add_public_access_rules(app, RateLimiter())
 
 # Each module registers its own routers. A new router means one new line here.
 app.include_router(guilds_router)
 app.include_router(characters_router)
-app.include_router(sync_runs_router)
+app.include_router(sync_runs_router, include_in_schema=False)  # diagnostics, not public
 app.include_router(uwf_router)
 app.include_router(tournament_router)
 app.include_router(raids_router)
