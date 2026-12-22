@@ -30,7 +30,11 @@ class TournamentGuild:
 
 TOURNAMENT_GUILD = TournamentGuild(region="eu", realm="howling-fjord", name="Фортеця")
 
+# The guild that runs the project, named in /help.
+POWERED_BY = "Нехай Щастить"
+
 # Links shown in /help (and in the README). An empty link is not shown.
+SITE_URL = "https://agent-hub-ua.duckdns.org"
 SOURCE_CODE_URL = "https://github.com/CemXokenc/agent-hub"
 TELEGRAM_BOT_URL = "https://t.me/uawowranking_bot"
 

@@ -10,6 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bots.common.constants import (
     DISCORD_BOT_INVITE_URL,
+    POWERED_BY,
+    SITE_URL,
     SOURCE_CODE_URL,
     TELEGRAM_BOT_URL,
 )
@@ -218,6 +220,8 @@ def test_help_lists_the_commands_and_the_source_code_link() -> None:
     assert all(f"**/{name}**" in HELP_TEXT for name in ("guilds", "uwf", "rank", "tournament"))
     assert "/about_us" not in HELP_TEXT
     assert "/rules" not in HELP_TEXT
+    assert f"Website: {SITE_URL}" in HELP_TEXT
+    assert f"Powered by {POWERED_BY}" in HELP_TEXT
     assert f"Source code: {SOURCE_CODE_URL}" in HELP_TEXT
     assert f"Telegram bot: {TELEGRAM_BOT_URL}" in HELP_TEXT
     assert f"Discord bot: {DISCORD_BOT_INVITE_URL}" in HELP_TEXT

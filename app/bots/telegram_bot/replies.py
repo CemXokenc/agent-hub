@@ -12,7 +12,13 @@ from datetime import UTC, datetime
 from itertools import groupby
 from typing import Literal
 
-from app.bots.common.constants import ALL_GUILDS_WORD, SILVER_MARKER, TOP_MARKER, TOURNAMENT_GUILD
+from app.bots.common.constants import (
+    ALL_GUILDS_WORD,
+    POWERED_BY,
+    SILVER_MARKER,
+    TOP_MARKER,
+    TOURNAMENT_GUILD,
+)
 from app.bots.common.helpers import (
     age_text,
     check_class_and_spec,
@@ -102,6 +108,8 @@ Options are written as name=value, for example:
 <code>/rank top=10 class=mage spec=frost role=dps rio=2500 guilds=Some Guild,none</code>
 
 <b>/help</b> - Information about the available commands.
+
+Powered by {esc(POWERED_BY)}
 
 {_LINKS}"""
 

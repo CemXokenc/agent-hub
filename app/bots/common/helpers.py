@@ -10,6 +10,7 @@ from app.bots.common.constants import (
     MINUTES_PER_HOUR,
     NO_GUILD_WORD,
     SILVER_MARKER,
+    SITE_URL,
     SOURCE_CODE_URL,
     TELEGRAM_BOT_URL,
     TOP_MARKER,
@@ -81,12 +82,18 @@ def check_class_and_spec(class_name: str | None, spec: str | None) -> ClassSpecC
 
 def project_links(
     *,
+    site: str = SITE_URL,
     source: str = SOURCE_CODE_URL,
     telegram: str = TELEGRAM_BOT_URL,
     discord: str = DISCORD_BOT_INVITE_URL,
 ) -> list[tuple[str, str]]:
     """(label, url) of every project link that is set; a link that is not set yet is skipped."""
-    links = (("Source code", source), ("Telegram bot", telegram), ("Discord bot", discord))
+    links = (
+        ("Website", site),
+        ("Source code", source),
+        ("Telegram bot", telegram),
+        ("Discord bot", discord),
+    )
     return [(label, url) for label, url in links if url]
 
 

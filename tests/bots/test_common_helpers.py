@@ -77,10 +77,17 @@ def test_an_unknown_class_is_an_error_without_a_hint() -> None:
 
 
 def test_links_that_are_not_set_are_skipped() -> None:
-    assert project_links(source="https://src", telegram="", discord="") == [
+    assert project_links(site="", source="https://src", telegram="", discord="") == [
         ("Source code", "https://src")
     ]
-    assert project_links(source="https://src", telegram="https://t.me/x", discord="https://d") == [
+    links = project_links(
+        site="https://site",
+        source="https://src",
+        telegram="https://t.me/x",
+        discord="https://d",
+    )
+    assert links == [
+        ("Website", "https://site"),
         ("Source code", "https://src"),
         ("Telegram bot", "https://t.me/x"),
         ("Discord bot", "https://d"),

@@ -12,7 +12,13 @@ from typing import Literal
 
 from discord.utils import escape_markdown
 
-from app.bots.common.constants import ALL_GUILDS_WORD, SILVER_MARKER, TOP_MARKER, TOURNAMENT_GUILD
+from app.bots.common.constants import (
+    ALL_GUILDS_WORD,
+    POWERED_BY,
+    SILVER_MARKER,
+    TOP_MARKER,
+    TOURNAMENT_GUILD,
+)
 from app.bots.common.helpers import (
     age_text,
     check_class_and_spec,
@@ -67,6 +73,8 @@ on top)
 - `top`: how many players to show in each list
 
 **/help** - Information about the available commands.
+
+Powered by {POWERED_BY}
 
 {_LINKS}"""
 
