@@ -1,4 +1,4 @@
-# Handoff (15b and 15d finished and running; 15c built, waiting for the owner's check and the public launch)
+# Handoff (15b, 15c and 15d finished; the site is public since 2026-12-22)
 
 ## Goal
 1. UA WoW community platform: guilds and characters from raider.io (M+ scores, raid progress, UWF
@@ -319,7 +319,14 @@ Decisions (all approved by the owner):
 - Next to do by hand when needed: a new variable in `deploy/env.prod.example` needs the same line
   in `/opt/agent-hub/.env` on the VM before the deploy of that commit passes.
 
-## Stage 15c: data pages of the site (BUILT and deployed, the site itself is not yet public)
+## Stage 15c: data pages of the site (DONE: public at https://agent-hub-ua.duckdns.org)
+Launch 2026-12-22 (by the owner): reserved public IP, DuckDNS, 80/443 open in the Security List
+(no iptables change was needed), profiles `telegram,discord,web`, Let's Encrypt certificate
+obtained. Both ports answered from the owner's PC. NOT confirmed yet: the pages on a phone over
+mobile data (this also covers the check of the 15c polish), a green `deploy` job after the new IP
+secrets, the memory of web + caddy. /help of both bots and the README link to the site and /help
+says "Powered by Нехай Щастить" (`SITE_URL`, `POWERED_BY` in `bots/common/constants.py`; a new
+domain needs a code change).
 - ONE site, three parts: the REST API; data pages (15c, public, no login); the chat with the agent
   (16a, a page of the same site, login). Whether the chat stays in the same app is revisited at
   the start of 16a (private modules may call for a separate app under the same domain).
@@ -469,12 +476,8 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
   and which endpoint), how to parse it, and where to store it (the existing raid + raid_progress tables,
   how `sync_raid_progress` and the worker window would treat finished raids: probably fetched once and
   not refreshed). To discuss before any code, in its own chat.
-- Help texts of both bots (and maybe the site footer). The owner's draft, in English only:
-  `/help - Information about the available commands.` then `Powered by Нехай Щастить` (this is how
-  the garbled line was understood: to confirm that the guild is "Нехай Щастить"), then
-  `Source code:`, `Telegram bot:`, `Discord bot:` with the three links that already exist. CONFIRMED by the owner
-  (the guild is Нехай Щастить).
-  Later, when the agent exists (stage 16): how to use the bot without commands, through the agent.
+- Help texts: DONE for both bots. Open: the same line in the site footer (not decided); when the
+  agent exists (stage 16), explain how to use the bot without commands.
 
 ## Assistant platform plan (agreed in stage 15, built from stage 16)
 - Three layers: REST API (the single data contract) / orchestrator (separate service,
@@ -619,9 +622,7 @@ before the API is hosted.
 ## Next
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
-15c. BUILT and DEPLOYED (CI green, 2026-12-20; `SITE_HOST=` is in the VM .env, the profile `web` is still
-    OFF). The owner tested it locally: it works. Open: the polish list below, then the public launch
-    (DuckDNS, 80/443, `web` in COMPOSE_PROFILES, docs/DEPLOY.md section 9, check on a phone).
+15c. DONE: the site is public (see "Stage 15c", including what is not confirmed yet).
 16. Assistant platform (plan above): 16a orchestrator MVP + the chat page, 16b free text in the bots.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.

@@ -199,15 +199,21 @@ grep -q '^SITE_HOST=' .env || echo 'SITE_HOST=' >> .env      # an empty value is
 grep -n 'SITE_HOST\|COMPOSE_PROFILES' .env                  # check
 ```
 
-### 9.1 The address (DuckDNS, free)
-1. https://www.duckdns.org -> sign in -> in "domains" type a name (for example `agent-hub`) ->
-   "add domain". The address is `agent-hub.duckdns.org`. If the name is taken, choose another.
-2. Put the public IP of the VM into the "current ip" field of that domain -> "update ip".
-   (Oracle Console -> Compute -> Instances -> your instance -> "Public IP address".)
-3. Make the IP permanent, otherwise a recreated instance gets another one: Oracle Console ->
-   Networking -> IP management -> Reserved public IPs -> reserve one and attach it to the VNIC of
-   the instance. (Check the exact menu names in your console; this part is not tested here.)
-4. From your own machine (PowerShell): `nslookup agent-hub.duckdns.org` must show the VM IP.
+### 9.1 The IP and the address
+The production address is `agent-hub-ua.duckdns.org`.
+1. Reserve the IP FIRST. An ephemeral public IP cannot be turned into a reserved one with the same
+   value, so the address changes. Check the type: Compute -> Instances -> the instance ->
+   Networking -> Attached VNICs -> the VNIC -> IP administration. If it is "Ephemeral":
+   - Networking -> IP management -> Reserved public IPs -> reserve one (before removing anything);
+   - on IP administration: the private IP -> Edit -> "No public IP" -> Update (SSH drops and the
+     VM is offline, so not between 20:00 and 02:40), then Edit -> "Reserved public IP" -> the new one.
+2. A new IP breaks the auto-deploy: in the GitHub environment `production` set `DEPLOY_HOST` to
+   the new IP and `DEPLOY_KNOWN_HOSTS` to the line printed on the VM (put the real IP in place of
+   203.0.113.10), then re-run the `deploy` job of the newest run:
+   `echo "203.0.113.10 $(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)"`
+3. https://www.duckdns.org -> add the domain -> put the reserved IP into "current ip" (the site
+   offers the IP of your home connection: replace it) -> "update ip".
+4. PowerShell: `nslookup agent-hub-ua.duckdns.org` must show the VM IP.
 
 ### 9.2 Open ports 80 and 443
 1. Required. Oracle Console -> Networking -> Virtual cloud networks -> your VCN -> your subnet ->
@@ -230,22 +236,25 @@ sudo iptables -I INPUT N -m state --state NEW -p tcp --dport 443 -j ACCEPT
    These rules are lost on a reboot. Do NOT run `netfilter-persistent reload` (it wipes the chains
    of Docker); if you want them to stay, ask first: saving them also saves the chains of Docker.
 3. Check from your own machine (PowerShell), after 9.3:
-   `Test-NetConnection agent-hub.duckdns.org -Port 80` and `... -Port 443` must say
+   `Test-NetConnection agent-hub-ua.duckdns.org -Port 80` and `... -Port 443` must say
    `TcpTestSucceeded : True`.
 
 ### 9.3 Switch it on
 ```bash
 cd /opt/agent-hub
-nano .env      # SITE_HOST=agent-hub.duckdns.org   and add web to COMPOSE_PROFILES, e.g. telegram,web
+nano .env      # SITE_HOST=agent-hub-ua.duckdns.org   and ADD web to COMPOSE_PROFILES, keeping the others: telegram,discord,web
 docker compose up -d
 docker compose ps                       # web and caddy: running, web: healthy
 docker compose logs --tail 30 caddy     # look for "certificate obtained successfully"
 ```
-Then open https://agent-hub.duckdns.org in a browser and in a phone. If the certificate is not
+Then open https://agent-hub-ua.duckdns.org in a browser and in a phone. If the certificate is not
 obtained, the usual causes are: the DuckDNS record points to another IP (9.1), port 80 is closed
 (9.2), or `SITE_HOST` is empty (Caddy then serves only `localhost`).
 
 ### 9.4 Check and switch off
+A change of `deploy/Caddyfile` is not applied by a deploy (the file is mounted alone, the running
+container keeps the old one): `docker compose up -d --force-recreate caddy`.
+
 ```bash
 docker stats --no-stream                # memory of web and caddy against their mem_limit
 docker compose logs --tail 50 web
