@@ -1,5 +1,7 @@
 """Constants of the WoW module that are decisions of the code, not of the deployment."""
 
+from app.modules.wow.regions import Region
+
 # raider.io keeps the old page of a renamed or transferred character as "<name>-<digits>".
 # A real WoW name has no digits or hyphens, so such a row is hidden (never deleted) and not synced.
 RENAMED_NAME_PATTERN = "-[0-9]+$"
@@ -9,6 +11,13 @@ RANKING_DEFAULT_LIMIT = 10
 RANKING_MAX_LIMIT = 50
 # Upper bound of the `min_score` filter; a sanity check on input, not a raider.io rule.
 MAX_SCORE_FILTER = 5000
+
+# The weekly reset of each region in UTC (weekday: Monday is 0; hour). The weekly score gain of a
+# ranking is counted from it. UTC does not move with daylight saving time.
+WEEKLY_RESETS: dict[Region, tuple[int, int]] = {
+    Region.EU: (2, 4),  # Wednesday 04:00
+    Region.US: (1, 15),  # Tuesday 15:00
+}
 
 # Tournament (GET /tournament): the lowest role score that may take part, and the list size.
 TOURNAMENT_MIN_SCORE = 1000

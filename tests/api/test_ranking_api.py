@@ -204,3 +204,13 @@ async def test_renamed_characters_are_not_ranked(
 
     assert names(after) == names(before)
     assert after["total"] == before["total"]
+
+
+async def test_the_weekly_gain_is_null_without_an_earlier_snapshot(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    await seed(session)  # every score was written just now, after the last reset
+
+    body = await ranking(client)
+
+    assert {entry["weekly_gain"] for entry in body["entries"]} == {None}

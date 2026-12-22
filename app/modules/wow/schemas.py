@@ -175,6 +175,8 @@ class RankedCharacterRead(_WithRealmName):
     score_all: float  # the overall score
     in_top_cutoff: bool  # the overall score is in the top 0.1% of the region
     in_silver_cutoff: bool = False  # ... in the top 1% (true for the top 0.1% as well)
+    # Growth of `score` since the weekly reset of the region (ranking only, not the tournament).
+    weekly_gain: float | None = None
 
 
 class RankingRead(BaseModel):

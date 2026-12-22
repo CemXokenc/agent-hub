@@ -5,10 +5,12 @@ Service layer: reads the database, never commits. Both features share one query
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from enum import StrEnum
 
 from sqlalchemy import ColumnElement, and_, func, or_, select, tuple_
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
@@ -16,9 +18,18 @@ from app.modules.wow.constants import (
     CATEGORY_MELEE,
     CATEGORY_RANGED,
     ROLE_ALL,
+    SCORE_SCALE,
     TOURNAMENT_MIN_SCORE,
 )
-from app.modules.wow.models import Character, CharacterScore, Guild, Season, SeasonCutoff
+from app.modules.wow.models import (
+    Character,
+    CharacterScore,
+    CharacterScoreHistory,
+    Guild,
+    Season,
+    SeasonCutoff,
+)
+from app.modules.wow.regions import Region
 from app.modules.wow.service import NOT_RENAMED, get_current_season, get_season
 from app.modules.wow.specs import (
     Role,
@@ -27,6 +38,7 @@ from app.modules.wow.specs import (
     dps_spec_keys,
     spec_index,
 )
+from app.modules.wow.weeks import week_start
 
 
 class UnknownSeasonError(Exception):
@@ -39,6 +51,7 @@ class RankingRequestError(ValueError):
 
 @dataclass(frozen=True)
 class RankedCharacter:
+    character_id: int
     name: str
     region: str
     realm_slug: str
@@ -49,6 +62,8 @@ class RankedCharacter:
     score_all: float  # the overall score (what the top 0.1% marker is about)
     in_top_cutoff: bool
     in_silver_cutoff: bool
+    # How much `score` grew since the weekly reset; None: unknown or not asked for.
+    weekly_gain: float | None = None
 
 
 @dataclass(frozen=True)
@@ -101,6 +116,7 @@ async def _ranked(
     """Characters with a score above zero, best first; returns (matching total, top `limit`)."""
     statement = (
         select(
+            Character.id.label("character_id"),
             Character.name,
             Character.region,
             Character.realm_slug,
@@ -143,6 +159,7 @@ async def _ranked(
     rows = (await session.execute(statement)).all()
     entries = [
         RankedCharacter(
+            character_id=row.character_id,
             name=row.name,
             region=row.region,
             realm_slug=row.realm_slug,
@@ -157,6 +174,50 @@ async def _ranked(
         for row in rows
     ]
     return (rows[0].total if rows else 0), entries
+
+
+async def _with_weekly_gain(
+    session: AsyncSession,
+    *,
+    season: Season,
+    score: InstrumentedAttribute[float],
+    entries: list[RankedCharacter],
+    now: datetime,
+) -> list[RankedCharacter]:
+    """The entries with the growth of the sorted score since the reset of their region.
+
+    The starting point is the last history snapshot before the reset. History gets a row only
+    when a score changes, so an old snapshot is still the value the week started with. A
+    character without such a snapshot keeps `weekly_gain=None`.
+    """
+    column = getattr(CharacterScoreHistory, score.key)
+    baselines: dict[int, float] = {}
+    for region in {entry.region for entry in entries}:
+        statement = (
+            select(CharacterScoreHistory.character_id, column)
+            # DISTINCT ON keeps the first row of each character: the newest, by the ordering.
+            .ext(distinct_on(CharacterScoreHistory.character_id))
+            .where(
+                CharacterScoreHistory.season_id == season.id,
+                CharacterScoreHistory.character_id.in_(
+                    [entry.character_id for entry in entries if entry.region == region]
+                ),
+                CharacterScoreHistory.recorded_at < week_start(Region(region), now),
+            )
+            .order_by(
+                CharacterScoreHistory.character_id,
+                CharacterScoreHistory.recorded_at.desc(),
+                CharacterScoreHistory.id.desc(),
+            )
+        )
+        for character_id, value in await session.execute(statement):
+            baselines[character_id] = value
+    return [
+        replace(entry, weekly_gain=round(entry.score - baselines[entry.character_id], SCORE_SCALE))
+        if entry.character_id in baselines
+        else entry
+        for entry in entries
+    ]
 
 
 async def _find_season(session: AsyncSession, game_version: str, slug: str | None) -> Season | None:
@@ -180,11 +241,13 @@ async def rank_characters(
     role: str = ROLE_ALL,
     min_score: float = 0,
     limit: int,
+    now: datetime | None = None,
 ) -> Ranking:
     """The best characters of a season.
 
     Sorted by the score of the spec if `spec` is given (it needs the class), else by the score of
     the role, else by the overall score. No guild names and no `include_guildless` = everyone.
+    `weekly_gain` is about the score that is sorted by.
     """
     conditions: list[ColumnElement[bool]] = []
     canonical = canonical_class(class_name) if class_name is not None else None
@@ -210,6 +273,13 @@ async def rank_characters(
         return Ranking(season=None, total=0, entries=[], cutoffs={}, silver_cutoffs={})
     total, entries = await _ranked(
         session, season=found, score=score, min_score=min_score, conditions=conditions, limit=limit
+    )
+    entries = await _with_weekly_gain(
+        session,
+        season=found,
+        score=score,
+        entries=entries,
+        now=now or datetime.now(UTC),
     )
     rows = (
         await session.execute(
