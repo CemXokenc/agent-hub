@@ -324,8 +324,8 @@ Launch 2026-12-22 (by the owner): reserved public IP, DuckDNS, 80/443 open in th
 (no iptables change was needed), profiles `telegram,discord,web`, Let's Encrypt certificate
 obtained. Both ports answered from the owner's PC. Confirmed by the owner: everything opens on a
 phone, /help shows the new links (so the new image runs on the VM). Memory at rest (docker stats):
-web 46 MiB, caddy 15 MiB. NOT reported: the colour of the `deploy` job after the new IP secrets
-(if the last run on `main` is red, check `DEPLOY_HOST` and `DEPLOY_KNOWN_HOSTS`).
+web 46 MiB, caddy 15 MiB. The `deploy` job is green (confirmed by
+the owner, 2026-12-22).
 /help of both bots and the README link to the site and /help
 says "Powered by Нехай Щастить" (`SITE_URL`, `POWERED_BY` in `bots/common/constants.py`; a new
 domain needs a code change).
@@ -437,7 +437,7 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
 - Investigate the sync (the next chat). (a) Did raider.io block or throttle us: the worker logs and
   `sync_runs`. Run `docker compose ...` ONLY from `/opt/agent-hub` (from the home directory the
   command prints "no configuration file", and a grep on it shows nothing: this already happened).
-  (b) Why a character is missing from the ranking: the owner's character Eldruin (eu Tarren Mill)
+  (b) CLOSED, see "Characters missing from the ranking". The question was why a character is missing: the owner's character Eldruin (eu Tarren Mill)
   must be in the top 30 and is not. The owner gave a list of 26 characters to check in the DB
   (eu: Summernight, Áldaföðr, Eldruin, Hvatmóðr, Pilara, Arkdk, Arkdru, Happychad, Blackoutt, Kodidh,
   Kodibrew, Mdsl, Loudbass, Ròguè, Brewdrama, Zelyawl, Zelyapump of Tarren Mill; Innervoice, Failder,
@@ -555,10 +555,16 @@ Three lines in both bots: season / `🏆 top 0.1%: ...` / `🎖️ top 1%: ...` 
 - A guildless player who renames disappears until the new name is added by hand.
 - Verified in the sandbox: ruff, ruff format, mypy, 440 tests on a real Postgres 16.
 
-## Characters missing from the ranking (checked 2026-12-22)
-All 26 characters of the owner's list are in the production DB (an import added 0); Eldruin is
-found by the bot. On 2026-12-21 Pilara, Happychad, Ròguè and Mozartclap were `missing_since`, and
-several synced ones had no score row for the current season (the reason was not checked).
+## Characters missing from the ranking (closed 2026-12-22)
+- Pilara, Happychad, Ròguè (eu Tarren Mill) and Mozartclap (eu Silvermoon): raider.io answers
+  400 "Could not find requested character" (the same request returns 200 for Eldruin). They were
+  never synced successfully, so they have no class and no score; `missing_since` 2026-12-21 is the
+  first attempt, not the day they disappeared. Not determined: renamed, transferred, deleted or
+  not indexed (the owner can check them in the Armory).
+- Synced characters without a current-season score are expected: `record_scores` stores no row
+  when all scores are zero. Counted: 13487 of 19159 (renamed excluded); 30 random ones were
+  compared with raider.io and all 30 had zero scores. A rare problem can still hide from such a
+  sample. Also counted: 55 missing, 62 private or failed, 0 never attempted.
 
 ## Schema normalization (decided, no migration)
 Audit of models.py: target level 3NF, the schema already meets it. Deliberate exceptions and
