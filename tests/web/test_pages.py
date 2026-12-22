@@ -223,7 +223,10 @@ async def test_uwf_views_follow_the_rules_of_the_bots() -> None:
         nothing = await site.get("/wow/uwf", params={"season": "9"})
 
     assert results.text.index("Midnight · Season 1") < results.text.index("Dragonflight · Season 1")
-    assert "→ New, Hellscream" in results.text
+    new_url = "https://raider.io/guilds/eu/hellscream/New"
+    assert f'→ <a class="raider-io" href="{new_url}">New</a>, Hellscream' in results.text
+    for page in (champions, stats):  # a renamed guild: the shown name, the latest page
+        assert f'href="{new_url}"><strong>Old</strong>' in page.text
     assert "Midnight · Season 1" not in one.text
     # Old: 1st in Dragonflight and 2nd in Midnight; First: 1st in Midnight. Old has more silver.
     assert cells_after(champions.text, "Old") == ["1", "1", DASH]
@@ -277,7 +280,7 @@ DASH = "\N{EN DASH}"  # what the page shows for an unknown value
 
 def cells_after(page: str, name: str) -> list[str]:
     """The texts of the cells that follow the guild's name in its table row."""
-    row = re.search(rf"<strong>{name}</strong></td>(.*?)</tr>", page, re.S)
+    row = re.search(rf"<strong>{name}</strong></a></td>(.*?)</tr>", page, re.S)
     assert row is not None, name
     return re.findall(r"<td[^>]*>([^<]*)</td>", row[1])
 
@@ -427,3 +430,27 @@ async def test_uwf_results_are_one_table_with_a_header_row_per_season_and_dashes
     assert "<td>9/9 M</td>" in page
     assert page.count(f"<td>{DASH}</td>") == 1  # no progress for the old season
     assert f'<td class="num">{DASH}</td>' in page  # no pulls
+
+
+async def test_names_link_to_raider_io_with_everything_encoded() -> None:
+    table: dict[str, Any] = {
+        "/raids": [RAID],
+        "/raids/progress": progress(progress_row(guild_name="Нехай Щастить")),
+        "/characters/ranking": {
+            "season": "s",
+            "total": 1,
+            "cutoffs": {},
+            "entries": [ranked("Ròguè", realm_slug="pozzo-delleternità")],
+        },
+        "/uwf": [kill('A"B (x)', 1)],
+    }
+    async with site_for(routes(table)) as site:
+        guilds = await site.get("/wow/guilds")
+        rank = await site.get("/wow/rank")
+        uwf = await site.get("/wow/uwf")
+
+    guild = "%D0%9D%D0%B5%D1%85%D0%B0%D0%B9%20%D0%A9%D0%B0%D1%81%D1%82%D0%B8%D1%82%D1%8C"
+    assert f'href="https://raider.io/guilds/eu/tarren-mill/{guild}"' in guilds.text
+    character = "pozzo-delleternit%C3%A0/R%C3%B2gu%C3%A8"
+    assert f'href="https://raider.io/characters/eu/{character}"' in rank.text
+    assert 'href="https://raider.io/guilds/eu/hellscream/A%22B%20%28x%29"' in uwf.text

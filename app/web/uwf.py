@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from app.modules.wow.schemas import UwfKillRead
+from app.modules.wow.uwf_views import kill_url
 
 
 @dataclass(frozen=True)
@@ -19,7 +20,9 @@ class UwfRow:
     progress: str | None
     world_rank: int
     pulls: int | None
-    renamed_to: str | None  # "New name, Realm" when the guild was renamed afterwards
+    url: str  # the raider.io page under the latest known name and realm
+    renamed_to: str | None  # the new name when the guild was renamed afterwards
+    renamed_to_realm: str | None
 
 
 @dataclass(frozen=True)
@@ -51,11 +54,6 @@ def group_seasons(kills: Sequence[UwfKillRead]) -> list[list[UwfKillRead]]:
 
 
 def _row(place: int, kill: UwfKillRead) -> UwfRow:
-    renamed = None
-    if kill.renamed_to_name:
-        renamed = kill.renamed_to_name
-        if kill.renamed_to_realm_name:
-            renamed += f", {kill.renamed_to_realm_name}"
     return UwfRow(
         place=place,
         guild_name=kill.guild_name,
@@ -63,7 +61,9 @@ def _row(place: int, kill: UwfKillRead) -> UwfRow:
         progress=kill.progress,
         world_rank=kill.world_rank,
         pulls=kill.pulls,
-        renamed_to=renamed,
+        url=kill_url(kill),
+        renamed_to=kill.renamed_to_name,
+        renamed_to_realm=kill.renamed_to_realm_name,
     )
 
 

@@ -35,7 +35,11 @@
         {% for row in item.rows %}
         <tr>
           <td class="num">{{ row.place }}</td>
-          <td><strong>{{ row.guild_name }}</strong>{% if row.renamed_to %} <span class="muted">→ {{ row.renamed_to }}</span>{% endif %}</td>
+          {% if row.renamed_to %}
+          <td><strong>{{ row.guild_name }}</strong> <span class="muted">→ <a class="raider-io" href="{{ row.url }}">{{ row.renamed_to }}</a>{% if row.renamed_to_realm %}, {{ row.renamed_to_realm }}{% endif %}</span></td>
+          {% else %}
+          <td><a class="raider-io" href="{{ row.url }}"><strong>{{ row.guild_name }}</strong></a></td>
+          {% endif %}
           <td>{{ row.realm_name }}</td>
           <td>{{ row.progress or "–" }}</td>
           <td class="num">{{ row.world_rank }}</td>
@@ -59,7 +63,7 @@
         {% for row in medals %}
         <tr>
           <td class="num">{{ row.number }}</td>
-          <td><strong>{{ row.guild_name }}</strong></td>
+          <td><a class="raider-io" href="{{ row.url }}"><strong>{{ row.guild_name }}</strong></a></td>
           <td class="num">{{ row.gold or "–" }}</td>
           <td class="num">{{ row.silver or "–" }}</td>
           <td class="num">{{ row.bronze or "–" }}</td>
@@ -74,7 +78,7 @@
       <thead><tr><th class="num">#</th><th>Guild</th><th class="num">Best place</th><th class="num">Entries</th></tr></thead>
       <tbody>
         {% for row in stats %}
-        <tr><td class="num">{{ row.number }}</td><td><strong>{{ row.guild_name }}</strong></td>
+        <tr><td class="num">{{ row.number }}</td><td><a class="raider-io" href="{{ row.url }}"><strong>{{ row.guild_name }}</strong></a></td>
             <td class="num">{{ row.best_place }}</td><td class="num">{{ row.entries }}</td></tr>
         {% endfor %}
       </tbody>

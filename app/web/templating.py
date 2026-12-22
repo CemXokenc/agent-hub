@@ -7,6 +7,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from app.modules.wow.constants import BRONZE_MEDAL, GOLD_MEDAL, SILVER_MEDAL
+from app.modules.wow.raider_io_links import character_url
 from app.modules.wow.specs import CLASS_NAMES
 from app.web.config import WebSettings
 from app.web.constants import (
@@ -55,6 +56,7 @@ def class_css(class_name: str | None) -> str:
 
 templates = Jinja2Templates(directory=TEMPLATES_DIR, context_processors=[_common])
 templates.env.filters["class_css"] = class_css
+templates.env.globals["character_url"] = character_url
 
 
 def render(

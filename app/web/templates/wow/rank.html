@@ -53,7 +53,7 @@
         {% for entry in result.entries %}
         <tr class="{{ entry.class_name | class_css }}">
           <td class="num">{{ loop.index }}</td>
-          <td class="who"><strong>{{ entry.name }}</strong></td>
+          <td class="who"><a class="raider-io" href="{{ character_url(entry.region, entry.realm_slug, entry.name) }}"><strong>{{ entry.name }}</strong></a></td>
           <td class="who">{{ [entry.active_spec, entry.class_name] | select | join(" ") }}</td>
           <td>{{ entry.guild_name if entry.guild_name else "no guild" }}</td>
           <td>{{ entry.realm_name }} <span class="muted">{{ entry.region | upper }}</span></td>

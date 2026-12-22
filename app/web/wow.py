@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse
 
 from app.clients.api import ApiError
 from app.modules.wow.game_versions import DEFAULT_VERSION
+from app.modules.wow.raider_io_links import guild_url
 from app.modules.wow.raids import LETTER_OF_DIFFICULTY, RaidDifficulty
 from app.modules.wow.schemas import RaidProgressEntryRead
 from app.modules.wow.specs import CLASS_NAMES, CLASS_SPECS
@@ -67,6 +68,7 @@ def _explained(error: ApiError) -> str | None:
 class GuildRow:
     number: int  # the place in the whole ranking, also while the list is filtered
     name: str
+    url: str  # the raider.io page of the guild
     realm_name: str
     region: str
     progress: str  # "8/9 M"
@@ -81,6 +83,7 @@ def _guild_row(number: int, entry: RaidProgressEntryRead) -> GuildRow:
     return GuildRow(
         number=number,
         name=entry.guild_name,
+        url=guild_url(entry.region, entry.realm_slug, entry.guild_name),
         realm_name=entry.realm_name,
         region=entry.region.upper(),
         progress=f"{entry.bosses_killed}/{entry.bosses_total} {letter}",

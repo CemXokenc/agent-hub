@@ -31,7 +31,7 @@
           {% for row in rows %}
           <tr>
             <td class="num">{{ row.number }}</td>
-            <td><strong>{{ row.name }}</strong></td>
+            <td><a class="raider-io" href="{{ row.url }}"><strong>{{ row.name }}</strong></a></td>
             <td>{{ row.realm_name }} <span class="muted">{{ row.region }}</span></td>
             <td>{{ row.progress }}{% if row.cleared %} {{ top_marker }}{% endif %}</td>
             <td class="num">{{ row.world_rank if row.world_rank else "" }}</td>

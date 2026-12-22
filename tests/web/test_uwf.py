@@ -37,7 +37,8 @@ def test_a_renamed_guild_shows_its_new_name_and_realm() -> None:
 
     row = uwf.season_views(uwf.group_seasons(data), one_expansion=False)[0].rows[0]
 
-    assert row.renamed_to == "New, Tarren Mill"
+    assert (row.renamed_to, row.renamed_to_realm) == ("New", "Tarren Mill")
+    assert row.url == "https://raider.io/guilds/eu/tarren-mill/New"
 
 
 def test_filtering_ignores_case_and_a_season_number() -> None:
