@@ -27,6 +27,7 @@ the database: both talk to the REST API through app/clients/.
 | Queries and writes (no commit) | app/modules/wow/service.py |
 | Use cases: all syncing | app/modules/wow/sync.py |
 | /rank and /tournament queries | app/modules/wow/ranking.py, specs.py |
+| Game week start (weekly reset per region) | app/modules/wow/weeks.py |
 | Raid progress | app/modules/wow/raid_progress.py, raids.py |
 | UWF history (entered by hand) | app/modules/wow/uwf.py; the guild tables built from it (placements, medal table, statistics: pure, shared by the site and both bots) app/modules/wow/uwf_views.py |
 | Links to raider.io pages (pure) | app/modules/wow/raider_io_links.py |
@@ -77,6 +78,7 @@ Target level is 3NF (BCNF holds as well: the only determinants are `id` and the 
 - `score_*` columns (all, dps, healer, tank, spec_0..3): a fixed set from raider.io; the ranking
   index and the "did any score change?" comparison need one wide row.
 - `character_scores` duplicates the latest `character_score_history` row: it is the ranking cache.
+  The history is also the baseline of the weekly gain, so there is no separate weekly table.
 - `uwf_kills.guild_name` / `realm_slug` have no FK to `guilds`: they are history as it was then.
 - `uwf_kills.progress` ("9/9 M") is display text only, never filtered or sorted.
 - `guild_raid_progress.bosses_total` depends on `raid_slug` only: the raid reference lives in
