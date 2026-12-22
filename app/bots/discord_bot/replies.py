@@ -27,6 +27,7 @@ from app.bots.common.helpers import (
     medals_text,
     parse_guilds,
     project_links,
+    weekly_gain_suffix,
 )
 from app.bots.discord_bot.constants import (
     EMBED_TOTAL_LIMIT,
@@ -324,6 +325,7 @@ def _ranked_line(number: int, entry: RankedCharacterRead, shown_score: str) -> s
     line = (
         f"{number}. **{name}** ({guild}, {realm}) - "
         f"{escape_markdown(playing)} - RIO {escape_markdown(shown_score)}: {entry.score:.1f}"
+        f"{weekly_gain_suffix(entry)}"
     )
     # At the end of the line, so that the columns of the list stay in place.
     marker = cutoff_marker(entry)

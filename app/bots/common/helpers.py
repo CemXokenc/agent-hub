@@ -97,6 +97,11 @@ def project_links(
     return [(label, url) for label, url in links if url]
 
 
+def weekly_gain_suffix(entry: RankedCharacterRead) -> str:
+    """ " (+54.2)" after a score, or an empty string if the gain is unknown or zero."""
+    return f" ({entry.weekly_gain:+.1f})" if entry.weekly_gain else ""
+
+
 def cutoff_marker(entry: RankedCharacterRead) -> str:
     """The mark of the best cutoff the character is in, or an empty string."""
     if entry.in_top_cutoff:

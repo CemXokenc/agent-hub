@@ -27,6 +27,7 @@ from app.bots.common.helpers import (
     medals_text,
     parse_guilds,
     project_links,
+    weekly_gain_suffix,
 )
 from app.bots.telegram_bot.constants import (
     MAX_LINES,
@@ -392,6 +393,7 @@ def _ranked_line(number: int, entry: RankedCharacterRead, shown_score: str) -> s
     line = (
         f"{number}. <b>{name}</b> ({guild}, {realm}) - "
         f"{esc(playing)} - RIO {esc(shown_score)}: {entry.score:.1f}"
+        f"{weekly_gain_suffix(entry)}"
     )
     # At the end of the line, so that the columns of the list stay in place.
     marker = cutoff_marker(entry)
