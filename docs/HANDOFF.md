@@ -496,11 +496,19 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
   No new dependency, no new setting.
 - `deploy.sh` recreates `caddy` when the Caddyfile differs from the one in the container.
 - Without Caddy (local run) the `API` link is a 404.
-- Known: a URL with a trailing slash (`/api/guilds/`) is redirected without the `/api` prefix.
+- A trailing slash (`/api/guilds/`): the API redirected it to an address without `/api`. Caddy now
+  strips the slash before the proxy (`uri strip_suffix /`), so there is no redirect. One slash only:
+  `/api/guilds//` still redirects wrongly (accepted). No pytest covers the Caddyfile.
+  Checked with Caddy 2.6.2 in the sandbox; waiting for the owner's check in production.
 - A rollback to an older image would expose that API without the rules (docs/DEPLOY.md, 9.4).
 - Verified: ruff, mypy, 473 tests (also on the owner's machine), shellcheck, API + site behind
   Caddy 2.6.2; in production the owner checked the status codes (docs 200, sync-runs 404, POST
   405) and the site.
+
+## Order agreed on 2026-12-23
+The owner wants to close all other open tasks BEFORE stage 16 (orchestrator), one per chat:
+trailing slash (above), backups off the VM, the rest of the sync investigation (throttling,
+gap script), all raids in `/guilds`, and the other open points of this file.
 
 ## Assistant platform plan (agreed in stage 15, built from stage 16)
 - Three layers: REST API (the single data contract) / orchestrator (separate service,
