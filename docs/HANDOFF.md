@@ -502,7 +502,7 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
   Caddy 2.6.2; in production the owner checked the status codes (docs 200, sync-runs 404, POST
   405) and the site.
 
-## Backups off the VM (BUILT, not yet set up or verified on the VM)
+## Backups off the VM (DONE, 2026-12-23)
 Decisions (approved): the VM pushes the nightly dump to Google Drive with rclone, encrypted
 (`crypt`), own OAuth client, scope `drive.file`; the PC copy is manual (`scp`). Rejected: Oracle
 Object Storage (same account as the VM), a scheduled pull from the PC (only runs while the PC is
@@ -512,9 +512,12 @@ answer to that).
   after a successful copy (new variable: must be in `.env` on the VM before the deploy).
 - `setup-vm.sh` installs rclone 1.76.1 (release .deb, pinned sha256), not the old apt package.
 - Runbook: docs/DEPLOY.md, section 4.
-- Verified in a sandbox only: shellcheck, ruff, mypy, 473 tests; `backup.sh` with a fake `docker`, a real Postgres
-  and `crypt` over a local folder instead of Drive. Google Drive, the OAuth steps, the monitor and
-  the arm64 package are NOT verified.
+- Set up on the VM and verified by hand: `backup.sh` copied the dump to Drive and pinged the
+  monitor (healthchecks.io); the copy downloaded from Drive passed `restore-check.sh` (105 guilds,
+  19614 characters, revision c1b9d98eecf1). The cron file is installed.
+- OAuth app: "In production", branding verification NOT passed and not needed.
+- Still to watch: the first run by cron (a second file in `gcrypt:nightly`), and that the token
+  still works after 2026-12-30 (7 days). Not tried: a restore on a NEW machine, the PC copy.
 
 ## Order agreed on 2026-12-23
 The owner wants to close all other open tasks BEFORE stage 16 (orchestrator), one per chat:

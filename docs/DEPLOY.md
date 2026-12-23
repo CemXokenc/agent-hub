@@ -100,7 +100,9 @@ rclone's shared client is being retired in 2026. Follow "Making your own client_
 https://rclone.org/drive/ with these differences:
 - add only the scope `https://www.googleapis.com/auth/drive.file` (rclone sees only its own files);
 - **publish the app** ("In production"). In "Testing" the token expires after 7 days. If the
-  publish button is greyed out, Google wants a home page and a privacy policy URL first.
+  publish button is greyed out, Google wants a home page and a privacy policy URL first (under
+  Branding; the site address is enough for that button). A failed **branding verification**
+  afterwards can be ignored: only the status on the Audience page matters.
 
 Keep the client id and secret in a password manager. With `drive.file` the files are visible only
 to the client that created them: a new client would not see the old backups.
@@ -115,6 +117,8 @@ rclone config               # as the deploy user, NOT with sudo (cron reads this
    the PC (`winget install Rclone.Rclone`), log in, paste the result back into the VM.
 2. `n`, name `gcrypt`, type `crypt`, remote `gdrive:agent-hub-backups`, encrypt file and directory
    names (the defaults), then a password AND a second password (salt).
+
+Generate each of the two with `openssl rand -base64 24`.
 
 **Save both passwords in a password manager, outside the VM.** Without them the copies are useless.
 `~/.config/rclone/rclone.conf` holds them (only obscured) and the token: keep it `chmod 600`.
@@ -134,6 +138,7 @@ deploy/backup.sh                       # ends with "monitor pinged"
 rclone ls gcrypt:nightly               # readable names
 rclone ls gdrive:agent-hub-backups     # encrypted names
 # the real proof: restore what was downloaded from Drive
+# (run one command at a time: the scripts read stdin and swallow the rest of a pasted block)
 rclone copy gcrypt:nightly /tmp/from-drive
 deploy/restore-check.sh "$(ls -t /tmp/from-drive/*.dump | head -n 1)"
 rm -rf /tmp/from-drive
