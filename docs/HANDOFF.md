@@ -519,6 +519,21 @@ answer to that).
 - Still to watch: the first run by cron (a second file in `gcrypt:nightly`), and that the token
   still works after 2026-12-30 (7 days). Not tried: a restore on a NEW machine, the PC copy.
 
+## Sync investigation: throttling and gaps (built 2026-12-23)
+- Throttling: no visible effect. Production passes on 21-23 December took about as long as the
+  request budget allows (19163 characters: 3:21:55 against a minimum of 3:21:43), 0 failed. This
+  does not prove there was no 429/5xx: a retry that succeeded left no trace. The `failed` character
+  runs 8 and 54 are `CancelledError` (probably a worker restart by a deploy, not checked in logs).
+- `ResilientTransport` now logs every retry (WARNING: path, status or error type, attempt, pause).
+  Look on the VM: `docker compose logs worker | grep Retrying` (logs rotate and are lost when the
+  container is recreated).
+- `scripts.find_gaps [--days N]` (read-only, default `STALE_AFTER_DAYS` = 2): never attempted,
+  not synced for N days (private and failing look the same), missing on raider.io. A character
+  without a score row is not a gap. On the VM, from `/opt/agent-hub`:
+  `docker compose run --rm --no-deps api python -m scripts.find_gaps`.
+- Open: one `raid_progress` run of the last 7 days is `failed`, the reason was not looked at.
+  The owner has not yet run `find_gaps` on production.
+
 ## Order agreed on 2026-12-23
 The owner wants to close all other open tasks BEFORE stage 16 (orchestrator), one per chat:
 trailing slash (above), backups off the VM, the rest of the sync investigation (throttling,
