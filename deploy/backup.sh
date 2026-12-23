@@ -6,8 +6,11 @@
 #
 # Files: $BACKUP_DIR/daily (kept 7 days), $BACKUP_DIR/weekly (the Sunday copy, kept 28 days).
 # Off the VM: if BACKUP_REMOTE is set in .env (an rclone destination, for example
-# `oci:agent-hub-backups`), the nightly file is copied there and files older than 35 days are
-# deleted from it. An error anywhere makes the script exit with a non-zero code.
+# `gcrypt:nightly`), the nightly file is copied there and files older than 35 days are deleted
+# from it. After a successful copy BACKUP_PING_URL (if set) is requested, so that an external
+# monitor notices a missing night. The local rotation runs BEFORE the copy: a broken remote must
+# not fill the disk. An error anywhere makes the script exit with a non-zero code.
+# Setup: docs/DEPLOY.md, section 4.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 umask 077
@@ -18,6 +21,8 @@ DAILY_KEEP_DAYS=7
 WEEKLY_KEEP_DAYS=28
 REMOTE_KEEP_DAYS=35
 SUNDAY=7 # `date +%u`: Monday is 1
+PING_TIMEOUT_SECONDS=10
+PING_RETRIES=3
 COMPOSE=(docker compose -f docker-compose.prod.yml)
 
 # Reads one variable from .env without sourcing the file (a password may contain `$` or `#`).
@@ -40,20 +45,27 @@ log "dump -> ${file}"
 mv "${file}.partial" "${file}"
 log "ok, $(du -h "${file}" | cut -f1)"
 
-if [[ "${LABEL}" == "nightly" ]]; then
-    if [[ "$(date +%u)" == "${SUNDAY}" ]]; then
-        cp "${file}" "${BACKUP_DIR}/weekly/"
-    fi
-
-    remote="$(env_value BACKUP_REMOTE)"
-    if [[ -n "${remote}" ]]; then
-        log "copy to ${remote}"
-        rclone copyto "${file}" "${remote}/$(basename "${file}")"
-        rclone delete "${remote}" --min-age "${REMOTE_KEEP_DAYS}d"
-    else
-        log "BACKUP_REMOTE is not set: the copy stays on the VM only"
-    fi
+if [[ "${LABEL}" == "nightly" && "$(date +%u)" == "${SUNDAY}" ]]; then
+    cp "${file}" "${BACKUP_DIR}/weekly/"
 fi
 
 find "${BACKUP_DIR}/daily" -name '*.dump' -mtime "+${DAILY_KEEP_DAYS}" -delete
 find "${BACKUP_DIR}/weekly" -name '*.dump' -mtime "+${WEEKLY_KEEP_DAYS}" -delete
+
+[[ "${LABEL}" == "nightly" ]] || exit 0
+
+remote="$(env_value BACKUP_REMOTE)"
+if [[ -z "${remote}" ]]; then
+    log "BACKUP_REMOTE is not set: the copy stays on the VM only"
+    exit 0
+fi
+log "copy to ${remote}"
+rclone copyto "${file}" "${remote}/$(basename "${file}")"
+rclone delete "${remote}" --min-age "${REMOTE_KEEP_DAYS}d"
+log "copied off the VM"
+
+ping_url="$(env_value BACKUP_PING_URL)"
+if [[ -n "${ping_url}" ]]; then
+    curl -fsS -m "${PING_TIMEOUT_SECONDS}" --retry "${PING_RETRIES}" -o /dev/null "${ping_url}"
+    log "monitor pinged"
+fi
