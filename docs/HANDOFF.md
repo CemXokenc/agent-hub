@@ -271,10 +271,7 @@ owner before writing):
   permissions of the bot there, Message Content Intent of the old application. After ~2026-12-27
   delete the old bot (`~/uawowguilds`, `~/uawowguilds.bak`, `~/old-crontab.bak`, `wowbot.service`)
   if all is well.
-- Not done (decided to postpone): a copy of the backups OFF the VM. For now copy
-  `~/backups/agent-hub/weekly` (or `daily`) to the PC with `scp` from time to time; rclone + Oracle
-  Object Storage is described in DEPLOY.md, section 4 (not tested). A failed nightly backup is
-  silent (look at backup.log): a monitor can come later.
+- A copy of the backups OFF the VM was postponed here; see "Backups off the VM" below.
 - Clock change: Ukraine moves the clock on the last Sunday of March (2027-03-28) and October:
   `docker compose restart worker` afterwards (arq reads the UTC offset at the start).
 
@@ -504,6 +501,20 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
 - Verified: ruff, mypy, 473 tests (also on the owner's machine), shellcheck, API + site behind
   Caddy 2.6.2; in production the owner checked the status codes (docs 200, sync-runs 404, POST
   405) and the site.
+
+## Backups off the VM (BUILT, not yet set up or verified on the VM)
+Decisions (approved): the VM pushes the nightly dump to Google Drive with rclone, encrypted
+(`crypt`), own OAuth client, scope `drive.file`; the PC copy is manual (`scp`). Rejected: Oracle
+Object Storage (same account as the VM), a scheduled pull from the PC (only runs while the PC is
+on). Accepted risk: whoever takes over the VM can delete the Drive copies too (the PC copy is the
+answer to that).
+- `backup.sh`: local rotation runs before the remote copy; `BACKUP_PING_URL` is requested only
+  after a successful copy (new variable: must be in `.env` on the VM before the deploy).
+- `setup-vm.sh` installs rclone 1.76.1 (release .deb, pinned sha256), not the old apt package.
+- Runbook: docs/DEPLOY.md, section 4.
+- Verified in a sandbox only: shellcheck, ruff, mypy, 473 tests; `backup.sh` with a fake `docker`, a real Postgres
+  and `crypt` over a local folder instead of Drive. Google Drive, the OAuth steps, the monitor and
+  the arm64 package are NOT verified.
 
 ## Order agreed on 2026-12-23
 The owner wants to close all other open tasks BEFORE stage 16 (orchestrator), one per chat:

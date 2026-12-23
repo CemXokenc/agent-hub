@@ -89,22 +89,66 @@ sudo install -m 644 deploy/agent-hub-backup.cron /etc/cron.d/agent-hub-backup   
 deploy/backup.sh                 # the first one by hand
 deploy/restore-check.sh          # proves that it can be restored (into a temporary database)
 ```
-Local: 7 daily + 4 weekly copies. A copy OFF the VM is required: set `BACKUP_REMOTE` in `.env` to
-an rclone destination (the nightly file is copied there, files older than 35 days are deleted).
-Oracle Object Storage (Always Free) with the instance principal needs no keys on the VM, but it
-needs a dynamic group and a policy that lets the VM write objects to the bucket; a sketch of
-the rclone remote (`rclone config`), to be checked against the Oracle and rclone docs:
+Local: 7 daily + 4 weekly copies. Off the VM: the nightly file goes to Google Drive, encrypted by
+rclone (`crypt`), and is kept there for 35 days.
+
+Before deploying the version that added `BACKUP_PING_URL`: add the line `BACKUP_PING_URL=` to
+`/opt/agent-hub/.env`, otherwise the deploy job is red.
+
+### 4.1 Once: an own Google OAuth client
+rclone's shared client is being retired in 2026. Follow "Making your own client_id" on
+https://rclone.org/drive/ with these differences:
+- add only the scope `https://www.googleapis.com/auth/drive.file` (rclone sees only its own files);
+- **publish the app** ("In production"). In "Testing" the token expires after 7 days. If the
+  publish button is greyed out, Google wants a home page and a privacy policy URL first.
+
+Keep the client id and secret in a password manager. With `drive.file` the files are visible only
+to the client that created them: a new client would not see the old backups.
+
+### 4.2 Once: rclone on the VM
+```bash
+sudo deploy/setup-vm.sh     # installs the pinned rclone; the other steps are already done
+rclone config               # as the deploy user, NOT with sudo (cron reads this user's config)
 ```
-[oci]
-type = oracleobjectstorage
-provider = instance_principal_auth
-namespace = <object storage namespace>
-compartment = <compartment OCID>
-region = eu-frankfurt-1
+1. `n`, name `gdrive`, type `drive`, own client id and secret, scope `drive.file`, the rest default.
+   Answer `n` to the web browser question: rclone prints a `rclone authorize ...` command. Run it on
+   the PC (`winget install Rclone.Rclone`), log in, paste the result back into the VM.
+2. `n`, name `gcrypt`, type `crypt`, remote `gdrive:agent-hub-backups`, encrypt file and directory
+   names (the defaults), then a password AND a second password (salt).
+
+**Save both passwords in a password manager, outside the VM.** Without them the copies are useless.
+`~/.config/rclone/rclone.conf` holds them (only obscured) and the token: keep it `chmod 600`.
+
+### 4.3 The monitor
+A failed backup is otherwise silent. Create a check on a "dead man's switch" service (for example
+healthchecks.io): period 1 day, grace a few hours, notification by email or Telegram.
+
+### 4.4 Switch it on and check
+In `/opt/agent-hub/.env`:
 ```
-Test it: `rclone lsd oci:`. Fallback without any cloud: pull `~/backups/agent-hub/weekly` to the PC
-with `scp` from time to time. A failed backup is silent: look at `~/backups/agent-hub/backup.log`.
-Disaster: `deploy/restore.sh <file> --wipe`, then `deploy/deploy.sh --no-git`.
+BACKUP_REMOTE=gcrypt:nightly
+BACKUP_PING_URL=<the URL of the check>
+```
+```bash
+deploy/backup.sh                       # ends with "monitor pinged"
+rclone ls gcrypt:nightly               # readable names
+rclone ls gdrive:agent-hub-backups     # encrypted names
+# the real proof: restore what was downloaded from Drive
+rclone copy gcrypt:nightly /tmp/from-drive
+deploy/restore-check.sh "$(ls -t /tmp/from-drive/*.dump | head -n 1)"
+rm -rf /tmp/from-drive
+```
+
+### 4.5 A second copy on the PC (by hand, now and then)
+PowerShell; `<VM_IP>` is the address of the VM. These files are NOT encrypted.
+```powershell
+scp -r ubuntu@<VM_IP>:backups/agent-hub/weekly "$HOME\agent-hub-backups"
+```
+
+### 4.6 The VM is lost
+On the new machine install rclone and create the same two remotes (same client id, same two
+passwords), then `rclone copy gcrypt:nightly ~/from-drive` and `deploy/restore.sh <file> --wipe`.
+`.env` is not in the backup: keep its secrets in the password manager too.
 
 ## 5. Updating and rollback
 CI deploys every green commit of `main` by itself (section 8). By hand:
