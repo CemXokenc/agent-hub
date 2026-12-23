@@ -271,7 +271,10 @@ owner before writing):
   permissions of the bot there, Message Content Intent of the old application. After ~2026-12-27
   delete the old bot (`~/uawowguilds`, `~/uawowguilds.bak`, `~/old-crontab.bak`, `wowbot.service`)
   if all is well.
-- A copy of the backups OFF the VM was postponed here; see "Backups off the VM" below.
+- Not done (decided to postpone): a copy of the backups OFF the VM. For now copy
+  `~/backups/agent-hub/weekly` (or `daily`) to the PC with `scp` from time to time; rclone + Oracle
+  Object Storage is described in DEPLOY.md, section 4 (not tested). A failed nightly backup is
+  silent (look at backup.log): a monitor can come later.
 - Clock change: Ukraine moves the clock on the last Sunday of March (2027-03-28) and October:
   `docker compose restart worker` afterwards (arq reads the UTC offset at the start).
 
@@ -493,52 +496,11 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
   No new dependency, no new setting.
 - `deploy.sh` recreates `caddy` when the Caddyfile differs from the one in the container.
 - Without Caddy (local run) the `API` link is a 404.
-- A trailing slash (`/api/guilds/`): the API redirected it to an address without `/api`. Caddy now
-  strips the slash before the proxy (`uri strip_suffix /`), so there is no redirect. One slash only:
-  `/api/guilds//` still redirects wrongly (accepted). No pytest covers the Caddyfile.
-  Checked with Caddy 2.6.2 in the sandbox and by the owner in production (200, no redirect).
+- Known: a URL with a trailing slash (`/api/guilds/`) is redirected without the `/api` prefix.
 - A rollback to an older image would expose that API without the rules (docs/DEPLOY.md, 9.4).
 - Verified: ruff, mypy, 473 tests (also on the owner's machine), shellcheck, API + site behind
   Caddy 2.6.2; in production the owner checked the status codes (docs 200, sync-runs 404, POST
   405) and the site.
-
-## Backups off the VM (DONE, 2026-12-23)
-Decisions (approved): the VM pushes the nightly dump to Google Drive with rclone, encrypted
-(`crypt`), own OAuth client, scope `drive.file`; the PC copy is manual (`scp`). Rejected: Oracle
-Object Storage (same account as the VM), a scheduled pull from the PC (only runs while the PC is
-on). Accepted risk: whoever takes over the VM can delete the Drive copies too (the PC copy is the
-answer to that).
-- `backup.sh`: local rotation runs before the remote copy; `BACKUP_PING_URL` is requested only
-  after a successful copy (new variable: must be in `.env` on the VM before the deploy).
-- `setup-vm.sh` installs rclone 1.76.1 (release .deb, pinned sha256), not the old apt package.
-- Runbook: docs/DEPLOY.md, section 4.
-- Set up on the VM and verified by hand: `backup.sh` copied the dump to Drive and pinged the
-  monitor (healthchecks.io); the copy downloaded from Drive passed `restore-check.sh` (105 guilds,
-  19614 characters, revision c1b9d98eecf1). The cron file is installed.
-- OAuth app: "In production", branding verification NOT passed and not needed.
-- Still to watch: the first run by cron (a second file in `gcrypt:nightly`), and that the token
-  still works after 2026-12-30 (7 days). Not tried: a restore on a NEW machine, the PC copy.
-
-## Sync investigation: throttling and gaps (built 2026-12-23)
-- Throttling: no visible effect. Production passes on 21-23 December took about as long as the
-  request budget allows (19163 characters: 3:21:55 against a minimum of 3:21:43), 0 failed. This
-  does not prove there was no 429/5xx: a retry that succeeded left no trace. The `failed` character
-  runs 8 and 54 are `CancelledError` (probably a worker restart by a deploy, not checked in logs).
-- `ResilientTransport` now logs every retry (WARNING: path, status or error type, attempt, pause).
-  Look on the VM: `docker compose logs worker | grep Retrying` (logs rotate and are lost when the
-  container is recreated).
-- `scripts.find_gaps [--days N]` (read-only, default `STALE_AFTER_DAYS` = 2): never attempted,
-  not synced for N days (private and failing look the same), missing on raider.io. A character
-  without a score row is not a gap. On the VM, from `/opt/agent-hub`:
-  `docker compose run --rm --no-deps api python -m scripts.find_gaps`.
-- Open: one `raid_progress` run of the last 7 days is `failed`, the reason was not looked at.
-  The owner has not yet run `find_gaps` on production.
-
-## Order agreed on 2026-12-23
-The owner wants to close all other open tasks BEFORE stage 16 (orchestrator), one per chat:
-trailing slash (above), backups off the VM, the rest of the sync investigation (throttling,
-gap script), all raids in `/guilds`, adding WoW Forever guilds to the database (only retail
-guilds are there now), and the other open points of this file.
 
 ## Assistant platform plan (agreed in stage 15, built from stage 16)
 - Three layers: REST API (the single data contract) / orchestrator (separate service,
