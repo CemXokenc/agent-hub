@@ -183,3 +183,17 @@ async def test_every_attempt_counts_against_the_rate_limit() -> None:
 
     # the retry is a second request, so the limiter (1 per 100 s) made it wait
     assert 100.0 in fake.sleeps
+
+
+async def test_logs_every_retry_without_the_query(caplog: pytest.LogCaptureFixture) -> None:
+    fake = FakeTime()
+    script = Script(429, httpx.ConnectError("boom"), 200)
+
+    async with make_client(script, fake) as client:
+        await client.get("/characters/profile?name=Someone")
+
+    messages = [record.getMessage() for record in caplog.records]
+    assert len(messages) == 2
+    assert "/characters/profile after status 429 (attempt 1 of 4)" in messages[0]
+    assert "after ConnectError (attempt 2 of 4)" in messages[1]
+    assert not any("Someone" in message for message in messages)

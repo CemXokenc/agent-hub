@@ -8,6 +8,7 @@ and a hard cap on requests per time window so raider.io does not ban us.
 """
 
 import asyncio
+import logging
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Sequence
@@ -19,6 +20,8 @@ from app.integrations.constants import (
     RETRY_DELAYS_SECONDS,
     RETRY_STATUSES,
 )
+
+logger = logging.getLogger(__name__)
 
 # Clock and sleep are injectable so tests can run instantly with a fake clock.
 Clock = Callable[[], float]
@@ -87,18 +90,33 @@ class ResilientTransport(httpx.AsyncBaseTransport):
             await self._limiter.acquire()  # every attempt counts against the limit
             try:
                 response = await self._inner.handle_async_request(request)
-            except httpx.TransportError:  # network error, timeout, ...
+            except httpx.TransportError as error:  # network error, timeout, ...
                 if is_last:
                     raise
-                await self._sleep(self._delay(attempt, None))
+                delay = self._delay(attempt, None)
+                self._log_retry(request, type(error).__name__, attempt, delay)
+                await self._sleep(delay)
                 continue
 
             if is_last or response.status_code not in RETRY_STATUSES:
                 return response  # success, or a failure we should not retry (e.g. 404)
             delay = self._delay(attempt, response)
+            self._log_retry(request, f"status {response.status_code}", attempt, delay)
             await response.aclose()  # release the connection of the discarded response
             await self._sleep(delay)
         raise AssertionError("unreachable")  # the loop always returns or raises
+
+    def _log_retry(self, request: httpx.Request, reason: str, attempt: int, delay: float) -> None:
+        """Without this a retry that succeeds leaves no trace, so throttling stays invisible."""
+        # The path only: the query string adds nothing needed to spot throttling.
+        logger.warning(
+            "Retrying %s after %s (attempt %d of %d), waiting %.0f s",
+            request.url.path,
+            reason,
+            attempt,
+            self._max_attempts,
+            delay,
+        )
 
     def _delay(self, attempt: int, response: httpx.Response | None) -> float:
         """Pause before the next attempt: the server's Retry-After if given, else our schedule."""
