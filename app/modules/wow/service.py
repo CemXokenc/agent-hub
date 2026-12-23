@@ -7,9 +7,10 @@ so several service calls can be combined into a single transaction.
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import ColumnElement, and_, case, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -284,6 +285,62 @@ async def list_characters_to_sync(
         )
     result = await session.execute(query.order_by(*queue_order).limit(limit))
     return list(result.scalars())
+
+
+@dataclass(frozen=True)
+class CharacterGap:
+    total: int
+    examples: list[Character]
+
+
+@dataclass(frozen=True)
+class CharacterGaps:
+    never_attempted: CharacterGap
+    stale: CharacterGap
+    missing: CharacterGap
+
+
+async def find_character_gaps(
+    session: AsyncSession,
+    *,
+    game_versions: Collection[str],
+    stale_before: datetime,
+    examples_limit: int,
+) -> CharacterGaps:
+    """Characters of the sync queue whose data did not arrive. Read-only.
+
+    never_attempted: added before `stale_before` and never taken from the queue.
+    stale: attempted, not missing, but no successful sync since `stale_before` (or never one).
+    Private profiles end up here too: the stored columns do not tell them from failures.
+    missing: raider.io does not know the character, however long ago it said so.
+
+    A character without a score row is not a gap: none is stored when all scores are zero.
+    """
+    # A character never synced successfully counts from the day it was added.
+    fresh_as_of = func.coalesce(Character.last_synced_at, Character.created_at)
+
+    async def gap(*conditions: ColumnElement[bool]) -> CharacterGap:
+        where = (Character.game_version.in_(game_versions), NOT_RENAMED, *conditions)
+        total = await session.scalar(select(func.count()).select_from(Character).where(*where))
+        examples = await session.scalars(
+            select(Character)
+            .where(*where)
+            .order_by(Character.last_synced_at.asc().nulls_first(), Character.id)
+            .limit(examples_limit)
+        )
+        return CharacterGap(total=total or 0, examples=list(examples))
+
+    return CharacterGaps(
+        never_attempted=await gap(
+            Character.sync_attempted_at.is_(None), Character.created_at < stale_before
+        ),
+        stale=await gap(
+            Character.sync_attempted_at.is_not(None),
+            Character.missing_since.is_(None),
+            fresh_as_of < stale_before,
+        ),
+        missing=await gap(Character.missing_since.is_not(None)),
+    )
 
 
 async def get_current_season(session: AsyncSession, *, game_version: str) -> Season | None:

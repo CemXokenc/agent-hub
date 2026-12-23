@@ -38,6 +38,11 @@ CHARACTERS_BATCH_LIMIT = 500  # characters per run of the sync scripts, unless t
 CHARACTER_BATCH_SIZE = 1000  # characters per INSERT (asyncpg allows 32767 parameters, 7 per row)
 ERROR_TEXT_LIMIT = 500  # how much of an error text is kept in sync_runs.details
 
+# The gap report (scripts.find_gaps). There are three passes a day, so two days without a
+# successful sync is worth a look.
+STALE_AFTER_DAYS = 2
+GAP_EXAMPLES_LIMIT = 20  # characters printed per kind of gap
+
 # Sync runs: what a run was for (sync_runs.kind).
 SYNC_KIND_GUILDS = "guilds"
 SYNC_KIND_CHARACTERS = "characters"
