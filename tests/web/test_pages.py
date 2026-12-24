@@ -264,6 +264,7 @@ async def test_uwf_views_follow_the_rules_of_the_bots() -> None:
         "<strong>First</strong>"
     )
     assert cells_after(stats.text, "Old") == ["1", "2"]  # best place 1, two entries
+    assert "Cutting Edges</th>" in stats.text
     assert "Nothing found." in nothing.text
 
 
