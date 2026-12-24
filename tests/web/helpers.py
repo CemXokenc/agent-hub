@@ -39,6 +39,32 @@ def routes(table: dict[str, Any]) -> Handler:
     return handler
 
 
+def with_guild_lists(handler: Handler, *, guilds: Any = (), rows: Any = ()) -> Handler:
+    """`handler` plus the two lists behind the guild filter of /wow/rank."""
+    lists = {"/guilds": list(guilds), "/raids/progress": progress(*rows)}
+
+    def wrapped(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        return httpx.Response(200, json=lists[path]) if path in lists else handler(request)
+
+    return wrapped
+
+
+def guild(name: str, realm_slug: str = "tarren-mill", **fields: Any) -> dict[str, Any]:
+    row = {
+        "id": 1,
+        "game_version": "retail",
+        "region": "eu",
+        "realm_slug": realm_slug,
+        "name": name,
+        "is_tracked": True,
+        "last_synced_at": None,
+        "created_at": "2026-12-01T00:00:00Z",
+        "updated_at": "2026-12-01T00:00:00Z",
+    }
+    return {**row, **fields}
+
+
 def progress_row(**fields: Any) -> dict[str, Any]:
     row = {
         "guild_name": "Grim",
