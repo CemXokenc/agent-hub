@@ -29,7 +29,7 @@ the database: both talk to the REST API through app/clients/.
 | Use cases: all syncing | app/modules/wow/sync.py |
 | /rank and /tournament queries | app/modules/wow/ranking.py, specs.py |
 | Game week start (weekly reset per region) | app/modules/wow/weeks.py |
-| Raid progress | app/modules/wow/raid_progress.py, raids.py |
+| Raid progress | app/modules/wow/raid_progress.py, raids.py; history: backfill and recheck in sync.py, scripts/backfill_raid_history.py, scripts/recheck_raid_history.py |
 | UWF history (entered by hand) | app/modules/wow/uwf.py; the guild tables built from it (placements, medal table, statistics: pure, shared by the site and both bots) app/modules/wow/uwf_views.py |
 | Links to raider.io pages (pure) | app/modules/wow/raider_io_links.py |
 | Realm slugs and display names | app/modules/wow/utils.py, realms.py |

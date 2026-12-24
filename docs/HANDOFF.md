@@ -514,11 +514,15 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
   current one, last), each with its season end per region (from `raiding/static-data`). Awakened
   and small raids are left out. `guilds/profile` needs the raid slugs in the fields to answer for
   old raids.
+- Manaforge Omega ends with the Midnight pre-patch (EU 2026-01-21 04:00, US 2026-01-20 15:00 UTC),
+  not with raider.io's `ends` (the Midnight launch). The hours are the weekly reset (our assumption).
+- World rank of a finished raid: stored as raider.io gives it, even when the guild has later kills
+  (owner's choice: filled fields over exact order). It can rank a guild above one that was stronger
+  within the season, only among equal progress.
 - Worker (`sync_raid_progress`): the current raid only, nothing after its season ends.
 - `scripts/backfill_raid_history.py`: finished raids, once. Counts only kills with
   `raid_encounters` `defeatedAt` before the season end (mythic, else heroic, else normal); never
-  changes an existing row, so the owner's manual corrections stay. World rank is stored only
-  without later kills on that difficulty. Run it again for new guilds, failures and after a season
+  changes an existing row, so the owner's manual corrections stay. Run it again for new guilds, failures and after a season
   ends. Kills between the last worker run and the season end are not added to an existing row.
 - The rows synced without the cut-off were deleted once (local and prod) before the backfill.
   Never delete them in bulk again: it would drop the manual corrections.
@@ -586,13 +590,18 @@ Replaces what stages 14 and 15c say about `top`, `limit`, `rio` and the minimal 
 - Known limit: `/guilds` still fetches at most 200 guilds (105 now).
 - Not measured: the speed of the ranking pages on the full data.
 
-## Found by the owner after it (NOT fixed, the next task)
-- `/guilds` for Manaforge Omega lists kills made after the season: e.g. Arey (rank 1986), Viysko
-  NightElfiyske (2113), Pray for Ukraine (2662). Cause: its `ends` in raids.py is 2026-03-02 (the
-  Midnight launch), but Cutting Edge ended with the pre-patch, 2026-01-20 (US; EU presumably the
-  next day, check). Other raids look right to the owner. Changing the date is not enough: the
-  backfill never changes an existing row, so the wrong rows must be removed and loaded again
-  without losing manual corrections. Partial progress rows may be wrong too.
+## Manaforge Omega late kills (code DONE, NOT yet run on production)
+- `scripts/recheck_raid_history.py` (use case `recheck_raid_history` in sync.py): brings the stored
+  rows of ALL finished raids to the current rules (season end, rank). Dry run by default,
+  `--apply` writes. A row is rewritten or deleted only when it equals what the OLD rules give
+  (`PREVIOUS_ENDS` in raids.py, no rank with later kills); otherwise it is reported as KEEP (manual
+  edit, or raider.io changed since the backfill) and left alone. Check KEEP lines by hand: they may
+  still hold late kills. `PREVIOUS_ENDS` and the script can be removed after the production run.
+- To run: deploy, `deploy/backup.sh`, dry run, review, `--apply`; from `/opt/agent-hub`, outside the
+  worker's jobs (12:30-14:30 or 18:00-20:00):
+  `docker compose run --rm --no-deps api python -m scripts.recheck_raid_history [--apply]`.
+
+## To do by hand
 - UWF Midnight season 2: add Arey (Terokkar EU, 8/8 M, rank 1659, 478 pulls) by hand. Only
   /guilds updates itself; /uwf is filled by hand (see the backlog item about filling it).
 
