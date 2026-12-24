@@ -362,7 +362,7 @@ What was built (commits: refactor, feat(web) skeleton, feat(web) pages, chore(de
 - Guilds: raid tabs (newest first) + a search box that filters the progress table INSIDE the web
   app (no API change; a guild without a progress row cannot be found; the place number stays the
   place in the whole ranking) + polling `every 60s` of the table only.
-- Rank: top, class, spec (a select that follows the class, see the polish), role, rating from, guilds (text, as in the
+- Rank: top, class, spec and role (checkboxes, see "/rank multi-select"), rating from, guilds (text, as in the
   bots: `all`, names with commas, `none`). Tournament: format + top. UWF: results / champions /
   statistics, filter by expansion (the same rules as the bots; logic in `app/web/uwf.py`).
 - Security headers on every answer (nosniff, X-Frame-Options DENY, Referrer-Policy); Caddy adds
@@ -408,7 +408,7 @@ against the real rendered page in jsdom (class change: the spec list, disabled s
 spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layout, the pager), a phone.
 1. /wow/tournament: with 4 blocks the grid is `cards cards-4` = 2x2 (one column under 36rem); with
    3 blocks it stays one row. The row text (name, spec + class) has the colour of the class.
-2. /wow/rank: Spec is a `<select>` rendered for the chosen class (disabled without a class).
+2. (Selects replaced later, see "/rank multi-select".) /wow/rank: Spec is a `<select>` rendered for the chosen class (disabled without a class).
    `static/rank.js` (the FIRST own JS of the project, ~20 lines, no dependencies) rebuilds it when the
    class changes, from `data-specs` (all classes and their specs, a SINGLE-quoted attribute: `tojson`
    does not escape double quotes, a double-quoted attribute would break). Without JS the form still
@@ -479,15 +479,25 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
   each raid; `/guilds/boss-kill` (guild, raid, boss, difficulty) has `kill.defeatedAt`; awakened
   raids have their own slugs. To check: that `ends` is the end of the season, that old kills are
   returned, where pulls and world rank come from. Its own chat.
-- /rank filters, class and spec: checkboxes instead of selects. Order: roles, which narrow the
-  classes, which narrow the specs (several may be chosen). Needs JavaScript; the site first; decide
-  whether and how the Discord and Telegram bots get it (the API takes one class / spec / role today,
-  not checked).
+- /rank checkbox filters (API + site): see "/rank multi-select". The bots keep one class / spec /
+  role (owner's choice).
 - /rank filter, guilds: no free text. A list to pick from by click, filtered while typing
   (JavaScript) and browsable without typing; sorted by the guilds' raid progress; 5 visible at a
   time. To settle: which raid's progress sorts it, where guilds without progress go, the bots.
 - Help texts: DONE for both bots. Open: the same line in the site footer (not decided); when the
   agent exists (stage 16), explain how to use the bot without commands.
+
+## /rank multi-select (code done, not yet checked by the owner)
+- `class_name`, `spec`, `role` of `GET /characters/ranking` are repeatable. Values of one filter
+  mean "any"; the filters narrow each other. A spec is `Class:Spec` (bare name only with one
+  class); a class without a chosen spec takes part with all its specs. `role=all` = no filter.
+- Sorted by the BEST of the matching scores (no spec or role: overall). The weekly gain uses the
+  same expression on the history. Logic: `rank_filters.py` (pure), SQL: `ranking._score_of`.
+- Site order: classes, specs, roles (this replaced "roles first"). All specs are in the HTML,
+  `rank.js` shows those of the chosen classes and disables roles that nothing chosen has.
+- Bots: unchanged behaviour, they send one value. Telegram could get `class=mage,warrior`;
+  Discord slash commands would need their own design.
+- Not measured: speed of the multi-column sort (the index serves only a plain `score_all`).
 
 ## Site header and public API (DONE, checked by the owner in production, Dec 2026)
 - Header: main row Home (`/`, later the chat) / WoW (`/wow`) / API (`/api`) on every page; the WoW

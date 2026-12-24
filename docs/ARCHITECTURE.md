@@ -27,7 +27,7 @@ the database: both talk to the REST API through app/clients/.
 | HTTP endpoints | app/modules/wow/router.py |
 | Queries and writes (no commit) | app/modules/wow/service.py |
 | Use cases: all syncing | app/modules/wow/sync.py |
-| /rank and /tournament queries | app/modules/wow/ranking.py, specs.py |
+| /rank and /tournament queries | app/modules/wow/ranking.py, rank_filters.py (class/spec/role selection), specs.py |
 | Game week start (weekly reset per region) | app/modules/wow/weeks.py |
 | Raid progress | app/modules/wow/raid_progress.py, raids.py; history: backfill in sync.py, scripts/backfill_raid_history.py |
 | UWF history (entered by hand) | app/modules/wow/uwf.py; the guild tables built from it (placements, medal table, statistics: pure, shared by the site and both bots) app/modules/wow/uwf_views.py |
@@ -66,7 +66,7 @@ the database: both talk to the REST API through app/clients/.
   by tests/web/test_site_rules.py.
 - Website: the server always renders the WHOLE page; htmx swaps a part (`hx-select` + `hx-target`).
   So there are no partial templates and every page works without JavaScript (static/rank.js, the
-  list of specs that follows the class, only improves one form). Every query string
+  spec and role boxes that follow the chosen classes, only improves one form). Every query string
   is checked in forms.py before it reaches the API and the cache (the cache is bounded).
 - Long lists: the API pages them (`limit`/`offset`). The bots fetch a `/rank` page on each click
   (`Reply.load_page`); the page size (`RANKING_DEFAULT_LIMIT`) must not exceed the bots' MAX_LINES.
