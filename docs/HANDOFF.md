@@ -582,20 +582,23 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   how often newcomers write not by the template; if often, loosen the match first.
 
 ## /rank guild list (site; BUILT, waiting for the owner's check)
-- `/wow/rank` has checkboxes instead of the text field: 5 rows visible and a scroll; search while
-  typing, a "Selected" line and the limit of 10 names need `rank.js` (without it the list works).
+- `/wow/rank`: the guild field has a dropdown (`rank.js`): 5 rows visible and a scroll, search by
+  any part of the name (the text after the last comma), a click or Enter adds the guild to the field.
+  The value stays `guilds=A, B` as before, names can be typed by hand, and without JavaScript it is
+  a plain text field. Checkboxes were built first and rejected by the owner.
+- A guild is removed by editing the text (or Reset). Chips with a cross were not asked for.
 - Order: progress in the CURRENT raid (the order of `/wow/guilds`), then the other guilds by name.
   Early in a new raid most guilds are in the second part (no fallback to the previous raid).
 - One option per guild NAME, with all its realms and the best progress: the API filters by name.
   Picking one of two namesakes needs an API change (not done).
-- "No guild" is the first row; nothing checked means all. A chosen name that is not in the list
-  (old link) is shown first, checked. Old `?guilds=A,B,none` links work; pager links use that form.
+- "No guild" (`none`) is the first row; an empty field means all. Chosen names are not offered
+  again; at 10 names the list stays closed.
 - Logic: `app/modules/wow/guild_options.py` (pure, meant to be reused by the bots). Data:
   `GET /guilds?game_version=retail` (at most 200, 105 now) and `GET /raids/progress`. No API change,
   no new dependency.
-- Verified: ruff, mypy, 511 tests on a real Postgres 16, search / selection / limit / layout at
+- Verified: ruff, mypy, 510 tests on a real Postgres 16, dropdown / search / adding / limit / layout at
   390 px in headless Chromium on fake data. Not verified: a real phone, the real 105 guilds.
-- Later, own task: Discord autocomplete on the last name of `guilds` (25 choices, 100 characters per
+- Later, own task: Discord autocomplete on the last name of `guilds` (same idea) (25 choices, 100 characters per
   value). Telegram stays text (buttons would need state).
 
 ## Pagination instead of `top` / `limit` (DONE, checked by the owner: both bots and the site)
