@@ -265,15 +265,14 @@ owner before writing):
   recreated. Pasting many commands into the SSH terminal at once can mangle them. In PowerShell
   5.1 avoid nested quotes in `sh -c`.
 - STILL TO WATCH (not yet seen): the first scheduled runs of the worker (`sync_characters_1430`
-  etc.: `docker compose logs worker`), the first nightly backup at 03:10
-  (`~/backups/agent-hub/backup.log`), the role request in a real Discord server and the
+  etc.: `docker compose logs worker`), the role request in a real Discord server and the
   permissions of the bot there, Message Content Intent of the old application. After ~2026-12-27
   delete the old bot (`~/uawowguilds`, `~/uawowguilds.bak`, `~/old-crontab.bak`, `wowbot.service`)
   if all is well.
-- Backups OFF the VM work (the owner saw it in backup.log): `deploy/backup.sh` copies the nightly
+- Backups OFF the VM work (backup.log, first seen 2026-12-24 03:10): `deploy/backup.sh` copies the nightly
   dump to Google Drive with rclone (`crypt`), kept for 35 days; setup in DEPLOY.md, section 4.
-  A missed night is noticed only if `BACKUP_PING_URL` points to an external monitor (not
-  confirmed on the VM). A restore from the Drive copy is not confirmed either.
+  The external monitor (`BACKUP_PING_URL`) is pinged after the copy; its alert on a missed night
+  is not tested. A restore from the Drive copy is not confirmed.
 - Clock change: Ukraine moves the clock on the last Sunday of March (2027-03-28) and October:
   `docker compose restart worker` afterwards (arq reads the UTC offset at the start).
 
