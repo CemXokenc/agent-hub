@@ -138,7 +138,7 @@ async def test_rank_sends_the_filters_in_the_form_the_api_expects() -> None:
         body = {"season": "s", "total": 1, "cutoffs": {"eu": 3200.0}, "entries": [ranked("Aaa")]}
         return httpx.Response(200, json=body)
 
-    params = {"class": " mage ", "spec": "FROST", "role": "dps", "rio": "0", "top": "5",
+    params = {"class": " mage ", "spec": "FROST", "role": "dps", "page": "1",
               "guilds": "Фортеця, none, all"}  # fmt: skip
     async with site_for(handler) as site:
         response = await site.get("/wow/rank", params=params)
@@ -148,7 +148,7 @@ async def test_rank_sends_the_filters_in_the_form_the_api_expects() -> None:
     assert sent["guildless"] == "true"
     assert sent["class_name"] == "Mage"
     assert sent["spec"] == "Frost"
-    assert (sent["role"], sent["min_score"], sent["limit"]) == ("dps", "0", "5")
+    assert (sent["role"], sent["limit"], sent["offset"]) == ("dps", "20", "0")
     assert "<strong>Aaa</strong>" in response.text
     assert "EU 3200" in response.text
 
@@ -159,8 +159,6 @@ async def test_rank_sends_the_filters_in_the_form_the_api_expects() -> None:
         ({"spec": "Frost"}, "Choose a class to filter by a spec."),
         ({"class": "Death Knight", "spec": "Holy"}, "Death Knight has no spec 'Holy'."),
         ({"class": "<jedi>"}, "Unknown class '<jedi>'."),
-        ({"top": "999"}, "Top must be from 1 to 50."),
-        ({"rio": "abc"}, "Minimal rating must be a whole number."),
         ({"role": "bard"}, "Role must be one of"),
     ],
 )
@@ -187,6 +185,32 @@ async def test_rank_shows_what_the_api_explains() -> None:
     assert "unknown season 'x'" in html.unescape(response.text)
 
 
+@pytest.mark.parametrize(
+    ("asked", "shown", "offsets"), [("2", 2, ["20"]), ("99", 3, ["1960", "40"])]
+)
+async def test_the_rank_page_is_paged_and_keeps_the_filters(
+    asked: str, shown: int, offsets: list[str]
+) -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        offset = request.url.params["offset"]
+        seen.append(offset)
+        entries = [ranked("Aaa")] if int(offset) < 45 else []  # 45 characters: 3 pages
+        body = {"season": "s", "total": 45, "cutoffs": {}, "entries": entries}
+        return httpx.Response(200, json=body)
+
+    async with site_for(handler) as site:
+        response = await site.get("/wow/rank", params={"role": "dps", "page": asked})
+
+    text = html.unescape(response.text)
+    assert seen == offsets  # a page beyond the end asks again for the last one
+    assert f"Page {shown} of 3" in text
+    assert f'<td class="num">{(shown - 1) * 20 + 1}</td>' in text
+    previous = "&page=2" if shown == 3 else ""  # the first page has no `page`
+    assert f'href="/wow/rank?role=dps{previous}"' in text
+
+
 async def test_tournament_lists_the_categories_that_have_players() -> None:
     body = {
         "season": "s",
@@ -197,7 +221,7 @@ async def test_tournament_lists_the_categories_that_have_players() -> None:
         ],
     }
     async with site_for(routes({"/tournament": body})) as site:
-        response = await site.get("/wow/tournament", params={"format": "nonsense", "top": "x"})
+        response = await site.get("/wow/tournament", params={"format": "nonsense"})
 
     assert "<h2>Healers</h2>" in response.text
     assert "<h2>Tanks</h2>" not in response.text
@@ -267,7 +291,7 @@ async def test_the_pages_work_with_the_real_api(client: AsyncClient, session: As
 
     async with site_over(client) as site:
         guilds = await site.get("/wow/guilds")
-        rank = await site.get("/wow/rank", params={"rio": "0"})
+        rank = await site.get("/wow/rank")
         tournament = await site.get("/wow/tournament")
         uwf = await site.get("/wow/uwf")
 
@@ -294,7 +318,7 @@ async def test_the_rank_page_shows_the_weekly_gain(
     await session.commit()
 
     async with site_over(client) as site:
-        rank = await site.get("/wow/rank", params={"rio": "0"})
+        rank = await site.get("/wow/rank")
 
     assert '3054.2 <span class="muted">(+54.2)</span>' in rank.text
 
@@ -396,7 +420,7 @@ async def test_the_rank_form_has_a_reset_link_and_loads_its_script() -> None:
         "/characters/ranking": {"season": None, "total": 0, "cutoffs": {}, "entries": []}
     }
     async with site_for(routes(table)) as site:
-        response = await site.get("/wow/rank", params={"top": "7"})
+        response = await site.get("/wow/rank", params={"role": "dps"})
         script = await site.get("/static/rank.js")
 
     assert '<a class="button" href="/wow/rank">Reset</a>' in response.text

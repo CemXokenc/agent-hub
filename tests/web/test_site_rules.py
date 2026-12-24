@@ -11,7 +11,6 @@ def test_the_decisions_copied_from_the_bots_are_still_equal() -> None:
     assert web.TOURNAMENT_GUILD.region == bots.TOURNAMENT_GUILD.region
     assert web.TOURNAMENT_GUILD.realm == bots.TOURNAMENT_GUILD.realm
     assert web.TOURNAMENT_GUILD.name == bots.TOURNAMENT_GUILD.name
-    assert web.RANK_DEFAULT_MIN_SCORE == bots.RANK_DEFAULT_MIN_SCORE
     assert web.ALL_GUILDS_WORD == bots.ALL_GUILDS_WORD
     assert web.NO_GUILD_WORD == bots.NO_GUILD_WORD
     assert web.TOP_MARKER == bots.TOP_MARKER

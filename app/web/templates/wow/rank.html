@@ -6,9 +6,6 @@
 <form id="rank-form" class="filters" method="get" action="/wow/rank" hx-get="/wow/rank"
       hx-trigger="submit, change" hx-target="#results" hx-select="#results" hx-swap="outerHTML"
       hx-push-url="true">
-  <label>Top
-    <input type="number" name="top" value="{{ query.top }}" min="1" max="{{ max_top }}">
-  </label>
   <label>Class
     <select name="class">
       <option value="">Any</option>
@@ -26,9 +23,6 @@
       {% for role in roles %}<option{% if role == query.role %} selected{% endif %}>{{ role }}</option>{% endfor %}
     </select>
   </label>
-  <label>Rating from
-    <input type="number" name="rio" value="{{ query.min_score }}" min="0" max="5000">
-  </label>
   <label class="wide">Guilds
     <input type="text" name="guilds" value="{{ query.guilds_text }}" maxlength="500"
            placeholder="all, or names separated by commas (none = no guild)">
@@ -37,11 +31,11 @@
   <a class="button" href="/wow/rank">Reset</a>
 </form>
 
-<div id="results">
+<div id="results" hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true">
   {% if errors %}
   <ul class="errors">{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
   {% elif result is none or not result.entries %}
-  <p class="empty">Nothing found. Check the guild names or lower the minimal rating.</p>
+  <p class="empty">Nothing found. Check the guild names and the filters.</p>
   {% else %}
   <div class="table-wrap">
     <table>
@@ -52,7 +46,7 @@
       <tbody>
         {% for entry in result.entries %}
         <tr class="{{ entry.class_name | class_css }}">
-          <td class="num">{{ loop.index }}</td>
+          <td class="num">{{ first_number + loop.index0 }}</td>
           <td class="who"><a class="raider-io" href="{{ character_url(entry.region, entry.realm_slug, entry.name) }}"><strong>{{ entry.name }}</strong></a></td>
           <td class="who">{{ [entry.active_spec, entry.class_name] | select | join(" ") }}</td>
           <td>{{ entry.guild_name if entry.guild_name else "no guild" }}</td>
@@ -63,8 +57,19 @@
       </tbody>
     </table>
   </div>
+  {% if pages > 1 %}
+  <nav class="pager" aria-label="Pages">
+    {% for label, url in [("⇤ First", first_url), ("← Previous", prev_url)] %}
+    {% if url %}<a href="{{ url }}" hx-get="{{ url }}">{{ label }}</a>{% else %}<span class="muted">{{ label }}</span>{% endif %}
+    {% endfor %}
+    <span>Page {{ page }} of {{ pages }}</span>
+    {% for label, url in [("Next →", next_url), ("Last ⇥", last_url)] %}
+    {% if url %}<a href="{{ url }}" hx-get="{{ url }}">{{ label }}</a>{% else %}<span class="muted">{{ label }}</span>{% endif %}
+    {% endfor %}
+  </nav>
+  {% endif %}
   <p class="note">
-    {% if result.total > result.entries | length %}Showing {{ result.entries | length }} of {{ result.total }} · {% endif %}
+    {{ result.total }} {{ "character" if result.total == 1 else "characters" }} ·
     {{ result.season }} · {{ top_marker }} top 0.1% by overall rating{% if cutoffs %}: {{ cutoffs }}{% endif %}
     · {{ silver_marker }} top 1%{% if silver_cutoffs %}: {{ silver_cutoffs }}{% endif %}
   </p>

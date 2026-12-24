@@ -71,10 +71,10 @@ class CachedApi:
         class_name: str | None,
         spec: str | None,
         role: str,
-        min_score: int,
         limit: int,
+        offset: int = 0,
     ) -> RankingRead:
-        key = ("ranking", tuple(guilds), guildless, class_name, spec, role, min_score, limit)
+        key = ("ranking", tuple(guilds), guildless, class_name, spec, role, limit, offset)
         return await self._cached(
             key,
             lambda: self._api.ranking(
@@ -83,15 +83,15 @@ class CachedApi:
                 class_name=class_name,
                 spec=spec,
                 role=role,
-                min_score=min_score,
                 limit=limit,
+                offset=offset,
             ),
         )
 
     async def tournament(
-        self, *, region: str, realm: str, guild: str, tournament_format: str, top: int
+        self, *, region: str, realm: str, guild: str, tournament_format: str
     ) -> TournamentRead:
-        key = ("tournament", region, realm, guild, tournament_format, top)
+        key = ("tournament", region, realm, guild, tournament_format)
         return await self._cached(
             key,
             lambda: self._api.tournament(
@@ -99,6 +99,5 @@ class CachedApi:
                 realm=realm,
                 guild=guild,
                 tournament_format=tournament_format,
-                top=top,
             ),
         )

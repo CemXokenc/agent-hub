@@ -3,12 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.modules.wow.constants import (
-    MAX_SCORE_FILTER,
-    RANKING_MAX_LIMIT,
-    TOURNAMENT_DEFAULT_TOP,
-    TOURNAMENT_MAX_TOP,
-)
+from app.modules.wow.constants import RANKING_DEFAULT_LIMIT
 
 WEB_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = WEB_DIR / "templates"
@@ -41,15 +36,12 @@ CACHE_MAX_ENTRIES = 256
 # inside the raid window, so a shorter period would show nothing new).
 GUILDS_POLL_SECONDS = 60
 GUILDS_PAGE_SIZE = 20  # guilds on one page; `all=1` shows the whole list
-GUILDS_PAGE_DIGITS = 4  # a `page` longer than this is not a page number
+PAGE_DIGITS = 4  # a `page` longer than this is not a page number
 GUILDS_LIMIT = 200  # what the API gives at most; there are about a hundred tracked guilds
 GUILD_SEARCH_MAX_LENGTH = 100
 
 # /wow/rank
-RANK_DEFAULT_TOP = 25
-RANK_MAX_TOP = RANKING_MAX_LIMIT
-RANK_DEFAULT_MIN_SCORE = 2000
-RANK_MAX_MIN_SCORE = MAX_SCORE_FILTER
+RANK_PAGE_SIZE = RANKING_DEFAULT_LIMIT
 RANK_ROLES = ("all", "dps", "healer", "tank")
 RANK_DEFAULT_ROLE = "all"
 RANK_MAX_GUILDS = 10  # names in the `guilds` field
@@ -64,8 +56,6 @@ TOURNAMENT_FORMATS = {
     "three_roles": "Tank / Healer / DPS",
     "four_roles": "Tank / Healer / Melee DPS / Ranged DPS",
 }
-TOURNAMENT_DEFAULT_TOP_SHOWN = TOURNAMENT_DEFAULT_TOP
-TOURNAMENT_MAX_TOP_SHOWN = TOURNAMENT_MAX_TOP
 TOURNAMENT_CATEGORY_LABELS = {
     "tank": "Tanks",
     "healer": "Healers",

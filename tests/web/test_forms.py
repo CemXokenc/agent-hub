@@ -1,5 +1,7 @@
 """Reading the query strings: a wrong value becomes a sentence and a default, never an error."""
 
+import pytest
+
 from app.web.forms import (
     parse_guild_page,
     parse_guild_search,
@@ -12,7 +14,7 @@ from app.web.forms import (
 def test_the_rank_query_has_the_defaults_of_the_bots() -> None:
     query = parse_rank_query({})
 
-    assert (query.top, query.min_score, query.role) == (25, 2000, "all")
+    assert (query.page, query.role) == (1, "all")
     assert query.class_name is None
     assert query.guilds_text == "all"
     assert query.guild_names == ()
@@ -42,9 +44,14 @@ def test_the_class_and_the_spec_are_written_as_the_api_spells_them() -> None:
     assert query.errors == ()
 
 
-def test_a_wrong_tournament_query_falls_back_to_the_defaults() -> None:
-    assert parse_tournament_query({"format": "x", "top": "99"}) == ("three_roles", 15)
-    assert parse_tournament_query({"format": "four_roles", "top": "5"}) == ("four_roles", 5)
+def test_a_wrong_tournament_query_falls_back_to_the_default() -> None:
+    assert parse_tournament_query({"format": "x"}) == "three_roles"
+    assert parse_tournament_query({"format": "four_roles"}) == "four_roles"
+
+
+@pytest.mark.parametrize("text", ["0", "-1", "abc", "99999", "²"])
+def test_a_wrong_page_is_the_first_page(text: str) -> None:
+    assert parse_rank_query({"page": text}).page == 1
 
 
 def test_the_uwf_query_ignores_what_it_does_not_know() -> None:

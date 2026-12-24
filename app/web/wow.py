@@ -14,25 +14,27 @@ from app.clients.api import ApiError
 from app.modules.wow.game_versions import DEFAULT_VERSION
 from app.modules.wow.raider_io_links import guild_url
 from app.modules.wow.raids import LETTER_OF_DIFFICULTY, RaidDifficulty
-from app.modules.wow.schemas import RaidProgressEntryRead
+from app.modules.wow.schemas import RaidProgressEntryRead, RankingRead
 from app.modules.wow.specs import CLASS_NAMES, CLASS_SPECS
 from app.modules.wow.uwf_views import medal_table, statistics
 from app.web import uwf
 from app.web.cache import CachedApi
 from app.web.constants import (
+    ALL_GUILDS_WORD,
     GUILDS_LIMIT,
     GUILDS_PAGE_SIZE,
     GUILDS_POLL_SECONDS,
-    RANK_MAX_TOP,
+    RANK_DEFAULT_ROLE,
+    RANK_PAGE_SIZE,
     RANK_ROLES,
     TOURNAMENT_CATEGORY_LABELS,
     TOURNAMENT_FORMATS,
     TOURNAMENT_GUILD,
-    TOURNAMENT_MAX_TOP_SHOWN,
     UWF_VIEWS,
 )
 from app.web.format import age_text
 from app.web.forms import (
+    RankQuery,
     parse_guild_page,
     parse_guild_search,
     parse_rank_query,
@@ -176,22 +178,54 @@ async def guilds_page(request: Request, api: Api) -> HTMLResponse:
 # ---- /wow/rank --------------------------------------------------------------------------------
 
 
+def rank_url(query: RankQuery, page: int) -> str:
+    """The address of /wow/rank with only the parameters that differ from the defaults."""
+    params: dict[str, str] = {}
+    if query.class_name:
+        params["class"] = query.class_name
+    if query.spec:
+        params["spec"] = query.spec
+    if query.role != RANK_DEFAULT_ROLE:
+        params["role"] = query.role
+    if query.guilds_text != ALL_GUILDS_WORD:
+        params["guilds"] = query.guilds_text
+    if page > 1:
+        params["page"] = str(page)
+    return f"/wow/rank?{urlencode(params)}" if params else "/wow/rank"
+
+
+async def _ranking_page(api: CachedApi, query: RankQuery) -> tuple[RankingRead, int, int]:
+    """(the rows, the page shown, the number of pages). A page beyond the end is the last one."""
+
+    async def fetch(page: int) -> RankingRead:
+        return await api.ranking(
+            guilds=query.guild_names,
+            guildless=query.guildless,
+            class_name=query.class_name,
+            spec=query.spec,
+            role=query.role,
+            limit=RANK_PAGE_SIZE,
+            offset=(page - 1) * RANK_PAGE_SIZE,
+        )
+
+    page = query.page
+    result = await fetch(page)
+    pages = max(ceil(result.total / RANK_PAGE_SIZE), 1)
+    if page > pages:
+        page = pages
+        result = await fetch(page)
+    return result, page, pages
+
+
 @router.get("/rank", response_class=HTMLResponse)
 async def rank_page(request: Request, api: Api) -> HTMLResponse:
     query = parse_rank_query(request.query_params)
     errors = list(query.errors)
     result = None
+    page = pages = 1
     if not errors:
         try:
-            result = await api.ranking(
-                guilds=query.guild_names,
-                guildless=query.guildless,
-                class_name=query.class_name,
-                spec=query.spec,
-                role=query.role,
-                min_score=query.min_score,
-                limit=query.top,
-            )
+            result, page, pages = await _ranking_page(api, query)
         except ApiError as error:
             sentence = _explained(error)
             if sentence is None:
@@ -210,6 +244,13 @@ async def rank_page(request: Request, api: Api) -> HTMLResponse:
             "query": query,
             "errors": errors,
             "result": result,
+            "page": page,
+            "pages": pages,
+            "first_number": (page - 1) * RANK_PAGE_SIZE + 1,  # the place of the first row
+            "first_url": rank_url(query, 1) if page > 1 else None,
+            "prev_url": rank_url(query, page - 1) if page > 1 else None,
+            "next_url": rank_url(query, page + 1) if page < pages else None,
+            "last_url": rank_url(query, pages) if page < pages else None,
             "cutoffs": cutoffs,
             "silver_cutoffs": silver_cutoffs,
             "score_label": query.spec or query.role,
@@ -220,7 +261,6 @@ async def rank_page(request: Request, api: Api) -> HTMLResponse:
             if query.class_name
             else [],
             "roles": RANK_ROLES,
-            "max_top": RANK_MAX_TOP,
         },
     )
 
@@ -230,7 +270,7 @@ async def rank_page(request: Request, api: Api) -> HTMLResponse:
 
 @router.get("/tournament", response_class=HTMLResponse)
 async def tournament_page(request: Request, api: Api) -> HTMLResponse:
-    tournament_format, top = parse_tournament_query(request.query_params)
+    tournament_format = parse_tournament_query(request.query_params)
     guild = TOURNAMENT_GUILD
     result = None
     message = None
@@ -240,7 +280,6 @@ async def tournament_page(request: Request, api: Api) -> HTMLResponse:
             realm=guild.realm,
             guild=guild.name,
             tournament_format=tournament_format,
-            top=top,
         )
     except ApiError as error:
         message = _explained(error)
@@ -257,9 +296,7 @@ async def tournament_page(request: Request, api: Api) -> HTMLResponse:
             "labels": TOURNAMENT_CATEGORY_LABELS,
             "formats": TOURNAMENT_FORMATS,
             "format": tournament_format,
-            "top": top,
             "guild_name": guild.name,
-            "max_top": TOURNAMENT_MAX_TOP_SHOWN,
         },
     )
 

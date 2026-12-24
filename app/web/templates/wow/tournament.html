@@ -9,9 +9,6 @@
       {% for key, label in formats.items() %}<option value="{{ key }}"{% if key == format %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
   </label>
-  <label>Top
-    <input type="number" name="top" value="{{ top }}" min="1" max="{{ max_top }}">
-  </label>
   <button type="submit">Show</button>
 </form>
 
