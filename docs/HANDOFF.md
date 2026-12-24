@@ -270,10 +270,10 @@ owner before writing):
   permissions of the bot there, Message Content Intent of the old application. After ~2026-12-27
   delete the old bot (`~/uawowguilds`, `~/uawowguilds.bak`, `~/old-crontab.bak`, `wowbot.service`)
   if all is well.
-- Not done (decided to postpone): a copy of the backups OFF the VM. For now copy
-  `~/backups/agent-hub/weekly` (or `daily`) to the PC with `scp` from time to time; rclone + Oracle
-  Object Storage is described in DEPLOY.md, section 4 (not tested). A failed nightly backup is
-  silent (look at backup.log): a monitor can come later.
+- Backups OFF the VM work (the owner saw it in backup.log): `deploy/backup.sh` copies the nightly
+  dump to Google Drive with rclone (`crypt`), kept for 35 days; setup in DEPLOY.md, section 4.
+  A missed night is noticed only if `BACKUP_PING_URL` points to an external monitor (not
+  confirmed on the VM). A restore from the Drive copy is not confirmed either.
 - Clock change: Ukraine moves the clock on the last Sunday of March (2027-03-28) and October:
   `docker compose restart worker` afterwards (arq reads the UTC offset at the start).
 
@@ -590,15 +590,12 @@ Replaces what stages 14 and 15c say about `top`, `limit`, `rio` and the minimal 
 - Known limit: `/guilds` still fetches at most 200 guilds (105 now).
 - Not measured: the speed of the ranking pages on the full data.
 
-## Manaforge Omega late kills (DONE: run on production 2026-12-24)
-- `scripts/recheck_raid_history.py` (use case `recheck_raid_history` in sync.py) brings the stored
-  rows of finished raids to the current rules and keeps manual edits: a row is changed only when it
-  equals what the OLD rules give (`PREVIOUS_ENDS` in raids.py, no rank with later kills).
-- Production: 27 updated, 1 deleted, 1 kept (the manual Aberrus rank 1244 of Nehai Shchastyt,
-  Tarren Mill), 105/105 guilds ok.
-- The LOCAL database has one more KEEP: Nehai Shchastyt, Howling Fjord, Aberrus (9/9 H) holds rank
-  1244 too, a manual edit by name that hit the wrong guild (raider.io: 12580). Production is right.
-- The script, the use case and `PREVIOUS_ENDS` were one-off and can be removed.
+## Manaforge Omega late kills (DONE: run on production 2026-12-24, one-off code removed)
+- Stored rows of finished raids were brought to the current rules once: 27 updated, 1 deleted,
+  1 kept (the manual Aberrus rank 1244 of Nehai Shchastyt, Tarren Mill), 105/105 guilds ok.
+- The LOCAL database has one more manual edit: Nehai Shchastyt, Howling Fjord, Aberrus (9/9 H) holds
+  rank 1244 too, it hit the wrong guild by name (raider.io: 12580). Production is right.
+- Old `raid_recheck` rows stay in `sync_runs` as history.
 
 ## To do by hand
 - UWF Midnight season 2: add Arey (Terokkar EU, 8/8 M, rank 1659, 478 pulls) by hand. Only
