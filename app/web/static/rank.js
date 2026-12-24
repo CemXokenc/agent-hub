@@ -1,20 +1,36 @@
-// /wow/rank: the Spec list follows the chosen Class (only the specs of that class; no class, no
-// spec). The server renders the right list for the page it sends; this script only keeps it right
-// when the class changes. Without JavaScript the form still works: press "Show" to refresh it.
+// /wow/rank: the Spec boxes follow the chosen classes, and the Role boxes offer only the roles of
+// the chosen classes and specs. The server renders the right state for the page it sends; this
+// script keeps it right while boxes are clicked. Without JavaScript the form still works: press
+// "Show" to refresh it.
 (function () {
-  var form = document.getElementById("rank-form");
-  if (!form) return;
-  var classSelect = form.elements["class"];
-  var specSelect = form.elements["spec"];
-  var specs = JSON.parse(specSelect.dataset.specs);
-
-  classSelect.addEventListener("change", function () {
-    var names = specs[classSelect.value] || [];
-    var chosen = specSelect.value;
-    specSelect.replaceChildren(new Option("Any", ""));
-    names.forEach(function (name) {
-      specSelect.add(new Option(name, name, false, name === chosen));
+  function sync(form) {
+    var classes = Array.from(form.querySelectorAll('input[name="class"]:checked'), function (box) {
+      return box.value;
     });
-    specSelect.disabled = names.length === 0;
-  });
+    var roles = new Set();
+    form.querySelectorAll(".spec-row").forEach(function (row) {
+      var shown = classes.indexOf(row.dataset.class) !== -1;
+      var specs = Array.from(row.querySelectorAll("input"));
+      row.hidden = !shown;
+      specs.forEach(function (box) {
+        box.disabled = !shown;
+        if (!shown) box.checked = false;
+      });
+      if (!shown) return;
+      // A class without a chosen spec counts with all its specs.
+      var chosen = specs.filter(function (box) { return box.checked; });
+      (chosen.length ? chosen : specs).forEach(function (box) { roles.add(box.dataset.role); });
+    });
+    form.querySelector(".hint").hidden = classes.length > 0;
+    form.querySelectorAll('input[name="role"]').forEach(function (box) {
+      box.disabled = classes.length > 0 && !roles.has(box.value);
+      if (box.disabled) box.checked = false;
+    });
+  }
+
+  // Capture phase: this runs before htmx reads the form on the same "change" event.
+  document.addEventListener("change", function (event) {
+    var form = event.target.closest("#rank-form");
+    if (form) sync(form);
+  }, true);
 })();

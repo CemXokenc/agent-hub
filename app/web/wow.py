@@ -14,6 +14,7 @@ from app.clients.api import ApiError
 from app.modules.wow.game_versions import DEFAULT_VERSION
 from app.modules.wow.raider_io_links import guild_url
 from app.modules.wow.raids import LETTER_OF_DIFFICULTY, RaidDifficulty
+from app.modules.wow.rank_filters import SPEC_SEPARATOR, RankFilter
 from app.modules.wow.schemas import RaidProgressEntryRead, RankingRead
 from app.modules.wow.specs import CLASS_NAMES, CLASS_SPECS
 from app.modules.wow.uwf_views import medal_table, statistics
@@ -24,9 +25,8 @@ from app.web.constants import (
     GUILDS_LIMIT,
     GUILDS_PAGE_SIZE,
     GUILDS_POLL_SECONDS,
-    RANK_DEFAULT_ROLE,
     RANK_PAGE_SIZE,
-    RANK_ROLES,
+    RANK_ROLE_LABELS,
     TOURNAMENT_CATEGORY_LABELS,
     TOURNAMENT_FORMATS,
     TOURNAMENT_GUILD,
@@ -35,6 +35,7 @@ from app.web.constants import (
 from app.web.format import age_text
 from app.web.forms import (
     RankQuery,
+    available_roles,
     parse_guild_page,
     parse_guild_search,
     parse_rank_query,
@@ -180,18 +181,19 @@ async def guilds_page(request: Request, api: Api) -> HTMLResponse:
 
 def rank_url(query: RankQuery, page: int) -> str:
     """The address of /wow/rank with only the parameters that differ from the defaults."""
-    params: dict[str, str] = {}
-    if query.class_name:
-        params["class"] = query.class_name
-    if query.spec:
-        params["spec"] = query.spec
-    if query.role != RANK_DEFAULT_ROLE:
-        params["role"] = query.role
+    filters = query.filters
+    params: dict[str, str | list[str]] = {}
+    if filters.class_names:
+        params["class"] = list(filters.class_names)
+    if filters.specs:
+        params["spec"] = [SPEC_SEPARATOR.join(spec) for spec in filters.specs]
+    if filters.roles:
+        params["role"] = [role.value for role in filters.roles]
     if query.guilds_text != ALL_GUILDS_WORD:
         params["guilds"] = query.guilds_text
     if page > 1:
         params["page"] = str(page)
-    return f"/wow/rank?{urlencode(params)}" if params else "/wow/rank"
+    return f"/wow/rank?{urlencode(params, doseq=True)}" if params else "/wow/rank"
 
 
 async def _ranking_page(api: CachedApi, query: RankQuery) -> tuple[RankingRead, int, int]:
@@ -201,9 +203,9 @@ async def _ranking_page(api: CachedApi, query: RankQuery) -> tuple[RankingRead, 
         return await api.ranking(
             guilds=query.guild_names,
             guildless=query.guildless,
-            class_name=query.class_name,
-            spec=query.spec,
-            role=query.role,
+            class_names=query.filters.class_names,
+            specs=[SPEC_SEPARATOR.join(spec) for spec in query.filters.specs],
+            roles=[role.value for role in query.filters.roles],
             limit=RANK_PAGE_SIZE,
             offset=(page - 1) * RANK_PAGE_SIZE,
         )
@@ -215,6 +217,19 @@ async def _ranking_page(api: CachedApi, query: RankQuery) -> tuple[RankingRead, 
         page = pages
         result = await fetch(page)
     return result, page, pages
+
+
+def _score_label(filters: RankFilter) -> str:
+    """What the score column of the table holds."""
+    columns = {name for names in filters.score_columns().values() for name in names}
+    if columns <= {"score_all"}:
+        return "all"
+    if len(columns) == 1:
+        if len(filters.specs) == 1 and len(filters.class_names) == 1:
+            return filters.specs[0][1]
+        if not filters.specs and len(filters.roles) == 1:
+            return filters.roles[0].value
+    return "best of selected"
 
 
 @router.get("/rank", response_class=HTMLResponse)
@@ -253,14 +268,13 @@ async def rank_page(request: Request, api: Api) -> HTMLResponse:
             "last_url": rank_url(query, pages) if page < pages else None,
             "cutoffs": cutoffs,
             "silver_cutoffs": silver_cutoffs,
-            "score_label": query.spec or query.role,
+            "score_label": _score_label(query.filters),
             "class_names": CLASS_NAMES,
-            # What the spec list may hold for each class; rank.js uses it when the class changes.
-            "specs_by_class": {name: [s.name for s in CLASS_SPECS[name]] for name in CLASS_NAMES},
-            "class_specs": [s.name for s in CLASS_SPECS[query.class_name]]
-            if query.class_name
-            else [],
-            "roles": RANK_ROLES,
+            # Every spec is in the form; only those of the chosen classes are shown (rank.js).
+            "class_specs": CLASS_SPECS,
+            "separator": SPEC_SEPARATOR,
+            "role_labels": RANK_ROLE_LABELS,
+            "offered_roles": available_roles(query.filters),
         },
     )
 

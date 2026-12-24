@@ -4,16 +4,21 @@ here before it reaches the API (and the cache); a wrong value becomes a sentence
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from starlette.datastructures import QueryParams
+
 from app.modules.wow.constants import GUILD_NAME_MAX_LENGTH
-from app.modules.wow.specs import CLASS_SPECS, UnknownClassError, canonical_class
+from app.modules.wow.rank_filters import SPEC_SEPARATOR, RankFilter, parse_rank_filter
+from app.modules.wow.specs import (
+    CLASS_SPECS,
+    Role,
+    canonical_class,
+)
 from app.web.constants import (
     ALL_GUILDS_WORD,
     GUILD_SEARCH_MAX_LENGTH,
     NO_GUILD_WORD,
     PAGE_DIGITS,
-    RANK_DEFAULT_ROLE,
     RANK_MAX_GUILDS,
-    RANK_ROLES,
     TOURNAMENT_DEFAULT_FORMAT,
     TOURNAMENT_FORMATS,
     UWF_DEFAULT_VIEW,
@@ -33,23 +38,16 @@ class RankQuery:
     """What the visitor asked on /wow/rank. `errors` is empty when the query can be sent."""
 
     page: int
-    class_name: str | None  # the canonical class name
-    spec: str | None  # the canonical spec name; needs a class
-    role: str
+    filters: RankFilter  # the chosen classes, specs and roles
     guilds_text: str  # as typed, shown back in the form
     guild_names: tuple[str, ...]  # real guild names only
     guildless: bool  # the list contained the "no guild" word
     errors: tuple[str, ...]
 
 
-def parse_rank_query(params: Mapping[str, str]) -> RankQuery:
+def parse_rank_query(params: QueryParams) -> RankQuery:
     errors: list[str] = []
-    role = (params.get("role") or RANK_DEFAULT_ROLE).strip().casefold()
-    if role not in RANK_ROLES:
-        errors.append(f"Role must be one of: {', '.join(RANK_ROLES)}.")
-        role = RANK_DEFAULT_ROLE
-
-    class_name, spec = _class_and_spec(params.get("class"), params.get("spec"), errors)
+    filters = _rank_filter(params, errors)
 
     guilds_text = (params.get("guilds") or "").strip() or ALL_GUILDS_WORD
     words = [word.strip() for word in guilds_text.split(",") if word.strip()]
@@ -61,9 +59,7 @@ def parse_rank_query(params: Mapping[str, str]) -> RankQuery:
         errors.append(f"A guild name is at most {GUILD_NAME_MAX_LENGTH} characters long.")
     return RankQuery(
         page=parse_page(params),
-        class_name=class_name,
-        spec=spec,
-        role=role,
+        filters=filters,
         guilds_text=guilds_text,
         guild_names=names,
         guildless=guildless,
@@ -71,29 +67,50 @@ def parse_rank_query(params: Mapping[str, str]) -> RankQuery:
     )
 
 
-def _class_and_spec(
-    class_text: str | None, spec_text: str | None, errors: list[str]
-) -> tuple[str | None, str | None]:
-    """The canonical class and spec; a problem is added to `errors` (the same words as the bots)."""
-    class_input = (class_text or "").strip()
-    spec_input = (spec_text or "").strip()
-    if not class_input:
-        if spec_input:
-            errors.append("Choose a class to filter by a spec.")
-        return None, None
+def available_roles(filters: RankFilter) -> tuple[Role, ...]:
+    """The roles that the chosen classes and specs have; every role when no class is chosen."""
+    if not filters.class_names:
+        return tuple(Role)
+    found = {
+        spec.role
+        for class_name in filters.class_names
+        for spec in CLASS_SPECS[class_name]
+        # A class without a chosen spec counts with all its specs.
+        if (class_name, spec.name) in filters.specs
+        or all(owner != class_name for owner, _ in filters.specs)
+    }
+    return tuple(role for role in Role if role in found)
+
+
+def _values(params: QueryParams, key: str) -> list[str]:
+    return [value.strip() for value in params.getlist(key) if value.strip()]
+
+
+def _rank_filter(params: QueryParams, errors: list[str]) -> RankFilter:
+    """The checkboxes of the form; a problem is added to `errors`.
+
+    A spec of a class that is not chosen and a role that nothing chosen has are dropped, not
+    reported: that is what the form sends without JavaScript after a box is unchecked.
+    """
     try:
-        canonical = canonical_class(class_input)
-    except UnknownClassError:
-        errors.append(f"Unknown class '{class_input}'.")
-        return None, None
-    if not spec_input:
-        return canonical, None
-    for spec in CLASS_SPECS[canonical]:
-        if spec.name.casefold() == spec_input.casefold():
-            return canonical, spec.name
-    names = ", ".join(spec.name for spec in CLASS_SPECS[canonical])
-    errors.append(f"{canonical} has no spec '{spec_input}'. Specs of {canonical}: {names}.")
-    return canonical, None
+        classes = {canonical_class(name) for name in _values(params, "class")}
+        specs = []
+        for text in _values(params, "spec"):
+            owner, separator, _ = text.rpartition(SPEC_SEPARATOR)
+            if not separator or canonical_class(owner) in classes:
+                specs.append(text)
+        roles = [role.casefold() for role in _values(params, "role")]
+        filters = parse_rank_filter(tuple(classes), specs, roles)
+    except ValueError as error:  # also an unknown class or spec
+        message = str(error)
+        errors.append(f"{message[0].upper()}{message[1:]}.")
+        return RankFilter()
+    offered = available_roles(filters)
+    return RankFilter(
+        class_names=filters.class_names,
+        specs=filters.specs,
+        roles=tuple(role for role in filters.roles if role in offered),
+    )
 
 
 def parse_tournament_query(params: Mapping[str, str]) -> str:

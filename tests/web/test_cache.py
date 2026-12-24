@@ -57,7 +57,7 @@ async def test_different_parameters_are_different_answers() -> None:
 
     async def ask(limit: int) -> object:
         return await api.ranking(
-            guilds=["A"], guildless=False, class_name=None, spec=None, role="all",
+            guilds=["A"], guildless=False, class_names=[], specs=[], roles=[],
             limit=limit,
         )  # fmt: skip
 

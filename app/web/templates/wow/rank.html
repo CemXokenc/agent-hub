@@ -5,24 +5,32 @@
 <h1>Mythic+ ranking</h1>
 <form id="rank-form" class="filters" method="get" action="/wow/rank" hx-get="/wow/rank"
       hx-trigger="submit, change" hx-target="#results" hx-select="#results" hx-swap="outerHTML"
-      hx-push-url="true">
-  <label>Class
-    <select name="class">
-      <option value="">Any</option>
-      {% for name in class_names %}<option{% if name == query.class_name %} selected{% endif %}>{{ name }}</option>{% endfor %}
-    </select>
-  </label>
-  <label>Spec
-    <select name="spec" data-specs='{{ specs_by_class | tojson }}'{% if not class_specs %} disabled{% endif %}>
-      <option value="">Any</option>
-      {% for name in class_specs %}<option{% if name == query.spec %} selected{% endif %}>{{ name }}</option>{% endfor %}
-    </select>
-  </label>
-  <label>Role
-    <select name="role">
-      {% for role in roles %}<option{% if role == query.role %} selected{% endif %}>{{ role }}</option>{% endfor %}
-    </select>
-  </label>
+      hx-push-url="true" hx-sync="this:replace">
+  <fieldset class="choices">
+    <legend>Class</legend>
+    {% for name in class_names %}
+    <label class="{{ name | class_css }}"><input type="checkbox" name="class" value="{{ name }}"{% if name in query.filters.class_names %} checked{% endif %}> <span class="who">{{ name }}</span></label>
+    {% endfor %}
+  </fieldset>
+  <fieldset class="choices">
+    <legend>Spec</legend>
+    <p class="hint"{% if query.filters.class_names %} hidden{% endif %}>Choose a class to see its specs.</p>
+    {% for class_name, specs in class_specs.items() %}
+    {% set shown = class_name in query.filters.class_names %}
+    <div class="spec-row {{ class_name | class_css }}" role="group" aria-label="{{ class_name }}" data-class="{{ class_name }}"{% if not shown %} hidden{% endif %}>
+      <span class="who">{{ class_name }}</span>
+      {% for spec in specs %}
+      <label><input type="checkbox" name="spec" value="{{ class_name }}{{ separator }}{{ spec.name }}" data-role="{{ spec.role.value }}"{% if (class_name, spec.name) in query.filters.specs %} checked{% endif %}{% if not shown %} disabled{% endif %}> {{ spec.name }}</label>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </fieldset>
+  <fieldset class="choices">
+    <legend>Role</legend>
+    {% for role, label in role_labels.items() %}
+    <label><input type="checkbox" name="role" value="{{ role }}"{% if role in query.filters.roles %} checked{% endif %}{% if role not in offered_roles %} disabled{% endif %}> {{ label }}</label>
+    {% endfor %}
+  </fieldset>
   <label class="wide">Guilds
     <input type="text" name="guilds" value="{{ query.guilds_text }}" maxlength="500"
            placeholder="all, or names separated by commas (none = no guild)">

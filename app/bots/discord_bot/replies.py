@@ -306,9 +306,9 @@ async def rank_reply(
         return await api.ranking(
             guilds=guild_filter.names,
             guildless=guild_filter.guildless,
-            class_name=canonical,
-            spec=spec or None,
-            role=role,
+            class_names=[canonical] if canonical else [],
+            specs=[spec] if spec else [],
+            roles=[role],
             limit=RANKING_DEFAULT_LIMIT,
             offset=index * RANKING_DEFAULT_LIMIT,
         )

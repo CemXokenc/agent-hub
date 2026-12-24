@@ -1,7 +1,6 @@
 """The pages of the website, over a faked API (edge cases) and over the real one (the contract)."""
 
 import html
-import json
 import re
 from datetime import datetime
 from typing import Any
@@ -15,7 +14,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.wow.models import CharacterScoreHistory
 from app.modules.wow.schemas import UwfKillCreate
 from app.modules.wow.service import get_or_create_season, record_scores
-from app.modules.wow.specs import CLASS_NAMES
 from app.modules.wow.uwf import import_kills
 from tests.ranking_data import SEASON, add_guild, add_player, set_cutoff
 from tests.web.helpers import (
@@ -147,7 +145,7 @@ async def test_rank_sends_the_filters_in_the_form_the_api_expects() -> None:
     assert sent.get_list("guild") == ["Фортеця"]
     assert sent["guildless"] == "true"
     assert sent["class_name"] == "Mage"
-    assert sent["spec"] == "Frost"
+    assert sent["spec"] == "Mage:Frost"
     assert (sent["role"], sent["limit"], sent["offset"]) == ("dps", "20", "0")
     assert "<strong>Aaa</strong>" in response.text
     assert "EU 3200" in response.text
@@ -156,10 +154,10 @@ async def test_rank_sends_the_filters_in_the_form_the_api_expects() -> None:
 @pytest.mark.parametrize(
     ("params", "sentence"),
     [
-        ({"spec": "Frost"}, "Choose a class to filter by a spec."),
+        ({"spec": "Frost"}, "A spec needs a class."),
         ({"class": "Death Knight", "spec": "Holy"}, "Death Knight has no spec 'Holy'."),
         ({"class": "<jedi>"}, "Unknown class '<jedi>'."),
-        ({"role": "bard"}, "Role must be one of"),
+        ({"role": "bard"}, "Unknown role 'bard'."),
     ],
 )
 async def test_rank_explains_a_wrong_filter_without_asking_the_api(
@@ -391,29 +389,38 @@ async def test_the_polled_table_asks_for_the_page_the_visitor_is_on() -> None:
     assert 'id="table" hx-get="/wow/guilds?raid=raid&amp;q=guild&amp;page=2"' in response.text
 
 
-async def test_the_spec_list_holds_only_the_specs_of_the_chosen_class() -> None:
+async def test_only_the_specs_of_the_chosen_classes_are_shown_and_enabled() -> None:
     table: dict[str, Any] = {
         "/characters/ranking": {"season": None, "total": 0, "cutoffs": {}, "entries": []}
     }
     async with site_for(routes(table)) as site:
-        mage = await site.get("/wow/rank", params={"class": "Mage", "spec": "Frost"})
-        none = await site.get("/wow/rank")
+        response = await site.get("/wow/rank?class=Mage&class=Priest&spec=Mage:Frost")
 
-    tag, _, rest = mage.text.split('name="spec"')[1].partition(">")
-    options = rest.split("</select>")[0]
-    assert "<option selected>Frost</option>" in options
-    assert "<option>Fire</option>" in options
-    assert "Holy" not in options  # a spec of another class
-    assert "disabled" not in tag
-    tag, _, rest = none.text.split('name="spec"')[1].partition(">")
-    assert "disabled" in tag
-    assert "Frost" not in rest.split("</select>")[0]
-    # every class and its specs go to the script that rebuilds the list (a single-quoted attribute)
-    match = re.search(r"data-specs='([^']*)'", mage.text)
-    assert match is not None
-    specs = json.loads(match[1])
-    assert list(specs) == list(CLASS_NAMES)
-    assert specs["Mage"] == ["Arcane", "Fire", "Frost"]
+    page = response.text
+    assert 'value="Mage:Frost" data-role="dps" checked> Frost' in page
+    assert 'value="Priest:Holy" data-role="healer"> Holy' in page
+    assert 'value="Paladin:Holy" data-role="healer" disabled> Holy' in page
+    assert 'data-class="Paladin" hidden>' in page
+    assert 'value="tank" disabled> Tank' in page  # neither Frost nor Priest can tank
+    assert 'value="healer"> Healer' in page
+
+
+async def test_several_boxes_reach_the_api_and_stay_in_the_pager_links() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        body = {"season": "s", "total": 45, "cutoffs": {}, "entries": [ranked("Aaa")]}
+        return httpx.Response(200, json=body)
+
+    async with site_for(handler) as site:
+        response = await site.get("/wow/rank?class=Druid&class=Mage&role=tank&role=healer")
+
+    sent = seen[0].url.params
+    assert sent.get_list("class_name") == ["Druid", "Mage"]
+    assert sent.get_list("role") == ["tank", "healer"]
+    assert "class=Druid&amp;class=Mage&amp;role=tank&amp;role=healer&amp;page=2" in response.text
+    assert "best of selected" in response.text
 
 
 async def test_the_rank_form_has_a_reset_link_and_loads_its_script() -> None:

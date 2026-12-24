@@ -68,21 +68,30 @@ class CachedApi:
         *,
         guilds: Sequence[str],
         guildless: bool,
-        class_name: str | None,
-        spec: str | None,
-        role: str,
+        class_names: Sequence[str],
+        specs: Sequence[str],
+        roles: Sequence[str],
         limit: int,
         offset: int = 0,
     ) -> RankingRead:
-        key = ("ranking", tuple(guilds), guildless, class_name, spec, role, limit, offset)
+        key = (
+            "ranking",
+            tuple(guilds),
+            guildless,
+            tuple(class_names),
+            tuple(specs),
+            tuple(roles),
+            limit,
+            offset,
+        )
         return await self._cached(
             key,
             lambda: self._api.ranking(
                 guilds=guilds,
                 guildless=guildless,
-                class_name=class_name,
-                spec=spec,
-                role=role,
+                class_names=class_names,
+                specs=specs,
+                roles=roles,
                 limit=limit,
                 offset=offset,
             ),

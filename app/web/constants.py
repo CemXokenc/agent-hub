@@ -42,8 +42,7 @@ GUILD_SEARCH_MAX_LENGTH = 100
 
 # /wow/rank
 RANK_PAGE_SIZE = RANKING_DEFAULT_LIMIT
-RANK_ROLES = ("all", "dps", "healer", "tank")
-RANK_DEFAULT_ROLE = "all"
+RANK_ROLE_LABELS = {"tank": "Tank", "healer": "Healer", "dps": "DPS"}
 RANK_MAX_GUILDS = 10  # names in the `guilds` field
 ALL_GUILDS_WORD = "all"
 NO_GUILD_WORD = "none"  # in the list of guilds: also characters without a guild

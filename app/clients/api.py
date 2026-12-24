@@ -84,23 +84,21 @@ class ApiClient:
         *,
         guilds: Sequence[str],
         guildless: bool,
-        class_name: str | None,
-        spec: str | None,
-        role: str,
+        class_names: Sequence[str],
+        specs: Sequence[str],
+        roles: Sequence[str],
         limit: int,
         offset: int = 0,
     ) -> RankingRead:
         params: dict[str, Any] = {
             "guild": list(guilds),
             "guildless": guildless,
-            "role": role,
+            "class_name": list(class_names),
+            "spec": list(specs),
+            "role": list(roles),
             "limit": limit,
             "offset": offset,
         }
-        if class_name is not None:
-            params["class_name"] = class_name
-        if spec is not None:
-            params["spec"] = spec
         payload = await self._get(RANKING_PATH, params)
         try:
             return _ranking.validate_python(payload)
