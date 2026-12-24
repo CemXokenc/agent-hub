@@ -7,12 +7,13 @@ import discord
 import httpx
 import pytest
 
-from app.bots.discord_bot.bot import API_DOWN, Bot, spec_choices
+from app.bots.discord_bot.bot import Bot, spec_choices
 from app.bots.discord_bot.config import BotSettings
-from app.bots.discord_bot.constants import ROLE_REQUEST_TEXT, RULES_URL
+from app.bots.discord_bot.constants import API_DOWN, ROLE_REQUEST_TEXT, RULES_URL
 from app.bots.discord_bot.pagination import Paginator, build_embed
 from app.bots.discord_bot.replies import Reply
 from app.bots.discord_bot.roles import RoleAnswer, role_request_answer
+from app.clients.api import ApiError
 
 
 def make_bot(status: int = 200) -> Bot:
@@ -168,7 +169,7 @@ async def test_rank_and_tournament_options_are_named_for_the_user() -> None:
     finally:
         await bot.close()
 
-    assert list(rank_options) == ["top", "guilds", "class", "spec", "role", "rio"]
+    assert list(rank_options) == ["guilds", "class", "spec", "role"]
     assert len(rank_options["class"].choices) == 13
     assert [c.name for c in tournament_options["format"].choices] == [
         "Tank / Healer / DPS",
@@ -230,3 +231,27 @@ def test_footer_puts_the_page_number_before_the_first_summary_line() -> None:
     reply = Reply("Title", ("one", "two"), "season\ngold\nsilver")
 
     assert build_embed(reply, 0).footer.text == "Page 1/2 · season\ngold\nsilver"
+
+
+@pytest.mark.parametrize("api_is_down", [False, True])
+async def test_the_paginator_loads_a_page_on_a_click(api_is_down: bool) -> None:
+    async def load_page(index: int) -> str:
+        if api_is_down:
+            raise ApiError("boom")
+        return f"page {index}"
+
+    reply = Reply("T", ("page 0",), load_page=load_page, total_pages=5)
+    view = Paginator(reply, owner_id=1)
+    interaction = AsyncMock()
+
+    await view.last.callback(interaction)
+
+    interaction.response.defer.assert_awaited_once()
+    if api_is_down:
+        assert view.page == 0
+        interaction.followup.send.assert_awaited_once_with(API_DOWN, ephemeral=True)
+        interaction.edit_original_response.assert_not_awaited()
+    else:
+        assert view.page == 4
+        embed = interaction.edit_original_response.await_args.kwargs["embed"]
+        assert (embed.description, embed.footer.text) == ("page 4", "Page 5/5")

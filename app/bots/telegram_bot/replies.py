@@ -6,7 +6,7 @@ A line is never cut in the middle: a half of an HTML tag would make Telegram rej
 """
 
 import html
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import groupby
@@ -25,6 +25,7 @@ from app.bots.common.helpers import (
     cutoff_marker,
     cutoff_summary,
     medals_text,
+    page_count,
     parse_guilds,
     project_links,
     weekly_gain_suffix,
@@ -36,11 +37,11 @@ from app.bots.telegram_bot.constants import (
     MORE_NOTE_RESERVE,
 )
 from app.clients.api import ApiClient
-from app.modules.wow.constants import TOURNAMENT_MIN_SCORE
+from app.modules.wow.constants import RANKING_DEFAULT_LIMIT, TOURNAMENT_MIN_SCORE
 from app.modules.wow.game_versions import DEFAULT_VERSION
 from app.modules.wow.raider_io_links import character_url, guild_url
 from app.modules.wow.raids import LETTER_OF_DIFFICULTY, RaidDifficulty
-from app.modules.wow.schemas import RankedCharacterRead, UwfKillRead
+from app.modules.wow.schemas import RankedCharacterRead, RankingRead, UwfKillRead
 from app.modules.wow.uwf_views import kill_url, medal_table, statistics
 
 UwfView = Literal["results", "champions", "stats"]
@@ -80,7 +81,6 @@ HELP_TEXT = f"""<b>/guilds</b> - Raid progress ranking of our guilds: bosses, wo
 best %. Refreshed every 20 minutes in the evening (20:00-03:00), the rest of the day you see \
 the last result.
 - <code>raid</code>: which raid, its name or slug (default: the current one)
-- <code>limit</code>: how many guilds to show (default: all, in pages)
 - {TOP_MARKER} marks the guilds that cleared the whole raid on mythic
 
 <b>/uwf</b> - Ukrainian World First: raid ranking history of Ukrainian guilds.
@@ -91,7 +91,6 @@ the rankings, the best place first)
 - <code>season</code>: only one season number
 
 <b>/rank</b> - Mythic+ ranking of the characters we track.
-- <code>top</code>: how many to show, <code>rio</code>: the lowest rating to show
 - <code>guilds</code>: <code>all</code>, or names separated by commas (<code>none</code> adds \
 characters without a guild)
 - <code>class</code>, <code>spec</code>: only this class / specialization (the spec needs the class)
@@ -103,10 +102,9 @@ or <code>tank</code> rating
 <b>/tournament</b> - The best players of {esc(TOURNAMENT_GUILD.name)} per role.
 - <code>format</code>: <code>3</code> = Tank / Healer / DPS, <code>4</code> = Tank / Healer / \
 Melee DPS / Ranged DPS
-- <code>top</code>: how many players to show in each list
 
 Options are written as name=value, for example:
-<code>/rank top=10 class=mage spec=frost role=dps rio=2500 guilds=Some Guild,none</code>
+<code>/rank class=mage spec=frost role=dps guilds=Some Guild,none</code>
 
 <b>/help</b> - Information about the available commands.
 
@@ -122,6 +120,14 @@ class Reply:
     summary: str | None = None  # plain text, shown under every page
     # True: every page is its own message and there are no buttons.
     separate: bool = False
+    # A list too long to fetch at once: `pages` holds only the first page and a click on a page
+    # button loads another one.
+    load_page: Callable[[int], Awaitable[str]] | None = None
+    total_pages: int = 0  # set together with load_page
+
+    @property
+    def page_count(self) -> int:
+        return self.total_pages or len(self.pages)
 
 
 def _frame(title: str, body: str, summary: str | None) -> str:
@@ -131,9 +137,12 @@ def _frame(title: str, body: str, summary: str | None) -> str:
     return "\n\n".join(parts)
 
 
-def render_page(reply: Reply, index: int) -> str:
-    """The text of one message: the title, the page and the summary."""
-    return _frame(reply.title, reply.pages[index], reply.summary)
+def render_page(reply: Reply, index: int, text: str | None = None) -> str:
+    """The text of one message: the title, the page and the summary.
+
+    `text` is the page itself when it was loaded on a click and is not in `reply.pages`.
+    """
+    return _frame(reply.title, reply.pages[index] if text is None else text, reply.summary)
 
 
 def render_separate(reply: Reply) -> list[str]:
@@ -345,12 +354,10 @@ def _season_lines(rows: Sequence[UwfKillRead], *, links: bool = True) -> list[st
 async def rank_reply(
     api: ApiClient,
     *,
-    top: int,
     guilds: str = ALL_GUILDS_WORD,
     class_name: str | None = None,
     spec: str | None = None,
     role: RankRole = "all",
-    min_score: int,
 ) -> Reply:
     title = "Mythic+ ranking"
     check = check_class_and_spec(class_name, spec)
@@ -358,38 +365,64 @@ async def rank_reply(
         return Reply(title, (esc(check.error),))
     canonical = check.class_name
     guild_filter = parse_guilds(guilds)
-
-    ranking = await api.ranking(
-        guilds=guild_filter.names,
-        guildless=guild_filter.guildless,
-        class_name=canonical,
-        spec=spec or None,
-        role=role,
-        min_score=min_score,
-        limit=top,
-    )
-    if not ranking.entries:
-        return Reply(title, ("Nothing found. Check the guild names or lower the minimal rating.",))
     shown_score = (spec or "").strip() or role
-    lines = [
-        _ranked_line(number, entry, shown_score)
-        for number, entry in enumerate(ranking.entries, start=1)
-    ]
-    header = (
-        f"Top {top} · Class: {canonical or 'all'}"
+    header = esc(
+        f"Class: {canonical or 'all'}"
         + (f" · Spec: {spec.strip()}" if spec else f" · Role: {role}")
-        + f" · Guilds: {guilds.strip()} · RIO ≥ {min_score}"
+        + f" · Guilds: {guilds.strip()}"
     )
-    summary = cutoff_summary(ranking)
-    pages = paginate(lines, header=esc(header), room=_room(title, summary))
-    return Reply(title, tuple(pages), summary)
+
+    async def fetch(index: int) -> RankingRead:
+        return await api.ranking(
+            guilds=guild_filter.names,
+            guildless=guild_filter.guildless,
+            class_name=canonical,
+            spec=spec or None,
+            role=role,
+            limit=RANKING_DEFAULT_LIMIT,
+            offset=index * RANKING_DEFAULT_LIMIT,
+        )
+
+    first = await fetch(0)
+    if not first.entries:
+        return Reply(title, ("Nothing found. Check the guild names and the filters.",))
+    summary = cutoff_summary(first)
+    room = _room(title, summary)
+
+    def text_of(ranking: RankingRead, index: int) -> str:
+        """One page of the API as one message: without the links when they do not fit."""
+        start = index * RANKING_DEFAULT_LIMIT + 1
+        for links in (True, False):
+            lines = [
+                _ranked_line(number, entry, shown_score, links=links)
+                for number, entry in enumerate(ranking.entries, start=start)
+            ]
+            pages = paginate(lines, header=header, room=room)
+            if len(pages) == 1:
+                return pages[0]
+        return fit_lines(header, lines, room)
+
+    async def load_page(index: int) -> str:
+        ranking = await fetch(index)
+        if not ranking.entries:  # the data changed and the list got shorter
+            return "This page is empty now. Run the command again."
+        return text_of(ranking, index)
+
+    pages = (text_of(first, 0),)
+    total = page_count(first.total, RANKING_DEFAULT_LIMIT)
+    if total == 1:
+        return Reply(title, pages, summary)
+    return Reply(title, pages, summary, load_page=load_page, total_pages=total)
 
 
-def _ranked_line(number: int, entry: RankedCharacterRead, shown_score: str) -> str:
+def _ranked_line(
+    number: int, entry: RankedCharacterRead, shown_score: str, *, links: bool = True
+) -> str:
     guild = esc(entry.guild_name) if entry.guild_name else "no guild"
     realm = esc(entry.realm_name)
     playing = " ".join(part for part in (entry.active_spec, entry.class_name) if part)
-    name = link(entry.name, character_url(entry.region, entry.realm_slug, entry.name))
+    url = character_url(entry.region, entry.realm_slug, entry.name)
+    name = link(entry.name, url) if links else esc(entry.name)
     line = (
         f"{number}. <b>{name}</b> ({guild}, {realm}) - "
         f"{esc(playing)} - RIO {esc(shown_score)}: {entry.score:.1f}"
@@ -400,8 +433,6 @@ def _ranked_line(number: int, entry: RankedCharacterRead, shown_score: str) -> s
     return f"{line} {marker}" if marker else line
 
 
-TOURNAMENT_SEPARATOR = "\n\n"  # a blank line between the lists of a tournament
-
 _TOURNAMENT_LABELS = {
     "tank": "Tanks",
     "healer": "Healers",
@@ -411,26 +442,21 @@ _TOURNAMENT_LABELS = {
 }
 
 
-async def tournament_reply(
-    api: ApiClient, *, top: int, tournament_format: TournamentFormatChoice
-) -> Reply:
+async def tournament_reply(api: ApiClient, *, tournament_format: TournamentFormatChoice) -> Reply:
     guild = TOURNAMENT_GUILD
     result = await api.tournament(
         region=guild.region,
         realm=guild.realm,
         guild=guild.name,
         tournament_format=tournament_format,
-        top=top,
     )
     title = f"Tournament · {result.guild_name}"
     summary = f"{result.season} · lowest rating: {TOURNAMENT_MIN_SCORE}"
     filled = [category for category in result.categories if category.entries]
     if not filled:
         return Reply(title, ("Nothing found.",))
-    # All lists are ONE message; they share its room.
-    room = _room(title, summary)
-    budget = (room - len(TOURNAMENT_SEPARATOR) * (len(filled) - 1)) // len(filled)
-    sections = []
+    # One page per role: its header and its best players.
+    pages = []
     for category in filled:
         lines = [
             f"{number}. {esc(entry.name)} - "
@@ -439,5 +465,5 @@ async def tournament_reply(
             for number, entry in enumerate(category.entries, start=1)
         ]
         header = f"<b>{_TOURNAMENT_LABELS[category.key]}</b>"
-        sections.append(fit_lines(header, lines, budget))
-    return Reply(title, (TOURNAMENT_SEPARATOR.join(sections),), summary)
+        pages.append("\n".join([header, *lines]))
+    return Reply(title, tuple(pages), summary)

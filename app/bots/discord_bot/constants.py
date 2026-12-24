@@ -4,8 +4,6 @@ Deployment settings (token, API url) live in config.py, what both bots share in
 app/bots/common/constants.py. Limits of Discord itself are marked.
 """
 
-from app.bots.common.constants import GUILDS_MAX_LIMIT
-
 # Discord: an embed description holds at most 4096 characters, all embeds of ONE message together
 # at most 6000 characters and 10 embeds.
 MAX_DESCRIPTION = 4096
@@ -51,8 +49,8 @@ FIRST_LAST_MIN_PAGES = 4
 # Discord: at most this many suggestions of an autocomplete.
 AUTOCOMPLETE_LIMIT = 25
 
-# /guilds
-GUILDS_DEFAULT_LIMIT = GUILDS_MAX_LIMIT  # everybody, in pages
-
 # /rank
 GUILDS_TEXT_MAX_LENGTH = 200
+
+# Shown when the API does not answer (a command or a page button).
+API_DOWN = "Could not get the data. Please try again later."

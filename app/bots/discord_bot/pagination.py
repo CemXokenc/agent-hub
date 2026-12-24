@@ -1,17 +1,28 @@
 """A long answer is one message with buttons that switch its pages."""
 
 import contextlib
+import logging
 from typing import Any
 
 import discord
 
-from app.bots.discord_bot.constants import FIRST_LAST_MIN_PAGES, PAGINATOR_TIMEOUT_SECONDS
+from app.bots.discord_bot.constants import (
+    API_DOWN,
+    FIRST_LAST_MIN_PAGES,
+    PAGINATOR_TIMEOUT_SECONDS,
+)
 from app.bots.discord_bot.replies import Reply
+from app.clients.api import ApiError
+
+logger = logging.getLogger(__name__)
 
 
-def build_embed(reply: Reply, page: int) -> discord.Embed:
-    embed = discord.Embed(title=reply.title, description=reply.pages[page])
-    footer = [f"Page {page + 1}/{len(reply.pages)}"] if len(reply.pages) > 1 else []
+def build_embed(reply: Reply, page: int, text: str | None = None) -> discord.Embed:
+    """`text` is the page itself when it was loaded on a click and is not in `reply.pages`."""
+    embed = discord.Embed(
+        title=reply.title, description=reply.pages[page] if text is None else text
+    )
+    footer = [f"Page {page + 1}/{reply.page_count}"] if reply.page_count > 1 else []
     if reply.summary:
         footer.append(reply.summary)
     if footer:
@@ -35,23 +46,38 @@ class Paginator(discord.ui.View):
         self.owner_id = owner_id
         self.page = 0
         self.message: discord.Message | None = None  # set after sending, used on timeout
-        if len(reply.pages) < FIRST_LAST_MIN_PAGES:
+        if reply.page_count < FIRST_LAST_MIN_PAGES:
             self.remove_item(self.first)
             self.remove_item(self.last)
         self._update_buttons()
 
     @property
     def last_page(self) -> int:
-        return len(self.reply.pages) - 1
+        return self.reply.page_count - 1
 
     def _update_buttons(self) -> None:
         self.first.disabled = self.previous.disabled = self.page == 0
         self.next.disabled = self.last.disabled = self.page == self.last_page
 
     async def _show(self, interaction: discord.Interaction, page: int) -> None:
+        if self.reply.load_page is None:
+            self.page = page
+            self._update_buttons()
+            await interaction.response.edit_message(embed=build_embed(self.reply, page), view=self)
+            return
+        # Discord waits 3 seconds for an answer: acknowledge the click before asking the API.
+        await interaction.response.defer()
+        try:
+            text = await self.reply.load_page(page)
+        except ApiError:
+            logger.exception("API request failed")
+            await interaction.followup.send(API_DOWN, ephemeral=True)
+            return
         self.page = page
         self._update_buttons()
-        await interaction.response.edit_message(embed=build_embed(self.reply, page), view=self)
+        await interaction.edit_original_response(
+            embed=build_embed(self.reply, page, text), view=self
+        )
 
     @discord.ui.button(label="⏮", style=discord.ButtonStyle.secondary)
     async def first(

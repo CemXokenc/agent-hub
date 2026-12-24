@@ -14,13 +14,12 @@ from discord import app_commands
 from app.bots.common.constants import (
     ALL_GUILDS_WORD,
     GUILDS_MAX_LIMIT,
-    RANK_DEFAULT_MIN_SCORE,
     TOURNAMENT_GUILD,
 )
 from app.bots.discord_bot.config import BotSettings
 from app.bots.discord_bot.constants import (
+    API_DOWN,
     AUTOCOMPLETE_LIMIT,
-    GUILDS_DEFAULT_LIMIT,
     GUILDS_TEXT_MAX_LENGTH,
     NAME_OPTION_MAX_LENGTH,
     RULES_URL,
@@ -42,19 +41,12 @@ from app.bots.discord_bot.roles import RoleAnswer, role_request_answer
 from app.clients.api import ApiClient, ApiError
 from app.clients.constants import API_TIMEOUT_SECONDS
 from app.modules.wow.constants import (
-    MAX_SCORE_FILTER,
-    RANKING_DEFAULT_LIMIT,
-    RANKING_MAX_LIMIT,
-    TOURNAMENT_DEFAULT_TOP,
-    TOURNAMENT_MAX_TOP,
     UWF_MAX_SEASON,
 )
 from app.modules.wow.game_versions import DEFAULT_VERSION
 from app.modules.wow.specs import CLASS_NAMES, CLASS_SPECS
 
 logger = logging.getLogger(__name__)
-
-API_DOWN = "Could not get the data. Please try again later."
 
 
 async def _answer(interaction: discord.Interaction, build: Awaitable[Reply]) -> None:
@@ -69,7 +61,7 @@ async def _answer(interaction: discord.Interaction, build: Awaitable[Reply]) -> 
     if reply.all_at_once:
         await interaction.followup.send(embeds=build_embeds(reply))
         return
-    if len(reply.pages) == 1:
+    if reply.page_count == 1:
         await interaction.followup.send(embed=build_embed(reply, 0))
         return
     view = Paginator(reply, interaction.user.id)
@@ -162,14 +154,12 @@ def _register_commands(tree: app_commands.CommandTree, api: ApiClient) -> None:
     @tree.command(name="guilds", description="Raid progress ranking of our guilds")
     @app_commands.describe(
         raid="Which raid (default: the current one)",
-        limit="How many guilds to show (default: all, in pages)",
     )
     async def guilds(
         interaction: discord.Interaction,
         raid: app_commands.Range[str, 1, NAME_OPTION_MAX_LENGTH] | None = None,
-        limit: app_commands.Range[int, 1, GUILDS_MAX_LIMIT] = GUILDS_DEFAULT_LIMIT,
     ) -> None:
-        await _answer(interaction, guilds_reply(api, raid=raid, limit=limit))
+        await _answer(interaction, guilds_reply(api, raid=raid, limit=GUILDS_MAX_LIMIT))
 
     @guilds.autocomplete("raid")
     async def raids(
@@ -218,34 +208,28 @@ def _register_commands(tree: app_commands.CommandTree, api: ApiClient) -> None:
 
     @tree.command(name="rank", description="Mythic+ ranking of the characters we track")
     @app_commands.describe(
-        top="How many players to show",
         guilds="all, or guild names separated by commas (none: characters without a guild)",
         class_name="Only this class",
         spec="Only this specialization (choose the class first)",
         role="Sort by this rating (ignored when a spec is chosen)",
-        rio="Show only players with this rating or higher",
     )
     @app_commands.rename(class_name="class")
     @app_commands.choices(class_name=[app_commands.Choice(name=n, value=n) for n in CLASS_NAMES])
     async def rank(
         interaction: discord.Interaction,
-        top: app_commands.Range[int, 1, RANKING_MAX_LIMIT] = RANKING_DEFAULT_LIMIT,
         guilds: app_commands.Range[str, 1, GUILDS_TEXT_MAX_LENGTH] = ALL_GUILDS_WORD,
         class_name: str | None = None,
         spec: app_commands.Range[str, 1, SPEC_OPTION_MAX_LENGTH] | None = None,
         role: RankRole = "all",
-        rio: app_commands.Range[int, 0, MAX_SCORE_FILTER] = RANK_DEFAULT_MIN_SCORE,
     ) -> None:
         await _answer(
             interaction,
             rank_reply(
                 api,
-                top=top,
                 guilds=guilds,
                 class_name=class_name,
                 spec=spec,
                 role=role,
-                min_score=rio,
             ),
         )
 
@@ -258,7 +242,6 @@ def _register_commands(tree: app_commands.CommandTree, api: ApiClient) -> None:
 
     @tree.command(name="tournament", description=f"Best players of {TOURNAMENT_GUILD.name}")
     @app_commands.describe(
-        top="How many players to show in each list",
         tournament_format="How to group the players",
     )
     @app_commands.rename(tournament_format="format")
@@ -270,12 +253,9 @@ def _register_commands(tree: app_commands.CommandTree, api: ApiClient) -> None:
     )
     async def tournament(
         interaction: discord.Interaction,
-        top: app_commands.Range[int, 1, TOURNAMENT_MAX_TOP] = TOURNAMENT_DEFAULT_TOP,
         tournament_format: TournamentFormatChoice = "three_roles",
     ) -> None:
-        await _answer(
-            interaction, tournament_reply(api, top=top, tournament_format=tournament_format)
-        )
+        await _answer(interaction, tournament_reply(api, tournament_format=tournament_format))
 
     @tree.command(name="help", description="Get information about available commands")
     async def help_command(interaction: discord.Interaction) -> None:

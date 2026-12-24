@@ -4,8 +4,6 @@ Deployment settings (token, API url) live in config.py, what both bots share in
 app/bots/common/constants.py. Limits of Telegram itself are marked.
 """
 
-from app.bots.common.constants import GUILDS_MAX_LIMIT
-
 # Telegram: a text message holds at most 4096 characters (counted after the markup is parsed, so
 # counting the HTML tags as well is safe).
 MAX_MESSAGE_LENGTH = 4096
@@ -30,9 +28,6 @@ MAX_SEPARATE_MESSAGES = 5
 NAME_OPTION_MAX_LENGTH = 64  # an expansion or a raid
 SPEC_OPTION_MAX_LENGTH = 50
 GUILDS_TEXT_MAX_LENGTH = 200
-
-# /guilds
-GUILDS_DEFAULT_LIMIT = GUILDS_MAX_LIMIT  # everybody, in pages
 
 # The command menu of Telegram (the "/" button): command -> description.
 BOT_COMMANDS = (

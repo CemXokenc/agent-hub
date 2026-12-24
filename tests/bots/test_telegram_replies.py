@@ -188,7 +188,7 @@ def test_help_lists_the_commands_the_example_and_the_source_code_link() -> None:
     assert f'<a href="{TELEGRAM_BOT_URL}">Telegram bot</a>' in HELP_TEXT
     # The "&" of the invite link is escaped inside the attribute.
     assert f'<a href="{html.escape(DISCORD_BOT_INVITE_URL)}">Discord bot</a>' in HELP_TEXT
-    assert "/rank top=10 class=mage" in HELP_TEXT
+    assert "/rank class=mage" in HELP_TEXT
     assert "/help" in START_TEXT
 
 
@@ -303,20 +303,20 @@ async def test_rank_reply_marks_the_top_and_escapes_names(
 ) -> None:
     await seed_scores(session)
 
-    reply = await rank_reply(ApiClient(client), top=10, min_score=2000)
+    reply = await rank_reply(ApiClient(client))
 
     assert (
         '<b><a href="https://raider.io/characters/eu/howling-fjord/Aaa">Aaa</a></b>'
         in reply.pages[0]
     )
     lines = plain(reply.pages[0]).splitlines()
-    assert lines[0] == "Top 10 · Class: all · Role: all · Guilds: all · RIO ≥ 2000"
+    assert lines[0] == "Class: all · Role: all · Guilds: all"
     assert lines[1] == "1. <b>Aaa</b> (Фортеця, Howling Fjord) - Frost Mage - RIO all: 3300.0 🏆"
     assert lines[2] == (
         "2. <b>Bbb</b> (&lt;Other&gt; &amp; co, Howling Fjord) - Holy Priest - RIO all: 3000.0 🎖️"
     )
     assert lines[3] == "3. <b>Ccc</b> (no guild, Howling Fjord) - Arms Warrior - RIO all: 2500.0"
-    assert len(lines) == 4  # Ddd is below the minimal rating
+    assert len(lines) == 5  # no minimal rating: Ddd is listed as well
     assert reply.summary == "season-mn-2\n🏆 top 0.1%: EU 3200\n🎖️ top 1%: EU 2800"
     assert not reply.separate
 
@@ -325,20 +325,16 @@ async def test_rank_reply_filters(client: AsyncClient, session: AsyncSession) ->
     await seed_scores(session)
     api = ApiClient(client)
 
-    guilds = await rank_reply(api, top=10, min_score=0, guilds="фортеця, none")
-    by_spec = await rank_reply(api, top=10, min_score=0, class_name="mage", spec="frost")
-    by_role = await rank_reply(api, top=10, min_score=0, role="healer")
-    nothing = await rank_reply(api, top=10, min_score=0, guilds="Nobody")
+    guilds = await rank_reply(api, guilds="фортеця, none")
+    by_spec = await rank_reply(api, class_name="mage", spec="frost")
+    by_role = await rank_reply(api, role="healer")
+    nothing = await rank_reply(api, guilds="Nobody")
 
     names = [
         plain(line).split("<b>")[1].split("</b>")[0] for line in guilds.pages[0].splitlines()[1:]
     ]
     assert names == ["Aaa", "Ccc", "Ddd"]
-    assert (
-        by_spec.pages[0]
-        .splitlines()[0]
-        .endswith("Class: Mage · Spec: frost · Guilds: all · RIO ≥ 0")
-    )
+    assert by_spec.pages[0].splitlines()[0].endswith("Class: Mage · Spec: frost · Guilds: all")
     assert "RIO frost: 3300.0" in by_spec.pages[0]
     assert "RIO healer: 3000.0" in by_role.pages[0]
     assert nothing.pages[0].startswith("Nothing found.")
@@ -350,9 +346,9 @@ async def test_rank_reply_explains_a_wrong_spec_without_asking_the_api() -> None
 
     api = fake_api(handler)
 
-    no_class = await rank_reply(api, top=10, min_score=0, spec="frost")
-    wrong = await rank_reply(api, top=10, min_score=0, class_name="death knight", spec="holy")
-    unknown = await rank_reply(api, top=10, min_score=0, class_name="<jedi>")
+    no_class = await rank_reply(api, spec="frost")
+    wrong = await rank_reply(api, class_name="death knight", spec="holy")
+    unknown = await rank_reply(api, class_name="<jedi>")
 
     assert no_class.pages == ("Choose a class to filter by a spec.",)
     assert wrong.pages == (
@@ -361,29 +357,29 @@ async def test_rank_reply_explains_a_wrong_spec_without_asking_the_api() -> None
     assert unknown.pages == ("Unknown class '&lt;jedi&gt;'.",)  # what the user typed is escaped
 
 
-async def test_tournament_reply_is_one_message_with_a_list_per_role(
+async def test_tournament_reply_has_a_page_per_role(
     client: AsyncClient, session: AsyncSession
 ) -> None:
     await seed_scores(session)
     api = ApiClient(client)
 
-    reply = await tournament_reply(api, top=15, tournament_format="three_roles")
-    four = await tournament_reply(api, top=15, tournament_format="four_roles")
+    reply = await tournament_reply(api, tournament_format="three_roles")
+    four = await tournament_reply(api, tournament_format="four_roles")
 
     assert reply.title == "Tournament · Фортеця"
     # Bbb plays another guild, Ccc has none.
     assert reply.pages == (
-        "<b>Tanks</b>\n1. Ddd - Guardian Druid - 1500.0\n\n"
+        "<b>Tanks</b>\n1. Ddd - Guardian Druid - 1500.0",
         "<b>DPS</b>\n1. Aaa - Frost Mage - 3300.0",
     )
-    assert [line for line in four.pages[0].splitlines() if line.startswith("<b>")] == [
+    assert [page.splitlines()[0] for page in four.pages] == [
         "<b>Tanks</b>",
         "<b>Ranged DPS</b>",
     ]
     assert reply.summary == "season-mn-2 · lowest rating: 1000"
 
 
-async def test_four_long_tournament_lists_fit_into_one_message(
+async def test_every_tournament_role_is_a_page_of_twenty(
     client: AsyncClient, session: AsyncSession
 ) -> None:
     fortress = await add_guild(session, "Фортеця")
@@ -405,12 +401,11 @@ async def test_four_long_tournament_lists_fit_into_one_message(
             )
     await session.commit()
 
-    reply = await tournament_reply(ApiClient(client), top=20, tournament_format="four_roles")
+    reply = await tournament_reply(ApiClient(client), tournament_format="four_roles")
 
-    assert len(reply.pages) == 1
-    assert len(render_page(reply, 0)) <= MAX_MESSAGE_LENGTH
-    page = reply.pages[0]
-    assert page.count("<b>Melee DPS</b>") == page.count("<b>Ranged DPS</b>") == 1
+    assert len(reply.pages) == reply.page_count == 4
+    assert all(len(page.splitlines()) == 21 for page in reply.pages)  # a header and 20 players
+    assert all(len(render_page(reply, i)) <= MAX_MESSAGE_LENGTH for i in range(4))
 
 
 async def test_a_tournament_without_data_says_so(
@@ -419,7 +414,7 @@ async def test_a_tournament_without_data_says_so(
     await add_guild(session, "Фортеця")
     await session.commit()
 
-    reply = await tournament_reply(ApiClient(client), top=10, tournament_format="three_roles")
+    reply = await tournament_reply(ApiClient(client), tournament_format="three_roles")
 
     assert reply.pages == ("Nothing found.",)
 
@@ -484,3 +479,27 @@ async def test_an_expansion_season_too_long_with_links_is_shown_without_them(
     assert '<a href="https://raider.io/guilds/eu/hellscream/Guild%2000">Guild 00</a>' in short
     assert "<a href" not in long
     assert "Guild 49" in long
+
+
+async def test_a_long_ranking_loads_a_page_only_when_asked(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    for number in range(45):
+        await add_player_with(
+            session,
+            f"Player{number:02}",
+            guild_id=None,
+            class_name="Mage",
+            spec="Frost",
+            scores={"score_all": 3000 - number},
+        )
+    await session.commit()
+
+    reply = await rank_reply(ApiClient(client))
+
+    assert (len(reply.pages), reply.page_count) == (1, 3)
+    assert len(render_page(reply, 0)) <= MAX_MESSAGE_LENGTH
+    assert reply.load_page is not None
+    last = plain(await reply.load_page(2)).splitlines()
+    assert len(last) == 6  # the header and the players 41-45
+    assert last[1].startswith("41. ") and "Player40" in last[1]

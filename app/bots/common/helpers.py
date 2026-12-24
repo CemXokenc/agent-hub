@@ -119,3 +119,8 @@ def cutoff_summary(ranking: RankingRead) -> str:
 def _with_scores(label: str, cutoffs: dict[str, float]) -> str:
     scores = ", ".join(f"{region.upper()} {score:g}" for region, score in sorted(cutoffs.items()))
     return f"{label}: {scores}" if scores else label
+
+
+def page_count(total: int, page_size: int) -> int:
+    """How many pages a list of `total` rows takes; an empty list still has one."""
+    return max((total + page_size - 1) // page_size, 1)

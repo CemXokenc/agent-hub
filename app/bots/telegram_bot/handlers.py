@@ -14,7 +14,7 @@ from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import Command, CommandObject
 from aiogram.types import CallbackQuery, ErrorEvent, Message
 
-from app.bots.common.constants import ALL_GUILDS_WORD, GUILDS_MAX_LIMIT, RANK_DEFAULT_MIN_SCORE
+from app.bots.common.constants import ALL_GUILDS_WORD, GUILDS_MAX_LIMIT
 from app.bots.telegram_bot.args import (
     ArgumentError,
     choice_option,
@@ -23,7 +23,6 @@ from app.bots.telegram_bot.args import (
     text_option,
 )
 from app.bots.telegram_bot.constants import (
-    GUILDS_DEFAULT_LIMIT,
     GUILDS_TEXT_MAX_LENGTH,
     NAME_OPTION_MAX_LENGTH,
     SPEC_OPTION_MAX_LENGTH,
@@ -50,14 +49,7 @@ from app.bots.telegram_bot.replies import (
     uwf_reply,
 )
 from app.clients.api import ApiClient, ApiError
-from app.modules.wow.constants import (
-    MAX_SCORE_FILTER,
-    RANKING_DEFAULT_LIMIT,
-    RANKING_MAX_LIMIT,
-    TOURNAMENT_DEFAULT_TOP,
-    TOURNAMENT_MAX_TOP,
-    UWF_MAX_SEASON,
-)
+from app.modules.wow.constants import UWF_MAX_SEASON
 
 logger = logging.getLogger(__name__)
 
@@ -68,20 +60,18 @@ FREE_TEXT_UNSUPPORTED = "I only understand commands for now. See /help."
 UNKNOWN_COMMAND = "Unknown command. See /help."
 
 # Shown under an argument error.
-_USAGE_GUILDS = "/guilds raid=<name> limit=10"
+_USAGE_GUILDS = "/guilds raid=<name>"
 _USAGE_UWF = "/uwf view=champions"
-_USAGE_RANK = "/rank top=10 class=mage spec=frost role=dps rio=2500 guilds=Some Guild,none"
-_USAGE_TOURNAMENT = "/tournament top=10 format=4"
+_USAGE_RANK = "/rank class=mage spec=frost role=dps guilds=Some Guild,none"
+_USAGE_TOURNAMENT = "/tournament format=4"
 
 
 async def _guilds(api: ApiClient, text: str | None) -> Reply:
-    options = parse_arguments(text, ("raid", "limit"))
+    options = parse_arguments(text, ("raid",))
     return await guilds_reply(
         api,
         raid=text_option(options, "raid", max_length=NAME_OPTION_MAX_LENGTH),
-        limit=int_option(
-            options, "limit", default=GUILDS_DEFAULT_LIMIT, minimum=1, maximum=GUILDS_MAX_LIMIT
-        ),
+        limit=GUILDS_MAX_LIMIT,
     )
 
 
@@ -99,32 +89,20 @@ async def _uwf(api: ApiClient, text: str | None) -> Reply:
 
 
 async def _rank(api: ApiClient, text: str | None) -> Reply:
-    options = parse_arguments(text, ("top", "guilds", "class", "spec", "role", "rio"))
+    options = parse_arguments(text, ("guilds", "class", "spec", "role"))
     return await rank_reply(
         api,
-        top=int_option(
-            options, "top", default=RANKING_DEFAULT_LIMIT, minimum=1, maximum=RANKING_MAX_LIMIT
-        ),
         guilds=text_option(options, "guilds", max_length=GUILDS_TEXT_MAX_LENGTH) or ALL_GUILDS_WORD,
         class_name=text_option(options, "class", max_length=NAME_OPTION_MAX_LENGTH),
         spec=text_option(options, "spec", max_length=SPEC_OPTION_MAX_LENGTH),
         role=choice_option(options, "role", choices=RANK_ROLES, default="all"),
-        min_score=int_option(
-            options, "rio", default=RANK_DEFAULT_MIN_SCORE, minimum=0, maximum=MAX_SCORE_FILTER
-        ),
     )
 
 
 async def _tournament(api: ApiClient, text: str | None) -> Reply:
-    options = parse_arguments(text, ("top", "format"))
+    options = parse_arguments(text, ("format",))
     chosen = choice_option(options, "format", choices=tuple(TOURNAMENT_FORMATS), default="3")
-    return await tournament_reply(
-        api,
-        top=int_option(
-            options, "top", default=TOURNAMENT_DEFAULT_TOP, minimum=1, maximum=TOURNAMENT_MAX_TOP
-        ),
-        tournament_format=TOURNAMENT_FORMATS[chosen],
-    )
+    return await tournament_reply(api, tournament_format=TOURNAMENT_FORMATS[chosen])
 
 
 async def _answer(
@@ -149,13 +127,13 @@ async def _answer(
         for text in render_separate(reply):
             await message.answer(text)
         return
-    if len(reply.pages) == 1:
+    if reply.page_count == 1:
         await message.answer(render_page(reply, 0))
         return
     owner_id = message.from_user.id if message.from_user else message.chat.id
     reply_id = store.add(reply, owner_id)
     await message.answer(
-        render_page(reply, 0), reply_markup=page_keyboard(reply_id, 0, len(reply.pages))
+        render_page(reply, 0), reply_markup=page_keyboard(reply_id, 0, reply.page_count)
     )
 
 
@@ -203,11 +181,23 @@ def build_router(api: ApiClient, store: ReplyStore) -> Router:
         if callback.from_user.id != stored.owner_id:
             await callback.answer(BUTTONS_NOT_YOURS)
             return
-        total = len(stored.reply.pages)
-        stored.page = target_page(callback_data.action, stored.page, total)
+        total = stored.reply.page_count
+        page = target_page(callback_data.action, stored.page, total)
+        if callback_data.action == "noop":  # the page counter: nothing to change
+            await callback.answer()
+            return
+        text = None
+        if stored.reply.load_page is not None:
+            try:
+                text = await stored.reply.load_page(page)
+            except ApiError:
+                logger.exception("API request failed")
+                await callback.answer(API_DOWN, show_alert=True)
+                return
+        stored.page = page
         with contextlib.suppress(TelegramBadRequest):  # "message is not modified"
             await message.edit_text(
-                render_page(stored.reply, stored.page),
+                render_page(stored.reply, stored.page, text),
                 reply_markup=page_keyboard(callback_data.reply_id, stored.page, total),
             )
         await callback.answer()

@@ -214,14 +214,14 @@ async def test_wrong_arguments_get_an_explanation_and_an_example_without_asking_
 
     harness = Harness(handler)
 
-    await harness.send("/rank top=abc")
+    await harness.send("/uwf season=abc")
     await harness.send("/rank color=red")
     await harness.send("/uwf view=pie")
     await harness.send("/tournament format=5")
 
     first, second, third, fourth = harness.texts
-    assert first.startswith("'top' must be a whole number from 1 to ")
-    assert "Example: <code>/rank top=10" in first
+    assert first.startswith("'season' must be a whole number from 1 to ")
+    assert "Example: <code>/uwf view=champions" in first
     assert second.startswith("Unknown option 'color'")
     assert third.startswith("'view' must be one of: results, champions, stats.")
     assert fourth.startswith("'format' must be one of: 3, 4, three_roles, four_roles.")
@@ -236,12 +236,12 @@ async def test_the_options_of_a_command_reach_the_api() -> None:
 
     harness = Harness(handler)
 
-    await harness.send("/rank top=5 class=mage spec=frost role=DPS rio=2500 guilds=Some Guild,none")
+    await harness.send("/rank class=mage spec=frost role=DPS guilds=Some Guild,none")
 
     params = seen[0].params
     assert seen[0].path == "/characters/ranking"
     assert params.get_list("guild") == ["Some Guild"]
-    assert (params["guildless"], params["limit"], params["min_score"]) == ("true", "5", "2500")
+    assert (params["guildless"], params["limit"], params["offset"]) == ("true", "20", "0")
     assert (params["class_name"], params["spec"], params["role"]) == ("Mage", "frost", "dps")
     [text] = harness.texts
     assert text.startswith("<b>Mythic+ ranking</b>\n\nNothing found.")
@@ -249,7 +249,7 @@ async def test_the_options_of_a_command_reach_the_api() -> None:
 
 async def test_a_long_answer_has_buttons_that_work_only_for_the_author() -> None:
     harness = Harness(serving(progress(guilds=45)))
-    await harness.send("/guilds limit=200")
+    await harness.send("/guilds")
 
     [sent] = harness.session.of(SendMessage)
     [page, next_button] = keyboard_of(sent)
@@ -270,7 +270,7 @@ async def test_the_buttons_of_an_old_reply_say_so_and_disappear() -> None:
     clock = [0.0]
     store = ReplyStore(ttl_seconds=10, clock=lambda: clock[0])
     harness = Harness(serving(progress(guilds=45)), store)
-    await harness.send("/guilds limit=200")
+    await harness.send("/guilds")
     [next_button] = [
         b for b in keyboard_of(harness.session.of(SendMessage)[0]) if b.action == "next"
     ]
@@ -282,6 +282,37 @@ async def test_the_buttons_of_an_old_reply_say_so_and_disappear() -> None:
     assert (answer.text, answer.show_alert) == (BUTTONS_EXPIRED, True)
     assert harness.session.of(EditMessageReplyMarkup)[-1].reply_markup is None
     assert harness.session.of(EditMessageText) == []
+
+
+async def test_a_page_of_the_ranking_is_loaded_on_a_click() -> None:
+    offsets: list[str] = []
+    entry = {
+        "name": "Aaa", "region": "eu", "realm_slug": "tarren-mill", "realm_name": "Tarren Mill",
+        "class_name": "Mage", "active_spec": "Frost", "guild_name": None,
+        "score": 3000, "score_all": 3000, "in_top_cutoff": False,
+    }  # fmt: skip
+    down = [False]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if down[0]:
+            return httpx.Response(500)
+        offsets.append(request.url.params["offset"])
+        body = {"season": "s", "total": 100, "entries": [entry], "cutoffs": {}}
+        return httpx.Response(200, json=body)
+
+    harness = Harness(handler)
+    await harness.send("/rank")
+    [sent] = harness.session.of(SendMessage)
+    [_, next_button, last_button] = keyboard_of(sent)
+
+    await harness.press(last_button)
+    down[0] = True
+    await harness.press(next_button)  # the API fails: the message stays as it was
+
+    assert offsets == ["0", "80"]
+    [edit] = harness.session.of(EditMessageText)
+    assert "81. <b>Aaa</b>" in plain(edit.text)
+    assert harness.session.of(AnswerCallbackQuery)[-1].text == API_DOWN
 
 
 async def test_free_text_in_a_private_chat_gets_a_hint_and_in_a_group_nothing() -> None:

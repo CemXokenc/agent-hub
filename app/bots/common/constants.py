@@ -12,8 +12,6 @@ MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR
 # /guilds
 GUILDS_MAX_LIMIT = 200  # what the API gives at most
 
-# /rank
-RANK_DEFAULT_MIN_SCORE = 2000
 ALL_GUILDS_WORD = "all"
 NO_GUILD_WORD = "none"  # in the list of guilds: also characters without a guild
 TOP_MARKER = "🏆"  # at the end of a line: the overall score is in the top 0.1% of the region
