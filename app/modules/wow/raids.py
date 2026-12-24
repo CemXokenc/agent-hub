@@ -52,6 +52,8 @@ def _ends(eu: str, us: str) -> dict[Region, datetime]:
 # `scripts.backfill_raid_history` and never rewritten, so manual corrections stay.
 # Small and "awakened" raids have no UWF season and are left out on purpose.
 # The season ends (UTC) come from raider.io `raiding/static-data`; check them when adding a raid.
+# Exception: for Manaforge Omega raider.io gives the Midnight launch, but Cutting Edge ended with
+# the pre-patch, at the weekly reset.
 RAIDS: tuple[Raid, ...] = (
     Raid(
         "vault-of-the-incarnates",
@@ -81,7 +83,7 @@ RAIDS: tuple[Raid, ...] = (
     Raid(
         "manaforge-omega",
         "Manaforge Omega",
-        _ends("2026-03-02T22:00", "2026-03-02T22:00"),
+        _ends("2026-01-21T04:00", "2026-01-20T15:00"),
     ),
     Raid(
         "tier-mn-1",
@@ -95,6 +97,12 @@ RAIDS: tuple[Raid, ...] = (
     ),
 )
 CURRENT_RAID = RAIDS[-1]
+
+# Season ends that were wrong when the history was first loaded. `scripts.recheck_raid_history`
+# needs them to tell its own old rows from manual corrections.
+PREVIOUS_ENDS: Mapping[str, Mapping[Region, datetime]] = {
+    "manaforge-omega": _ends("2026-03-02T22:00", "2026-03-02T22:00"),
+}
 
 
 def find_raid(slug: str) -> Raid | None:
