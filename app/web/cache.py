@@ -7,6 +7,7 @@ from typing import Any, cast
 
 from app.clients.api import ApiClient
 from app.modules.wow.schemas import (
+    GuildRead,
     RaidProgressRead,
     RaidRead,
     RankingRead,
@@ -49,6 +50,12 @@ class CachedApi:
         while len(self._entries) > self._max_entries:
             self._entries.popitem(last=False)  # the least recently used
         return value
+
+    async def guilds(self, *, game_version: str, limit: int) -> list[GuildRead]:
+        return await self._cached(
+            ("guilds", game_version, limit),
+            lambda: self._api.guilds(game_version=game_version, limit=limit),
+        )
 
     async def raids(self) -> list[RaidRead]:
         return await self._cached(("raids",), self._api.raids)

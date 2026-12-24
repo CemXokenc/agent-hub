@@ -12,8 +12,9 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.clients.api import ApiError
 from app.modules.wow.game_versions import DEFAULT_VERSION
+from app.modules.wow.guild_options import GuildOption, guild_options, progress_text
 from app.modules.wow.raider_io_links import guild_url
-from app.modules.wow.raids import LETTER_OF_DIFFICULTY, RaidDifficulty
+from app.modules.wow.raids import RaidDifficulty
 from app.modules.wow.rank_filters import SPEC_SEPARATOR, RankFilter
 from app.modules.wow.schemas import RaidProgressEntryRead, RankingRead
 from app.modules.wow.specs import CLASS_NAMES, CLASS_SPECS
@@ -25,6 +26,8 @@ from app.web.constants import (
     GUILDS_LIMIT,
     GUILDS_PAGE_SIZE,
     GUILDS_POLL_SECONDS,
+    NO_GUILD_WORD,
+    RANK_MAX_GUILDS,
     RANK_PAGE_SIZE,
     RANK_ROLE_LABELS,
     TOURNAMENT_CATEGORY_LABELS,
@@ -82,14 +85,13 @@ class GuildRow:
 
 
 def _guild_row(number: int, entry: RaidProgressEntryRead) -> GuildRow:
-    letter = LETTER_OF_DIFFICULTY[RaidDifficulty(entry.difficulty)]
     return GuildRow(
         number=number,
         name=entry.guild_name,
         url=guild_url(entry.region, entry.realm_slug, entry.guild_name),
         realm_name=entry.realm_name,
         region=entry.region.upper(),
-        progress=f"{entry.bosses_killed}/{entry.bosses_total} {letter}",
+        progress=progress_text(entry),
         world_rank=entry.world_rank or None,
         pulls=entry.pulls or None,
         best_percent=None if entry.best_percent is None else f"{entry.best_percent:g}%",
@@ -232,6 +234,21 @@ def _score_label(filters: RankFilter) -> str:
     return "best of selected"
 
 
+async def _guild_choices(api: CachedApi, query: RankQuery) -> list[GuildOption]:
+    """The guild list of the form. A chosen name that is not in it (an old or mistyped link) is
+    put first, so that its box stays checked and can be unchecked."""
+    guilds = await api.guilds(game_version=DEFAULT_VERSION.value, limit=GUILDS_LIMIT)
+    ranking = await api.raid_progress(raid=None, limit=GUILDS_LIMIT)  # None: the current raid
+    options = guild_options(guilds, ranking.entries)
+    known = {option.name.lower() for option in options}
+    unknown = [
+        GuildOption(name=name, realms=(), progress=None)
+        for name in query.guild_names
+        if name.lower() not in known
+    ]
+    return unknown + options
+
+
 @router.get("/rank", response_class=HTMLResponse)
 async def rank_page(request: Request, api: Api) -> HTMLResponse:
     query = parse_rank_query(request.query_params)
@@ -275,6 +292,11 @@ async def rank_page(request: Request, api: Api) -> HTMLResponse:
             "separator": SPEC_SEPARATOR,
             "role_labels": RANK_ROLE_LABELS,
             "offered_roles": available_roles(query.filters),
+            "guild_options": await _guild_choices(api, query),
+            "chosen_guilds": {name.lower() for name in query.guild_names},
+            "guildless": query.guildless,
+            "no_guild_word": NO_GUILD_WORD,
+            "max_guilds": RANK_MAX_GUILDS,
         },
     )
 

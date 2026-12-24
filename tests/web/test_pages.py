@@ -19,6 +19,7 @@ from tests.ranking_data import SEASON, add_guild, add_player, set_cutoff
 from tests.web.helpers import (
     OLD_RAID,
     RAID,
+    guild,
     kill,
     progress,
     progress_row,
@@ -26,6 +27,7 @@ from tests.web.helpers import (
     routes,
     site_for,
     site_over,
+    with_guild_lists,
 )
 
 
@@ -138,7 +140,7 @@ async def test_rank_sends_the_filters_in_the_form_the_api_expects() -> None:
 
     params = {"class": " mage ", "spec": "FROST", "role": "dps", "page": "1",
               "guilds": "Фортеця, none, all"}  # fmt: skip
-    async with site_for(handler) as site:
+    async with site_for(with_guild_lists(handler)) as site:
         response = await site.get("/wow/rank", params=params)
 
     sent = seen[0].url.params
@@ -160,13 +162,13 @@ async def test_rank_sends_the_filters_in_the_form_the_api_expects() -> None:
         ({"role": "bard"}, "Unknown role 'bard'."),
     ],
 )
-async def test_rank_explains_a_wrong_filter_without_asking_the_api(
+async def test_rank_explains_a_wrong_filter_without_asking_for_a_ranking(
     params: dict[str, str], sentence: str
 ) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        raise AssertionError("the API must not be asked")
+        raise AssertionError("the ranking must not be asked")
 
-    async with site_for(handler) as site:
+    async with site_for(with_guild_lists(handler)) as site:
         response = await site.get("/wow/rank", params=params)
 
     assert response.status_code == 200
@@ -176,7 +178,7 @@ async def test_rank_explains_a_wrong_filter_without_asking_the_api(
 async def test_rank_shows_what_the_api_explains() -> None:
     detail = {"detail": "unknown season 'x'"}
     table = {"/characters/ranking": httpx.Response(422, json=detail)}
-    async with site_for(routes(table)) as site:
+    async with site_for(with_guild_lists(routes(table))) as site:
         response = await site.get("/wow/rank")
 
     assert response.status_code == 200
@@ -198,7 +200,7 @@ async def test_the_rank_page_is_paged_and_keeps_the_filters(
         body = {"season": "s", "total": 45, "cutoffs": {}, "entries": entries}
         return httpx.Response(200, json=body)
 
-    async with site_for(handler) as site:
+    async with site_for(with_guild_lists(handler)) as site:
         response = await site.get("/wow/rank", params={"role": "dps", "page": asked})
 
     text = html.unescape(response.text)
@@ -297,6 +299,7 @@ async def test_the_pages_work_with_the_real_api(client: AsyncClient, session: As
     assert guilds.status_code == 200
     assert "<strong>Aaa</strong>" in rank.text
     assert "3300.0 🏆" in rank.text
+    assert 'name="guilds" value="Фортеця"' in rank.text
     assert tournament.status_code == 200
     assert "<strong>Aaa</strong>" in tournament.text
     assert "<strong>First</strong>" in uwf.text
@@ -393,7 +396,7 @@ async def test_only_the_specs_of_the_chosen_classes_are_shown_and_enabled() -> N
     table: dict[str, Any] = {
         "/characters/ranking": {"season": None, "total": 0, "cutoffs": {}, "entries": []}
     }
-    async with site_for(routes(table)) as site:
+    async with site_for(with_guild_lists(routes(table))) as site:
         response = await site.get("/wow/rank?class=Mage&class=Priest&spec=Mage:Frost")
 
     page = response.text
@@ -413,7 +416,7 @@ async def test_several_boxes_reach_the_api_and_stay_in_the_pager_links() -> None
         body = {"season": "s", "total": 45, "cutoffs": {}, "entries": [ranked("Aaa")]}
         return httpx.Response(200, json=body)
 
-    async with site_for(handler) as site:
+    async with site_for(with_guild_lists(handler)) as site:
         response = await site.get("/wow/rank?class=Druid&class=Mage&role=tank&role=healer")
 
     sent = seen[0].url.params
@@ -427,7 +430,7 @@ async def test_the_rank_form_has_a_reset_link_and_loads_its_script() -> None:
     table: dict[str, Any] = {
         "/characters/ranking": {"season": None, "total": 0, "cutoffs": {}, "entries": []}
     }
-    async with site_for(routes(table)) as site:
+    async with site_for(with_guild_lists(routes(table))) as site:
         response = await site.get("/wow/rank", params={"role": "dps"})
         script = await site.get("/static/rank.js")
 
@@ -439,7 +442,7 @@ async def test_the_rank_form_has_a_reset_link_and_loads_its_script() -> None:
 async def test_a_character_row_gets_the_colour_of_its_class() -> None:
     entries = [ranked("Mia", class_name="Priest"), ranked("Odd", class_name="<b>x</b>")]
     body = {"season": "s", "total": 2, "cutoffs": {}, "entries": entries}
-    async with site_for(routes({"/characters/ranking": body})) as site:
+    async with site_for(with_guild_lists(routes({"/characters/ranking": body}))) as site:
         response = await site.get("/wow/rank")
 
     assert '<tr class="c-priest">' in response.text
@@ -499,6 +502,7 @@ async def test_names_link_to_raider_io_with_everything_encoded() -> None:
             "entries": [ranked("Ròguè", realm_slug="pozzo-delleternità")],
         },
         "/uwf": [kill('A"B (x)', 1)],
+        "/guilds": [],
     }
     async with site_for(routes(table)) as site:
         guilds = await site.get("/wow/guilds")
@@ -530,3 +534,38 @@ async def test_the_wow_address_leads_to_the_guilds() -> None:
 
     assert response.status_code == 307
     assert response.headers["location"] == "/wow/guilds"
+
+
+def checked_guilds(page: str) -> list[tuple[str, bool]]:
+    """(value, checked) of every box of the guild list, in the order of the page."""
+    boxes = re.findall(r'name="guilds" value="([^"]*)"( checked)?', page)
+    return [(html.unescape(value), bool(checked)) for value, checked in boxes]
+
+
+async def test_the_guild_filter_lists_guilds_by_progress_and_checks_the_chosen_ones() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        body = {"season": "s", "total": 45, "cutoffs": {}, "entries": [ranked("Aaa")]}
+        return httpx.Response(200, json=body)
+
+    api = with_guild_lists(
+        handler,
+        guilds=[guild("Alpha"), guild("Grim"), guild('<b>"x"')],
+        rows=[progress_row(guild_name="Grim")],
+    )
+    async with site_for(api) as site:
+        response = await site.get("/wow/rank?guilds=grim&guilds=none&guilds=Gone")
+
+    assert checked_guilds(response.text) == [
+        ("none", True),
+        ("Gone", True),  # not tracked, but it can still be unchecked
+        ("Grim", True),
+        ('<b>"x"', False),
+        ("Alpha", False),
+    ]
+    assert "3/9 H" in response.text
+    assert "<b>" not in response.text
+    assert seen[0].url.params.get_list("guild") == ["grim", "Gone"]
+    assert "guilds=grim%2Cnone%2CGone&amp;page=2" in response.text

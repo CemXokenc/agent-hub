@@ -28,7 +28,6 @@ nav a[aria-current] { font-weight: 700; text-decoration: none; color: var(--fg);
 .tabs { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: .5rem 0; }
 .filters { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin: 1rem 0; }
 .filters label { display: flex; flex-direction: column; font-size: .85rem; color: var(--muted); gap: .2rem; }
-.filters label.wide { flex: 1 1 18rem; }
 input, select, button { font: inherit; padding: .35rem .5rem; border: 1px solid var(--line); border-radius: .4rem;
                         background: var(--bg); color: var(--fg); }
 input[type="number"] { width: 6rem; }
@@ -61,6 +60,16 @@ a.button { display: inline-block; padding: .35rem .75rem; border: 1px solid var(
 .spec-row > span { min-width: 8rem; }
 .spec-row[hidden], .hint[hidden] { display: none; }
 .hint { margin: 0; color: var(--muted); font-size: .85rem; }
+/* /wow/rank: the guild list shows a fixed number of rows and scrolls. */
+.guild-filter { --guild-rows: 5; --guild-row: 2rem; flex-direction: column; flex-wrap: nowrap; max-width: 36rem; }
+.guild-list { max-height: calc(var(--guild-rows) * var(--guild-row)); overflow: hidden auto; min-width: 0;
+              border: 1px solid var(--line); border-radius: .4rem; }
+.filters .guild-list label { height: var(--guild-row); padding: 0 .6rem; gap: .5rem; white-space: nowrap; }
+.filters .guild-list label:hover { background: var(--card); }
+.filters .guild-list label[hidden], .guild-search[hidden] { display: none; }
+.guild-name { overflow: hidden; text-overflow: ellipsis; min-width: 3rem; }
+.guild-realms { flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; font-size: .8rem; }
+.guild-progress { margin-left: auto; font-variant-numeric: tabular-nums; }
 .uwf .season-row th { padding-top: 1.25rem; font-size: 1rem; color: var(--fg); border-bottom: 2px solid var(--line); }
 
 /* Four role blocks (the tournament format with melee and ranged): two by two, one column on a phone. */

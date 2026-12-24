@@ -31,10 +31,19 @@
     <label><input type="checkbox" name="role" value="{{ role }}"{% if role in query.filters.roles %} checked{% endif %}{% if role not in offered_roles %} disabled{% endif %}> {{ label }}</label>
     {% endfor %}
   </fieldset>
-  <label class="wide">Guilds
-    <input type="text" name="guilds" value="{{ query.guilds_text }}" maxlength="500"
-           placeholder="all, or names separated by commas (none = no guild)">
-  </label>
+  <fieldset class="choices guild-filter" data-max="{{ max_guilds }}">
+    <legend>Guilds (up to {{ max_guilds }}, none checked means all)</legend>
+    {# No name: the search is never sent. Hidden until rank.js can make it work. #}
+    <input type="search" class="guild-search" placeholder="Search guilds" aria-label="Search guilds" autocomplete="off" hidden>
+    <p class="hint guild-selected" aria-live="polite" hidden></p>
+    <div class="guild-list">
+      <label data-name="no guild"><input type="checkbox" name="guilds" value="{{ no_guild_word }}"{% if guildless %} checked{% endif %}> <span class="guild-name">No guild</span></label>
+      {% for option in guild_options %}
+      <label data-name="{{ option.name | lower }}"><input type="checkbox" name="guilds" value="{{ option.name }}"{% if option.name | lower in chosen_guilds %} checked{% endif %}> <span class="guild-name">{{ option.name }}</span> <span class="guild-realms muted">{{ option.realms | join(", ") }}</span> <span class="guild-progress muted">{{ option.progress or "–" }}</span></label>
+      {% endfor %}
+    </div>
+    <p class="hint guild-empty" hidden>No matching guilds.</p>
+  </fieldset>
   <button type="submit">Show</button>
   <a class="button" href="/wow/rank">Reset</a>
 </form>
