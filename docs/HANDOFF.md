@@ -473,7 +473,7 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
   consent covers where the recordings and the model live and who may use the voice (private module,
   never public); the data terms of any cloud service; where real-time synthesis can run (very
   unlikely on the current 1 OCPU VM). The recordings never go into the repo.
-- All raids in `/guilds`: built, waiting for the check, see "All UWF raids in /guilds".
+- All raids in `/guilds`: DONE, see "All UWF raids in /guilds".
 - UWF history filled automatically (the owner adds full clears by hand today; not designed). The
   owner's condition: a kill made after the end of the raid's season (next season, awakened raids)
   must not count, so the season start, the season end and the date of the first kill are needed.
@@ -513,7 +513,7 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
   Caddy 2.6.2; in production the owner checked the status codes (docs 200, sync-runs 404, POST
   405) and the site.
 
-## All UWF raids in /guilds (BUILT with the season cut-off, waiting for the owner's check)
+## All UWF raids in /guilds (DONE: deployed, backfilled and checked by the owner on the site, 2026-12-24)
 - `RAIDS` (raids.py): one raid per UWF season, Vault of the Incarnates to The Venomous Abyss (the
   current one, last), each with its season end per region (from `raiding/static-data`). Awakened
   and small raids are left out. `guilds/profile` needs the raid slugs in the fields to answer for
@@ -524,11 +524,13 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
   changes an existing row, so the owner's manual corrections stay. World rank is stored only
   without later kills on that difficulty. Run it again for new guilds, failures and after a season
   ends. Kills between the last worker run and the season end are not added to an existing row.
-- Once, before the first backfill (local and prod): delete the rows of all raids but the current
-  one (synced without the cut-off). Never again: it would drop the manual corrections.
+- The rows synced without the cut-off were deleted once (local and prod) before the backfill.
+  Never delete them in bulk again: it would drop the manual corrections.
 - Manual corrections of the CURRENT raid are still overwritten by the worker.
 - Owner's example: Nehai Shchastyt, Aberrus rank is 1619 on raider.io, 1244 in fact; fix by hand.
-- NOT checked live: the backfill itself, `raid_encounters` for `tier-mn-1`.
+- Prod backfill: 105/105 guilds ok.
+- Guild names repeat across realms ("Nehai Shchastyt" is in Tarren Mill and Howling Fjord): in
+  manual SQL filter by `guilds.id`, after checking it with a SELECT.
 
 ## Editing the production database by hand
 Postgres publishes no port. An SSH tunnel to the container IP works from the host
