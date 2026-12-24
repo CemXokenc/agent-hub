@@ -435,8 +435,8 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
    table lists EVERY guild that finished in the top 3 at least once (decided by the owner), sorted by
    gold, then silver, then bronze, then name (the old tie-break by the mean place is gone). Statistics
    (also changed by the owner): the best place first, then the MOST entries (descending: our reading of
-   the request), then the name; the columns are now "Best place, Entries" in that order, also in the
-   bots' lines (`best place: 1, entries: 2`). The view parameter is still `champions`; the bots' help
+   the request), then the name; the columns are now "Best place, Cutting Edges" (shown as "Entries" until Dec 2026) in that order, also in the
+   bots' lines (`best place: 1, cutting edges: 2`). The view parameter is still `champions`; the bots' help
    says "a medal table". Site: `# | Guild | 🥇 1st | 🥈 2nd | 🥉 3rd`, zero is a dash. Bots: one line
    `1. Guild - 🥇 8 · 🥈 2 · 🥉 0` (`medals_text` in `bots/common/helpers.py`, zeros shown). The medals are
    constants in `modules/wow/constants.py` (`GOLD_MEDAL`, ...). Verified: 435 tests, ruff, mypy.
@@ -479,7 +479,6 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
   each raid; `/guilds/boss-kill` (guild, raid, boss, difficulty) has `kill.defeatedAt`; awakened
   raids have their own slugs. To check: that `ends` is the end of the season, that old kills are
   returned, where pulls and world rank come from. Its own chat.
-- UWF page: rename the column / label "Entries" to "Cutting Edges".
 - /rank filters, class and spec: checkboxes instead of selects. Order: roles, which narrow the
   classes, which narrow the specs (several may be chosen). Needs JavaScript; the site first; decide
   whether and how the Discord and Telegram bots get it (the API takes one class / spec / role today,
