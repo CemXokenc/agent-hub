@@ -487,7 +487,7 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
 - Help texts: DONE for both bots. Open: the same line in the site footer (not decided); when the
   agent exists (stage 16), explain how to use the bot without commands.
 
-## /rank multi-select (code done, not yet checked by the owner)
+## /rank multi-select (DONE, pushed and confirmed by the owner, 2026-12-25)
 - `class_name`, `spec`, `role` of `GET /characters/ranking` are repeatable. Values of one filter
   mean "any"; the filters narrow each other. A spec is `Class:Spec` (bare name only with one
   class); a class without a chosen spec takes part with all its specs. `role=all` = no filter.
