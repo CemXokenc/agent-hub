@@ -590,16 +590,15 @@ Replaces what stages 14 and 15c say about `top`, `limit`, `rio` and the minimal 
 - Known limit: `/guilds` still fetches at most 200 guilds (105 now).
 - Not measured: the speed of the ranking pages on the full data.
 
-## Manaforge Omega late kills (code DONE, NOT yet run on production)
-- `scripts/recheck_raid_history.py` (use case `recheck_raid_history` in sync.py): brings the stored
-  rows of ALL finished raids to the current rules (season end, rank). Dry run by default,
-  `--apply` writes. A row is rewritten or deleted only when it equals what the OLD rules give
-  (`PREVIOUS_ENDS` in raids.py, no rank with later kills); otherwise it is reported as KEEP (manual
-  edit, or raider.io changed since the backfill) and left alone. Check KEEP lines by hand: they may
-  still hold late kills. `PREVIOUS_ENDS` and the script can be removed after the production run.
-- To run: deploy, `deploy/backup.sh`, dry run, review, `--apply`; from `/opt/agent-hub`, outside the
-  worker's jobs (12:30-14:30 or 18:00-20:00):
-  `docker compose run --rm --no-deps api python -m scripts.recheck_raid_history [--apply]`.
+## Manaforge Omega late kills (DONE: run on production 2026-12-24)
+- `scripts/recheck_raid_history.py` (use case `recheck_raid_history` in sync.py) brings the stored
+  rows of finished raids to the current rules and keeps manual edits: a row is changed only when it
+  equals what the OLD rules give (`PREVIOUS_ENDS` in raids.py, no rank with later kills).
+- Production: 27 updated, 1 deleted, 1 kept (the manual Aberrus rank 1244 of Nehai Shchastyt,
+  Tarren Mill), 105/105 guilds ok.
+- The LOCAL database has one more KEEP: Nehai Shchastyt, Howling Fjord, Aberrus (9/9 H) holds rank
+  1244 too, a manual edit by name that hit the wrong guild (raider.io: 12580). Production is right.
+- The script, the use case and `PREVIOUS_ENDS` were one-off and can be removed.
 
 ## To do by hand
 - UWF Midnight season 2: add Arey (Terokkar EU, 8/8 M, rank 1659, 478 pulls) by hand. Only
