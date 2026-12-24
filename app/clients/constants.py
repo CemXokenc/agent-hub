@@ -4,6 +4,7 @@
 API_TIMEOUT_SECONDS = 10
 
 # Endpoints of the API.
+GUILDS_PATH = "/guilds"
 UWF_PATH = "/uwf"
 RANKING_PATH = "/characters/ranking"
 TOURNAMENT_PATH = "/tournament"

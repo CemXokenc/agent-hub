@@ -7,6 +7,7 @@ import httpx
 from pydantic import TypeAdapter, ValidationError
 
 from app.clients.constants import (
+    GUILDS_PATH,
     RAID_PROGRESS_PATH,
     RAIDS_PATH,
     RANKING_PATH,
@@ -14,6 +15,7 @@ from app.clients.constants import (
     UWF_PATH,
 )
 from app.modules.wow.schemas import (
+    GuildRead,
     RaidProgressRead,
     RaidRead,
     RankingRead,
@@ -21,6 +23,7 @@ from app.modules.wow.schemas import (
     UwfKillRead,
 )
 
+_guilds = TypeAdapter(list[GuildRead])
 _raids = TypeAdapter(list[RaidRead])
 _raid_progress = TypeAdapter(RaidProgressRead)
 _kills = TypeAdapter(list[UwfKillRead])
@@ -70,6 +73,13 @@ class ApiClient:
             ) from error
         except (httpx.HTTPError, ValueError) as error:  # ValueError: the body is not JSON
             raise ApiError(f"GET {path} failed: {error!r}") from error
+
+    async def guilds(self, *, game_version: str, limit: int) -> list[GuildRead]:
+        payload = await self._get(GUILDS_PATH, {"game_version": game_version, "limit": limit})
+        try:
+            return _guilds.validate_python(payload)
+        except ValidationError as error:
+            raise ApiError(f"Unexpected response format of {GUILDS_PATH}") from error
 
     async def uwf_kills(self, *, game_version: str) -> list[UwfKillRead]:
         """The whole UWF history, seasons in chronological order."""
