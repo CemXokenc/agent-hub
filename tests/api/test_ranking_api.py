@@ -2,6 +2,7 @@
 
 from typing import Any
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -222,3 +223,50 @@ async def test_the_weekly_gain_is_null_without_an_earlier_snapshot(
     body = await ranking(client)
 
     assert {entry["weekly_gain"] for entry in body["entries"]} == {None}
+
+
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        ({"class_name": ["Mage", "Warrior"]}, ["Usa", "Aaa", "Ddd"]),
+        # a spec narrows its own class only: every mage, but only Arms warriors
+        ({"class_name": ["Mage", "Warrior"], "spec": ["Warrior:Arms"]}, ["Usa", "Aaa", "Ddd"]),
+        ({"class_name": ["Mage", "Warrior"], "spec": ["Mage:Fire"]}, ["Usa", "Ddd"]),
+        ({"role": ["tank", "healer"]}, ["Hybrid", "Bbb", "Ccc"]),
+        ({"class_name": ["Mage", "Druid"], "role": ["tank"]}, ["Ccc"]),
+        ({"class_name": ["Mage"], "role": ["tank"]}, []),
+        ({"class_name": ["Warrior"], "spec": ["Arms"], "role": ["healer"]}, []),
+    ],
+)
+async def test_several_values_of_the_filters(
+    client: AsyncClient, session: AsyncSession, params: dict[str, Any], expected: list[str]
+) -> None:
+    await seed(session)
+
+    assert names(await ranking(client, **params)) == expected
+
+
+async def test_the_score_is_the_best_of_the_chosen_ones(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    await seed(session)
+
+    body = await ranking(client, class_name=["Druid", "Paladin"], role=["tank", "dps"])
+
+    assert [(e["name"], e["score"]) for e in body["entries"]] == [("Ccc", 2800), ("Hybrid", 2000)]
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"class_name": ["Mage", "Priest"], "spec": ["Frost"]},  # which class?
+        {"class_name": ["Mage"], "spec": ["Priest:Holy"]},  # the class is not chosen
+        {"spec": ["Mage:Frost"]},
+        {"role": ["bard"]},
+        {"class_name": ["Mage"] * 51},
+    ],
+)
+async def test_impossible_filters_are_refused(client: AsyncClient, params: dict[str, Any]) -> None:
+    response = await client.get("/characters/ranking", params=params)
+
+    assert response.status_code == 422, response.text

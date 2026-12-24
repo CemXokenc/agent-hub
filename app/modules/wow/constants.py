@@ -11,6 +11,7 @@ RENAMED_NAME_PATTERN = "-[0-9]+$"
 RANKING_DEFAULT_LIMIT = 20  # also the page size of the bots and the website
 RANKING_MAX_LIMIT = 50
 RANKING_MAX_OFFSET = 1_000_000  # a sanity check on input, far beyond the number of characters
+RANKING_MAX_FILTER_VALUES = 50  # of one repeatable filter; there are 40 specs
 
 # The weekly reset of each region in UTC (weekday: Monday is 0; hour). The weekly score gain of a
 # ranking is counted from it. UTC does not move with daylight saving time.

@@ -23,6 +23,7 @@ from app.modules.wow.constants import (
     GUILD_NOT_FOUND_DETAIL,
     RAID_PROGRESS_DEFAULT_LIMIT,
     RANKING_DEFAULT_LIMIT,
+    RANKING_MAX_FILTER_VALUES,
     RANKING_MAX_LIMIT,
     RANKING_MAX_OFFSET,
     SYNC_RUNS_DEFAULT_LIMIT,
@@ -163,13 +164,22 @@ async def character_ranking(
     season: str | None = None,  # raider.io's slug; default: the current season
     guild: Annotated[list[str] | None, Query()] = None,  # repeatable: ?guild=A&guild=B
     guildless: bool = False,  # also take characters without a guild
-    class_name: str | None = None,
-    spec: str | None = None,  # needs class_name
-    role: Literal["all", "dps", "healer", "tank"] = "all",
+    # All three are repeatable: ?class_name=Mage&class_name=Warrior&spec=Warrior:Arms
+    class_name: Annotated[list[str] | None, Query(max_length=RANKING_MAX_FILTER_VALUES)] = None,
+    spec: Annotated[list[str] | None, Query(max_length=RANKING_MAX_FILTER_VALUES)] = None,
+    role: Annotated[
+        list[Literal["all", "dps", "healer", "tank"]] | None,
+        Query(max_length=RANKING_MAX_FILTER_VALUES),
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=RANKING_MAX_LIMIT)] = RANKING_DEFAULT_LIMIT,
     offset: Annotated[int, Query(ge=0, le=RANKING_MAX_OFFSET)] = 0,
 ) -> RankingRead:
     """The best characters of a season, by overall, role or spec score.
+
+    `class_name`, `spec` and `role` may be repeated: values of one parameter mean "any of them",
+    and the three narrow each other. A spec is written `Class:Spec` (the bare name is enough with
+    one class); a class without a chosen spec takes part with all its specs. A character is
+    ranked by the best of the matching scores.
 
     The list is paged: `limit` rows after the first `offset`; `total` counts all matches.
     Without `guild` and `guildless` everybody is ranked. `in_top_cutoff` marks characters whose
@@ -183,13 +193,13 @@ async def character_ranking(
             season=season,
             guild_names=guild or [],
             include_guildless=guildless,
-            class_name=class_name,
-            spec=spec,
-            role=role,
+            class_names=class_name or [],
+            specs=spec or [],
+            roles=role or [],
             limit=limit,
             offset=offset,
         )
-    except (UnknownClassError, UnknownSpecError, ranking.RankingRequestError) as error:
+    except (UnknownClassError, UnknownSpecError, ranking.RankFilterError) as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error

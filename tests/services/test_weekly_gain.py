@@ -54,7 +54,7 @@ async def add_mage(
 
 async def gains(session: AsyncSession, role: str = "all") -> dict[str, float | None]:
     result = await ranking.rank_characters(
-        session, game_version="retail", role=role, limit=10, now=NOW
+        session, game_version="retail", roles=[role], limit=10, now=NOW
     )
     return {entry.name: entry.weekly_gain for entry in result.entries}
 
@@ -86,3 +86,19 @@ async def test_the_gain_is_about_the_sorted_score(session: AsyncSession) -> None
     await add_mage(session, "Grows", (BEFORE, 2000), (NOW, 2100))
 
     assert await gains(session, role="dps") == {"Grows": 50.0}
+
+
+async def test_the_gain_of_several_filters_compares_the_best_scores(session: AsyncSession) -> None:
+    await add_mage(session, "Grows", (BEFORE, 1000), (NOW, 1100))
+
+    result = await ranking.rank_characters(
+        session,
+        game_version="retail",
+        class_names=["Mage", "Warrior"],
+        roles=["tank", "dps"],
+        limit=10,
+        now=NOW,
+    )
+
+    # score_dps is half of the overall score in add_mage
+    assert [(e.score, e.weekly_gain) for e in result.entries] == [(550.0, 50.0)]

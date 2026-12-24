@@ -9,15 +9,25 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from sqlalchemy import ColumnElement, and_, func, or_, select, tuple_
+from sqlalchemy import (
+    ColumnElement,
+    Float,
+    SQLColumnExpression,
+    and_,
+    case,
+    false,
+    func,
+    or_,
+    select,
+    tuple_,
+    type_coerce,
+)
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import InstrumentedAttribute
 
 from app.modules.wow.constants import (
     CATEGORY_MELEE,
     CATEGORY_RANGED,
-    ROLE_ALL,
     SCORE_SCALE,
     TOURNAMENT_MIN_SCORE,
 )
@@ -29,24 +39,15 @@ from app.modules.wow.models import (
     Season,
     SeasonCutoff,
 )
+from app.modules.wow.rank_filters import RankFilterError, parse_rank_filter
 from app.modules.wow.regions import Region
 from app.modules.wow.service import NOT_RENAMED, get_current_season, get_season
-from app.modules.wow.specs import (
-    Role,
-    UnknownSpecError,
-    canonical_class,
-    dps_spec_keys,
-    spec_index,
-)
+from app.modules.wow.specs import Role, UnknownSpecError, dps_spec_keys
 from app.modules.wow.weeks import week_start
 
 
 class UnknownSeasonError(Exception):
     """The season is not known (no character has scores in it)."""
-
-
-class RankingRequestError(ValueError):
-    """The combination of filters makes no sense."""
 
 
 @dataclass(frozen=True)
@@ -104,11 +105,39 @@ class Tournament:
     categories: list[TournamentCategory]
 
 
+def _score_of(
+    model: type[CharacterScore] | type[CharacterScoreHistory],
+    columns: dict[str | None, tuple[str, ...]],
+) -> SQLColumnExpression[float]:
+    """The score a character is ranked by, from the columns of `RankFilter.score_columns()`.
+
+    It is built for the current scores and for the history alike, so that the weekly gain
+    compares like with like. A single column stays a plain column (the index can serve it).
+    With per-class columns the statement must join Character.
+    """
+
+    def best(names: tuple[str, ...]) -> SQLColumnExpression[float]:
+        chosen = [getattr(model, name) for name in names]
+        return chosen[0] if len(chosen) == 1 else func.greatest(*chosen)
+
+    if not columns:  # nobody matches; any column will do
+        return model.score_all
+    if len(set(columns.values())) == 1:
+        return best(next(iter(columns.values())))
+    return case(
+        *[
+            (func.lower(Character.class_name) == class_name.casefold(), best(names))
+            for class_name, names in columns.items()
+            if class_name is not None
+        ]
+    )
+
+
 async def _ranked(
     session: AsyncSession,
     *,
     season: Season,
-    score: InstrumentedAttribute[float],
+    score: SQLColumnExpression[float],
     min_score: float,
     conditions: Sequence[ColumnElement[bool]],
     limit: int,
@@ -127,7 +156,7 @@ async def _ranked(
             Character.class_name,
             Character.active_spec,
             Guild.name.label("guild_name"),
-            score.label("score"),
+            type_coerce(score, Float).label("score"),
             CharacterScore.score_all,
             func.coalesce(CharacterScore.score_all >= SeasonCutoff.score_p999, False).label(
                 "in_top_cutoff"
@@ -192,7 +221,7 @@ async def _with_weekly_gain(
     session: AsyncSession,
     *,
     season: Season,
-    score: InstrumentedAttribute[float],
+    columns: dict[str | None, tuple[str, ...]],
     entries: list[RankedCharacter],
     now: datetime,
 ) -> list[RankedCharacter]:
@@ -202,11 +231,12 @@ async def _with_weekly_gain(
     when a score changes, so an old snapshot is still the value the week started with. A
     character without such a snapshot keeps `weekly_gain=None`.
     """
-    column = getattr(CharacterScoreHistory, score.key)
+    column = _score_of(CharacterScoreHistory, columns)
     baselines: dict[int, float] = {}
     for region in {entry.region for entry in entries}:
         statement = (
             select(CharacterScoreHistory.character_id, column)
+            .join(Character, Character.id == CharacterScoreHistory.character_id)
             # DISTINCT ON keeps the first row of each character: the newest, by the ordering.
             .ext(distinct_on(CharacterScoreHistory.character_id))
             .where(
@@ -248,31 +278,29 @@ async def rank_characters(
     season: str | None = None,
     guild_names: Sequence[str] = (),
     include_guildless: bool = False,
-    class_name: str | None = None,
-    spec: str | None = None,
-    role: str = ROLE_ALL,
+    class_names: Sequence[str] = (),
+    specs: Sequence[str] = (),
+    roles: Sequence[str] = (),
     limit: int,
     offset: int = 0,
     now: datetime | None = None,
 ) -> Ranking:
     """One page of the best characters of a season.
 
-    Sorted by the score of the spec if `spec` is given (it needs the class), else by the score of
-    the role, else by the overall score. No guild names and no `include_guildless` = everyone.
-    `weekly_gain` is about the score that is sorted by.
+    The class, spec and role filters are described in rank_filters.py. A character is sorted by
+    the best of the scores that match them (the overall score when no spec or role is chosen).
+    No guild names and no `include_guildless` = everyone. `weekly_gain` is about the score that
+    is sorted by.
     """
-    conditions: list[ColumnElement[bool]] = []
-    canonical = canonical_class(class_name) if class_name is not None else None
-    if canonical is not None:
-        conditions.append(func.lower(Character.class_name) == canonical.casefold())
+    wanted_filter = parse_rank_filter(class_names, specs, roles)
+    columns = wanted_filter.score_columns()
+    score = _score_of(CharacterScore, columns)
 
-    score: InstrumentedAttribute[float] = CharacterScore.score_all
-    if spec is not None:
-        if canonical is None:
-            raise RankingRequestError("A spec needs a class")
-        score = getattr(CharacterScore, f"score_spec_{spec_index(canonical, spec)}")
-    elif role != ROLE_ALL:
-        score = getattr(CharacterScore, f"score_{Role(role).value}")
+    conditions: list[ColumnElement[bool]] = []
+    if wanted_filter.class_names:
+        # Only the classes that can match: a role may rule some of the chosen ones out.
+        matching = [name.casefold() for name in columns if name is not None]
+        conditions.append(func.lower(Character.class_name).in_(matching) if matching else false())
 
     if guild_names or include_guildless:
         wanted = [func.lower(Guild.name).in_([name.casefold() for name in guild_names])]
@@ -295,7 +323,7 @@ async def rank_characters(
     entries = await _with_weekly_gain(
         session,
         season=found,
-        score=score,
+        columns=columns,
         entries=entries,
         now=now or datetime.now(UTC),
     )
@@ -362,8 +390,8 @@ async def tournament(
 
 
 __all__ = [
+    "RankFilterError",
     "Ranking",
-    "RankingRequestError",
     "TournamentFormat",
     "UnknownSeasonError",
     "UnknownSpecError",
