@@ -571,7 +571,7 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   `member_state`; `roles.py` then becomes that tool). Decide after 16b and the model eval. Unknown:
   how often newcomers write not by the template; if often, loosen the match first.
 
-## Pagination instead of `top` / `limit` (BUILT, waiting for the owner's check)
+## Pagination instead of `top` / `limit` (DONE, checked by the owner: both bots and the site)
 Replaces what stages 14 and 15c say about `top`, `limit`, `rio` and the minimal rating.
 - API `/characters/ranking`: `limit` is the page size (default 20, at most 50), `offset` reaches the
   rest, `total` counts all matches (also past the end). `min_score` is gone (an old client that
@@ -584,7 +584,17 @@ Replaces what stages 14 and 15c say about `top`, `limit`, `rio` and the minimal 
   `/wow/tournament`: all roles at once, 20 each, without Top. `/wow/guilds` unchanged.
 - The tournament's minimal role score 1000 stays (a rule of the tournament, not a user filter).
 - Known limit: `/guilds` still fetches at most 200 guilds (105 now).
-- Not verified: live Discord and Telegram, the pager in a real browser and on a phone.
+- Not measured: the speed of the ranking pages on the full data.
+
+## Found by the owner after it (NOT fixed, the next task)
+- `/guilds` for Manaforge Omega lists kills made after the season: e.g. Arey (rank 1986), Viysko
+  NightElfiyske (2113), Pray for Ukraine (2662). Cause: its `ends` in raids.py is 2026-03-02 (the
+  Midnight launch), but Cutting Edge ended with the pre-patch, 2026-01-20 (US; EU presumably the
+  next day, check). Other raids look right to the owner. Changing the date is not enough: the
+  backfill never changes an existing row, so the wrong rows must be removed and loaded again
+  without losing manual corrections. Partial progress rows may be wrong too.
+- UWF Midnight season 2: add Arey (Terokkar EU, 8/8 M, rank 1659, 478 pulls) by hand. Only
+  /guilds updates itself; /uwf is filled by hand (see the backlog item about filling it).
 
 ## /rank footer (DONE, confirmed by the owner)
 Three lines in both bots: season / `🏆 top 0.1%: ...` / `🎖️ top 1%: ...` (`cutoff_summary` in
