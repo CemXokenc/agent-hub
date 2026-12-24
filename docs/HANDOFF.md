@@ -582,17 +582,18 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   how often newcomers write not by the template; if often, loosen the match first.
 
 ## /rank guild list (site; BUILT, waiting for the owner's check)
-- `/wow/rank`: the guild field has a dropdown (`rank.js`): 5 rows visible and a scroll, search by
-  any part of the name (the text after the last comma), a click or Enter adds the guild to the field.
-  The value stays `guilds=A, B` as before, names can be typed by hand, and without JavaScript it is
-  a plain text field. Checkboxes were built first and rejected by the owner.
-- A guild is removed by editing the text (or Reset). Chips with a cross were not asked for.
+- `/wow/rank`: the guild field is an autocomplete (`rank.js`), after the owner's example: an arrow,
+  a list under the field (5 rows and a scroll), search by any part of the name with the match in
+  bold, a click or Enter picks. Up to 10 guilds, each a chip with ×. Only guilds of the list can be
+  picked. Without JavaScript it is a text field for names with commas.
+- Two earlier versions (checkboxes; a text field filled with names) were rejected by the owner.
 - Order: progress in the CURRENT raid (the order of `/wow/guilds`), then the other guilds by name.
   Early in a new raid most guilds are in the second part (no fallback to the previous raid).
 - One option per guild NAME, with all its realms and the best progress: the API filters by name.
   Picking one of two namesakes needs an API change (not done).
-- "No guild" (`none`) is the first row; an empty field means all. Chosen names are not offered
-  again; at 10 names the list stays closed.
+- "No guild" (`none`) is the first row. No guild chosen = everybody; the site no longer shows or
+  writes the word `all` (it is still ignored in old links). The bots keep `all`.
+- "Back" reloads the page (`htmx:historyRestore`), else the restored field would be dead.
 - Logic: `app/modules/wow/guild_options.py` (pure, meant to be reused by the bots). Data:
   `GET /guilds?game_version=retail` (at most 200, 105 now) and `GET /raids/progress`. No API change,
   no new dependency.
