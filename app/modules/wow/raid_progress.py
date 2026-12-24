@@ -64,6 +64,41 @@ async def upsert_raid_progress(
     )
 
 
+async def insert_missing_raid_progress(
+    session: AsyncSession,
+    *,
+    guild_id: int,
+    raid_slug: str,
+    difficulty: RaidDifficulty,
+    bosses_killed: int,
+    bosses_total: int,
+    world_rank: int | None,
+) -> None:
+    """Store the result of a finished raid. A row that is already there is never changed."""
+    statement = insert(GuildRaidProgress).values(
+        guild_id=guild_id,
+        raid_slug=raid_slug,
+        difficulty=difficulty.value,
+        bosses_killed=bosses_killed,
+        bosses_total=bosses_total,
+        world_rank=world_rank,
+    )
+    await session.execute(
+        statement.on_conflict_do_nothing(
+            index_elements=[GuildRaidProgress.guild_id, GuildRaidProgress.raid_slug]
+        )
+    )
+
+
+async def list_stored_raids(session: AsyncSession) -> dict[int, set[str]]:
+    """Guild id -> slugs of the raids it already has a row for."""
+    rows = await session.execute(select(GuildRaidProgress.guild_id, GuildRaidProgress.raid_slug))
+    stored: dict[int, set[str]] = {}
+    for guild_id, raid_slug in rows:
+        stored.setdefault(guild_id, set()).add(raid_slug)
+    return stored
+
+
 async def list_raid_progress(
     session: AsyncSession, *, raid_slug: str, limit: int
 ) -> RaidProgressList:

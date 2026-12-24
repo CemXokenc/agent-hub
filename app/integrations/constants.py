@@ -21,7 +21,11 @@ BOSS_ATTEMPTS_PATH = "/live-tracking/guild/boss-attempts"
 
 # The `fields` of the profile endpoints: what raider.io adds to the answer.
 GUILD_MEMBERS_FIELDS = "members"
-GUILD_RAID_FIELDS = "raid_rankings,raid_progression"
+# Without raid slugs raider.io answers only with the raids of the current expansion, so the
+# client appends them to each field: "raid_progression:<slug>:<slug>".
+GUILD_RAID_FIELDS = ("raid_rankings", "raid_progression")
+# Per boss kill dates: "raid_encounters:<slug>:<difficulty>".
+GUILD_ENCOUNTERS_FIELD = "raid_encounters"
 CHARACTER_PROFILE_FIELDS = "guild,mythic_plus_scores_by_season:current"
 
 # Boss attempts: every pull of the latest boss, up to its kill.

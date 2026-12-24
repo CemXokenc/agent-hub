@@ -32,6 +32,7 @@ from app.integrations.raider_io import (
     fetch_character,
     fetch_guild,
     fetch_guild_raids,
+    fetch_raid_encounters,
     fetch_season_cutoffs,
 )
 from app.modules.wow.constants import (
@@ -44,12 +45,23 @@ from app.modules.wow.constants import (
     SYNC_KIND_CHARACTERS,
     SYNC_KIND_CUTOFFS,
     SYNC_KIND_GUILDS,
+    SYNC_KIND_RAID_HISTORY,
     SYNC_KIND_RAID_PROGRESS,
 )
 from app.modules.wow.game_versions import DEFAULT_VERSION, SYNCABLE_VERSIONS, ensure_syncable
 from app.modules.wow.models import Character, Guild, SyncRun, SyncStatus
-from app.modules.wow.raid_progress import upsert_raid_progress
-from app.modules.wow.raids import CURRENT_RAID, RAIDS, parse_summary, summarize_attempts
+from app.modules.wow.raid_progress import (
+    insert_missing_raid_progress,
+    list_stored_raids,
+    upsert_raid_progress,
+)
+from app.modules.wow.raids import (
+    CURRENT_RAID,
+    DIFFICULTY_RANK,
+    RAIDS,
+    parse_summary,
+    summarize_attempts,
+)
 from app.modules.wow.realms import display_realm_name, matches_display_name
 from app.modules.wow.regions import Region, parse_region
 from app.modules.wow.schemas import CharacterCreate, GuildCreate
@@ -505,69 +517,167 @@ async def sync_characters(
     return run
 
 
-async def sync_raid_progress(
+async def _tracked_guild_identities(
     session_factory: async_sessionmaker[AsyncSession],
-    client: httpx.AsyncClient,
-    *,
-    max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES,
-) -> SyncRun:
-    """Refresh the raid progress of ALL tracked guilds (see `_run_bulk` for the guarantees).
-
-    Two requests per guild: its profile (progress and world rank of every raid) and, for the
-    current raid only, the pulls of the boss it is progressing. The second one is optional: when
-    it fails the guild is still saved, just without pulls and best percent.
-    """
+) -> dict[int, tuple[str, str, str]]:
+    """Guild id -> (region, realm slug, name) of the guilds raider.io can be asked about."""
     syncable = [version.value for version in SYNCABLE_VERSIONS]
     async with session_factory() as session:
         guilds = await list_tracked_guilds(session, game_versions=syncable)
         # Plain tuples: ORM objects must not be used after their session is gone.
-        identities = {g.id: (g.region, g.realm_slug, g.name) for g in guilds}
+        return {g.id: (g.region, g.realm_slug, g.name) for g in guilds}
+
+
+async def sync_raid_progress(
+    session_factory: async_sessionmaker[AsyncSession],
+    client: httpx.AsyncClient,
+    *,
+    now: datetime | None = None,
+    max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES,
+) -> SyncRun:
+    """Refresh the CURRENT raid of ALL tracked guilds (see `_run_bulk` for the guarantees).
+
+    Nothing is asked or written once the season of the raid is over in the guild's region.
+    Two requests per guild: its profile (progress and world rank) and the pulls of the boss it is
+    progressing. The second one is optional: when it fails the guild is still saved, just without
+    pulls and best percent.
+    """
+    moment = now or datetime.now(UTC)
+    identities = await _tracked_guild_identities(session_factory)
     targets = [(guild_id, "/".join(identity)) for guild_id, identity in identities.items()]
+    raid = CURRENT_RAID
 
     async def process(guild_id: int) -> str:
         region, realm, name = identities[guild_id]
-        raids = await fetch_guild_raids(client, region=region, realm=realm, name=name)
-        saved = 0
-        for raid in RAIDS:
-            progress = raids.raid_progression.get(raid.slug)
-            parsed = parse_summary(progress.summary) if progress else None
-            if parsed is None:  # the guild has not started this raid
-                continue
-            killed, total, difficulty = parsed
-            rank = raids.raid_rankings.get(raid.slug, {}).get(difficulty.value)
-            pulls = best_percent = None
-            if raid is CURRENT_RAID:
-                try:
-                    percents = await fetch_boss_attempts(
-                        client,
-                        raid=raid.slug,
-                        difficulty=difficulty.value,
-                        region=region,
-                        realm=realm,
-                        guild=name,
-                    )
-                except RaiderIoError as error:
-                    logger.warning("No pulls of %s in %s: %s", name, raid.slug, error)
-                else:
-                    pulls, best_percent = summarize_attempts(percents, all_killed=killed >= total)
-            async with session_factory.begin() as session:
-                await upsert_raid_progress(
-                    session,
-                    guild_id=guild_id,
-                    raid_slug=raid.slug,
-                    difficulty=difficulty,
-                    bosses_killed=killed,
-                    bosses_total=total,
-                    world_rank=(rank.world or None) if rank else None,  # 0: not ranked
-                    pulls=pulls,
-                    best_percent=best_percent,
-                )
-            saved += 1
-        return f"{saved} raids"
+        if raid.has_ended(parse_region(region), moment):
+            return "season is over"
+        raids = await fetch_guild_raids(
+            client, region=region, realm=realm, name=name, raids=[raid.slug]
+        )
+        progress = raids.raid_progression.get(raid.slug)
+        parsed = parse_summary(progress.summary) if progress else None
+        if parsed is None:  # the guild has not started this raid
+            return "no progress"
+        killed, total, difficulty = parsed
+        rank = raids.raid_rankings.get(raid.slug, {}).get(difficulty.value)
+        pulls = best_percent = None
+        try:
+            percents = await fetch_boss_attempts(
+                client,
+                raid=raid.slug,
+                difficulty=difficulty.value,
+                region=region,
+                realm=realm,
+                guild=name,
+            )
+        except RaiderIoError as error:
+            logger.warning("No pulls of %s in %s: %s", name, raid.slug, error)
+        else:
+            pulls, best_percent = summarize_attempts(percents, all_killed=killed >= total)
+        async with session_factory.begin() as session:
+            await upsert_raid_progress(
+                session,
+                guild_id=guild_id,
+                raid_slug=raid.slug,
+                difficulty=difficulty,
+                bosses_killed=killed,
+                bosses_total=total,
+                world_rank=(rank.world or None) if rank else None,  # 0: not ranked
+                pulls=pulls,
+                best_percent=best_percent,
+            )
+        return "saved"
 
     return await _run_bulk(
         session_factory,
         kind=SYNC_KIND_RAID_PROGRESS,
+        item="guild",
+        targets=targets,
+        process=process,
+        max_consecutive_failures=max_consecutive_failures,
+    )
+
+
+async def backfill_raid_history(
+    session_factory: async_sessionmaker[AsyncSession],
+    client: httpx.AsyncClient,
+    *,
+    now: datetime | None = None,
+    max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES,
+) -> SyncRun:
+    """Add the missing results of FINISHED raids, counting only the kills made within the season.
+
+    Rows that exist are neither asked about nor changed, so it is safe to run again (for a new
+    guild, or after failures). One profile request per guild, then one request for every raid
+    and difficulty whose kill dates have to be checked.
+
+    The world rank of raider.io is stored only when the guild has no later kill on that
+    difficulty, otherwise it stays unknown.
+    """
+    moment = now or datetime.now(UTC)
+    identities = await _tracked_guild_identities(session_factory)
+    async with session_factory() as session:
+        stored = await list_stored_raids(session)
+    targets = [(guild_id, "/".join(identity)) for guild_id, identity in identities.items()]
+
+    async def process(guild_id: int) -> str:
+        region, realm, name = identities[guild_id]
+        guild_region = parse_region(region)
+        missing = [
+            raid
+            for raid in RAIDS
+            if raid.has_ended(guild_region, moment) and raid.slug not in stored.get(guild_id, set())
+        ]
+        if not missing:
+            return "nothing missing"
+        profile = await fetch_guild_raids(
+            client, region=region, realm=realm, name=name, raids=[raid.slug for raid in missing]
+        )
+        saved = 0
+        for raid in missing:
+            progress = profile.raid_progression.get(raid.slug)
+            if progress is None or progress.total_bosses <= 0:
+                continue
+            all_time = {
+                "mythic": progress.mythic_bosses_killed,
+                "heroic": progress.heroic_bosses_killed,
+                "normal": progress.normal_bosses_killed,
+            }
+            # The hardest difficulty first: the first one with a kill in the season is the result.
+            for difficulty in sorted(DIFFICULTY_RANK, key=DIFFICULTY_RANK.__getitem__):
+                if not all_time[difficulty.value]:
+                    continue
+                kills = await fetch_raid_encounters(
+                    client,
+                    region=region,
+                    realm=realm,
+                    name=name,
+                    raid=raid.slug,
+                    difficulty=difficulty.value,
+                )
+                ends = raid.ends[guild_region]
+                in_season = sum(1 for at in kills if at is not None and at < ends)
+                if not in_season:
+                    continue
+                rank = profile.raid_rankings.get(raid.slug, {}).get(difficulty.value)
+                late_kills = in_season < len(kills)
+                async with session_factory.begin() as session:
+                    await insert_missing_raid_progress(
+                        session,
+                        guild_id=guild_id,
+                        raid_slug=raid.slug,
+                        difficulty=difficulty,
+                        bosses_killed=in_season,
+                        bosses_total=progress.total_bosses,
+                        world_rank=None if late_kills or not rank else rank.world or None,
+                    )
+                saved += 1
+                break
+        return f"{saved} raids"
+
+    return await _run_bulk(
+        session_factory,
+        kind=SYNC_KIND_RAID_HISTORY,
         item="guild",
         targets=targets,
         process=process,

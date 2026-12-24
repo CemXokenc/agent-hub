@@ -4,11 +4,13 @@ This package is the only place that knows about raider.io. The rest of the appli
 works with our own schemas, so when raider.io changes its format only this file needs fixing.
 """
 
+from collections.abc import Sequence
+from datetime import datetime
 from http import HTTPStatus
 from typing import Any
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 
 from app.core.config import settings
 from app.integrations.constants import (
@@ -17,6 +19,7 @@ from app.integrations.constants import (
     BOSS_ATTEMPTS_PERIOD,
     CHARACTER_PROFILE_FIELDS,
     CHARACTER_PROFILE_PATH,
+    GUILD_ENCOUNTERS_FIELD,
     GUILD_MEMBERS_FIELDS,
     GUILD_PROFILE_PATH,
     GUILD_RAID_FIELDS,
@@ -117,6 +120,11 @@ class RaiderIoRaidProgress(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     summary: str = ""  # "3/9 H"
+    total_bosses: int = 0
+    # Kills of all time: they include kills made after the season.
+    normal_bosses_killed: int = 0
+    heroic_bosses_killed: int = 0
+    mythic_bosses_killed: int = 0
 
 
 class RaiderIoRaidRank(BaseModel):
@@ -133,6 +141,19 @@ class RaiderIoGuildRaids(BaseModel):
     name: str
     raid_progression: dict[str, RaiderIoRaidProgress]
     raid_rankings: dict[str, dict[str, RaiderIoRaidRank]]
+
+
+class _Encounter(BaseModel):
+    model_config = ConfigDict(extra="ignore", validate_by_name=True, validate_by_alias=True)
+
+    defeated_at: AwareDatetime | None = Field(default=None, alias="defeatedAt")
+
+
+class _Encounters(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    # Required: raider.io silently drops a field it does not know, that must not read as "no kills".
+    raid_encounters: list[_Encounter]
 
 
 class _Attempt(BaseModel):
@@ -319,9 +340,10 @@ async def fetch_season_cutoffs(
 
 
 async def fetch_guild_raids(
-    client: httpx.AsyncClient, *, region: str, realm: str, name: str
+    client: httpx.AsyncClient, *, region: str, realm: str, name: str, raids: Sequence[str]
 ) -> RaiderIoGuildRaids:
-    """Fetch a guild profile with its raid progress and rankings."""
+    """Fetch a guild profile with its progress and rankings in the given raids (one request)."""
+    slugs = ":".join(raids)
     payload = await _get_json(
         client,
         GUILD_PROFILE_PATH,
@@ -329,7 +351,7 @@ async def fetch_guild_raids(
             "region": region,
             "realm": realm,
             "name": name,
-            "fields": GUILD_RAID_FIELDS,
+            "fields": ",".join(f"{field}:{slugs}" for field in GUILD_RAID_FIELDS),
         },
         not_found=GuildNotFoundError(f"Guild {name!r} ({region}/{realm}) not found"),
     )
@@ -337,6 +359,34 @@ async def fetch_guild_raids(
         return RaiderIoGuildRaids.model_validate(payload)
     except ValidationError as error:
         raise RaiderIoError("Unexpected response format from raider.io") from error
+
+
+async def fetch_raid_encounters(
+    client: httpx.AsyncClient,
+    *,
+    region: str,
+    realm: str,
+    name: str,
+    raid: str,
+    difficulty: str,
+) -> list[datetime | None]:
+    """When the guild first killed each boss it has defeated in a raid on one difficulty."""
+    payload = await _get_json(
+        client,
+        GUILD_PROFILE_PATH,
+        {
+            "region": region,
+            "realm": realm,
+            "name": name,
+            "fields": f"{GUILD_ENCOUNTERS_FIELD}:{raid}:{difficulty}",
+        },
+        not_found=GuildNotFoundError(f"Guild {name!r} ({region}/{realm}) not found"),
+    )
+    try:
+        encounters = _Encounters.model_validate(payload).raid_encounters
+    except ValidationError as error:
+        raise RaiderIoError("Unexpected response format from raider.io") from error
+    return [encounter.defeated_at for encounter in encounters]
 
 
 async def fetch_boss_attempts(

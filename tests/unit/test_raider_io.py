@@ -295,11 +295,15 @@ async def test_fetch_guild_raids_reads_progress_and_ranks() -> None:
         return httpx.Response(200, json=body)
 
     async with make_client(httpx.MockTransport(handler)) as client:
-        raids = await fetch_guild_raids(client, region="eu", realm="hellscream", name="Grim")
+        raids = await fetch_guild_raids(
+            client, region="eu", realm="hellscream", name="Grim", raids=["old", "tier-mn-1"]
+        )
 
     assert raids.raid_progression["tier-mn-1"].summary == "3/9 H"
     assert raids.raid_rankings["tier-mn-1"]["heroic"].world == 120
-    assert seen[0].url.params["fields"] == "raid_rankings,raid_progression"
+    assert seen[0].url.params["fields"] == (
+        "raid_rankings:old:tier-mn-1,raid_progression:old:tier-mn-1"
+    )
 
 
 @pytest.mark.parametrize(
@@ -312,7 +316,9 @@ async def test_fetch_guild_raids_reads_progress_and_ranks() -> None:
 async def test_fetch_guild_raids_failures(response: httpx.Response) -> None:
     async with make_client(httpx.MockTransport(lambda _: response)) as client:
         with pytest.raises(RaiderIoError):
-            await fetch_guild_raids(client, region="eu", realm="hellscream", name="Grim")
+            await fetch_guild_raids(
+                client, region="eu", realm="hellscream", name="Grim", raids=["tier-mn-1"]
+            )
 
 
 async def test_fetch_boss_attempts_reads_one_percent_per_pull() -> None:

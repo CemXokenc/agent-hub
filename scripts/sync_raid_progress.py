@@ -1,4 +1,4 @@
-"""Fetch the raid progress of all tracked guilds once and print a summary.
+"""Fetch the current raid's progress of all tracked guilds once and print a summary.
 
 Usage (from the project root):
     uv run python -m scripts.sync_raid_progress

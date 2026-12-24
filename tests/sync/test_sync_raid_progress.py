@@ -1,5 +1,6 @@
 """The raid progress refresh: a fake raider.io against the real test database."""
 
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -7,13 +8,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.modules.wow.models import Guild, GuildRaidProgress, SyncStatus
-from app.modules.wow.raids import CURRENT_RAID, RAIDS
+from app.modules.wow.raids import CURRENT_RAID, RAIDS, Raid
+from app.modules.wow.regions import Region
 from app.modules.wow.schemas import GuildCreate
 from app.modules.wow.service import track_guilds
-from app.modules.wow.sync import sync_raid_progress
+from app.modules.wow.sync import backfill_raid_history, sync_raid_progress
 
 Factory = async_sessionmaker[AsyncSession]
 OLD_RAID = RAIDS[0].slug
+# Inside the season of the current raid, after all the others have ended.
+NOW = CURRENT_RAID.ends[Region.EU] - timedelta(days=1)
 
 
 def profile(name: str, **raids: tuple[str, int | None]) -> dict[str, Any]:
@@ -37,10 +41,12 @@ class FakeRaiderIo:
     ) -> None:
         self.profiles = profiles
         self.attempts = attempts or {}
+        self.profile_requests: list[httpx.QueryParams] = []
         self.attempt_requests: list[httpx.QueryParams] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/guilds/profile"):
+            self.profile_requests.append(request.url.params)
             return self.profiles[request.url.params["name"]]
         assert request.url.path.endswith("/live-tracking/guild/boss-attempts")
         self.attempt_requests.append(request.url.params)
@@ -80,31 +86,21 @@ async def stored(factory: Factory) -> dict[tuple[str, str], GuildRaidProgress]:
 async def test_progress_pulls_and_best_percent_are_stored(session_factory: Factory) -> None:
     await track(session_factory, "Grim")
     fake = FakeRaiderIo(
-        {
-            "Grim": ok(
-                profile("Grim", **{OLD_RAID: ("9/9 M", 5), CURRENT_RAID.slug: ("3/9 H", 120)})
-            )
-        },
+        {"Grim": ok(profile("Grim", **{CURRENT_RAID.slug: ("3/9 H", 120)}))},
         {"Grim": attempts(40.5, 12.0, 30.0)},
     )
 
     async with fake.client() as client:
-        run = await sync_raid_progress(session_factory, client)
+        run = await sync_raid_progress(session_factory, client, now=NOW)
 
     assert run.status == SyncStatus.SUCCESS
-    rows = await stored(session_factory)
-    current = rows["Grim", CURRENT_RAID.slug]
+    current = (await stored(session_factory))["Grim", CURRENT_RAID.slug]
     assert (current.difficulty, current.bosses_killed, current.bosses_total) == ("heroic", 3, 9)
     assert (current.world_rank, current.pulls, current.best_percent) == (120, 3, 12.0)
-    # Only the current raid has live tracking: the old one has no pulls, and costs no request.
-    old = rows["Grim", OLD_RAID]
-    assert (old.difficulty, old.world_rank, old.pulls, old.best_percent) == (
-        "mythic",
-        5,
-        None,
-        None,
-    )
-    assert [p["raid"] for p in fake.attempt_requests] == [CURRENT_RAID.slug]
+    # The worker asks only about the current raid: finished ones are never rewritten.
+    assert [p["fields"] for p in fake.profile_requests] == [
+        f"raid_rankings:{CURRENT_RAID.slug},raid_progression:{CURRENT_RAID.slug}"
+    ]
     assert dict(fake.attempt_requests[0]) == {
         "raid": CURRENT_RAID.slug,
         "boss": "latest",
@@ -114,6 +110,18 @@ async def test_progress_pulls_and_best_percent_are_stored(session_factory: Facto
         "guild": "Grim",
         "period": "until_kill",
     }
+
+
+async def test_nothing_is_asked_after_the_end_of_the_season(session_factory: Factory) -> None:
+    await track(session_factory, "Grim")
+    fake = FakeRaiderIo({})
+
+    async with fake.client() as client:
+        run = await sync_raid_progress(session_factory, client, now=CURRENT_RAID.ends[Region.EU])
+
+    assert run.status == SyncStatus.SUCCESS
+    assert fake.profile_requests == []
+    assert await stored(session_factory) == {}
 
 
 async def test_the_guards_for_pulls_and_ranks(session_factory: Factory) -> None:
@@ -135,7 +143,7 @@ async def test_the_guards_for_pulls_and_ranks(session_factory: Factory) -> None:
     )
 
     async with fake.client() as client:
-        run = await sync_raid_progress(session_factory, client)
+        run = await sync_raid_progress(session_factory, client, now=NOW)
 
     rows = await stored(session_factory)
     assert run.status == SyncStatus.SUCCESS
@@ -156,7 +164,7 @@ async def test_a_guild_without_progress_gets_no_rows(session_factory: Factory) -
     )
 
     async with fake.client() as client:
-        run = await sync_raid_progress(session_factory, client)
+        run = await sync_raid_progress(session_factory, client, now=NOW)
 
     assert run.status == SyncStatus.SUCCESS
     assert await stored(session_factory) == {}
@@ -172,16 +180,98 @@ async def test_a_failed_guild_keeps_its_data_and_does_not_stop_the_others(
         {n: ok(profile(n, **{slug: ("1/9 H", 10)})) for n in ("Alpha", "Beta")},
     )
     async with good.client() as client:
-        await sync_raid_progress(session_factory, client)
+        await sync_raid_progress(session_factory, client, now=NOW)
 
     bad = FakeRaiderIo(
         {"Alpha": httpx.Response(500), "Beta": ok(profile("Beta", **{slug: ("2/9 H", 9)}))},
     )
     async with bad.client() as client:
-        run = await sync_raid_progress(session_factory, client)
+        run = await sync_raid_progress(session_factory, client, now=NOW)
 
     rows = await stored(session_factory)
     assert run.status == SyncStatus.PARTIAL
     assert run.details[0]["guild"] == "eu/hellscream/Alpha"
     assert rows["Alpha", slug].bosses_killed == 1  # the old data stays
     assert rows["Beta", slug].bosses_killed == 2  # a new one replaced the old
+
+
+class FakeHistory:
+    """Profiles and kill dates of one guild: {(raid, difficulty): dates}."""
+
+    def __init__(self, kills: dict[tuple[str, str], list[datetime]], rank: int = 1244) -> None:
+        self.kills = kills
+        self.rank = rank
+        self.requests: list[str] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        fields = request.url.params["fields"]
+        self.requests.append(fields)
+        if fields.startswith("raid_encounters:"):
+            _, raid, difficulty = fields.split(":")
+            dates = self.kills.get((raid, difficulty), [])
+            return ok({"raid_encounters": [{"defeatedAt": at.isoformat()} for at in dates]})
+        progression: dict[str, dict[str, Any]] = {}
+        rankings: dict[str, dict[str, Any]] = {}
+        for (raid, difficulty), dates in self.kills.items():
+            entry = progression.setdefault(raid, {"total_bosses": 9})
+            entry[f"{difficulty}_bosses_killed"] = len(dates)
+            rankings.setdefault(raid, {})[difficulty] = {"world": self.rank}
+        return ok({"name": "Grim", "raid_progression": progression, "raid_rankings": rankings})
+
+    def client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            base_url="https://raider.io/api/v1", transport=httpx.MockTransport(self)
+        )
+
+
+async def test_backfill_counts_only_the_kills_of_the_season(session_factory: Factory) -> None:
+    await track(session_factory, "Grim")
+    clean, late, only_heroic = RAIDS[0], RAIDS[1], RAIDS[2]
+    day = timedelta(days=1)
+
+    def before(raid: Raid) -> datetime:
+        return raid.ends[Region.EU] - day
+
+    def after(raid: Raid) -> datetime:
+        return raid.ends[Region.EU] + day
+
+    fake = FakeHistory(
+        {
+            (clean.slug, "mythic"): [before(clean)] * 3,
+            (late.slug, "mythic"): [before(late), after(late)],
+            (only_heroic.slug, "mythic"): [after(only_heroic)],
+            (only_heroic.slug, "heroic"): [before(only_heroic)] * 9,
+        }
+    )
+
+    async with fake.client() as client:
+        run = await backfill_raid_history(session_factory, client, now=NOW)
+
+    rows = await stored(session_factory)
+    results = {
+        slug: (row.difficulty, row.bosses_killed, row.world_rank) for (_, slug), row in rows.items()
+    }
+    assert run.status == SyncStatus.SUCCESS
+    assert results == {
+        clean.slug: ("mythic", 3, 1244),
+        late.slug: ("mythic", 1, None),  # the rank includes a late kill: not stored
+        only_heroic.slug: ("heroic", 9, 1244),
+    }
+
+
+async def test_backfill_never_touches_an_existing_row(session_factory: Factory) -> None:
+    await track(session_factory, "Grim")
+    raid = RAIDS[0]
+    kills = {(raid.slug, "mythic"): [raid.ends[Region.EU] - timedelta(days=1)]}
+    async with FakeHistory(kills, rank=1619).client() as client:
+        await backfill_raid_history(session_factory, client, now=NOW)
+
+    again = FakeHistory(kills, rank=5)
+    async with again.client() as client:
+        await backfill_raid_history(session_factory, client, now=NOW)
+
+    assert (await stored(session_factory))["Grim", raid.slug].world_rank == 1619
+    # Only the other finished raids are asked about, and never the current one.
+    assert len(again.requests) == 1
+    assert raid.slug not in again.requests[0]
+    assert CURRENT_RAID.slug not in again.requests[0]

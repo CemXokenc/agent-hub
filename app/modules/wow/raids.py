@@ -1,8 +1,12 @@
 """Raids whose progress we track, and the difficulties of raider.io."""
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
+
+from app.modules.wow.regions import Region
 
 
 class RaidDifficulty(StrEnum):
@@ -29,14 +33,66 @@ _SUMMARY = re.compile(r"^(\d+)/(\d+)\s+([NHM])$")
 class Raid:
     slug: str  # raider.io's name of the raid, e.g. "tier-mn-1"
     name: str  # how it is shown to people
+    # The end of the raid's season in each region: later kills do not count.
+    ends: Mapping[Region, datetime]
+
+    def has_ended(self, region: Region, now: datetime) -> bool:
+        return now >= self.ends[region]
 
 
-# The raids of the current expansion, oldest first. The LAST one is the current raid: only for
-# it the pulls and the best percent are asked from raider.io (live tracking).
-# Check these against raider.io when a new raid opens.
+def _ends(eu: str, us: str) -> dict[Region, datetime]:
+    return {
+        Region.EU: datetime.fromisoformat(eu).replace(tzinfo=UTC),
+        Region.US: datetime.fromisoformat(us).replace(tzinfo=UTC),
+    }
+
+
+# One raid per season of the UWF history, oldest first. The LAST one is the current raid: the only
+# one the worker refreshes, until its season ends. Finished raids are loaded once by
+# `scripts.backfill_raid_history` and never rewritten, so manual corrections stay.
+# Small and "awakened" raids have no UWF season and are left out on purpose.
+# The season ends (UTC) come from raider.io `raiding/static-data`; check them when adding a raid.
 RAIDS: tuple[Raid, ...] = (
-    Raid("tier-mn-1", "Midnight, tier 1"),
-    Raid("the-venomous-abyss", "The Venomous Abyss"),
+    Raid(
+        "vault-of-the-incarnates",
+        "Vault of the Incarnates",
+        _ends("2023-05-10T04:00", "2023-05-09T15:00"),
+    ),
+    Raid(
+        "aberrus-the-shadowed-crucible",
+        "Aberrus, the Shadowed Crucible",
+        _ends("2023-11-15T04:00", "2023-11-14T15:00"),
+    ),
+    Raid(
+        "amirdrassil-the-dreams-hope",
+        "Amirdrassil, the Dream's Hope",
+        _ends("2024-04-24T04:00", "2024-04-23T15:00"),
+    ),
+    Raid(
+        "nerubar-palace",
+        "Nerub-ar Palace",
+        _ends("2025-03-05T04:00", "2025-03-04T15:00"),
+    ),
+    Raid(
+        "liberation-of-undermine",
+        "Liberation of Undermine",
+        _ends("2025-08-13T04:00", "2025-08-12T15:00"),
+    ),
+    Raid(
+        "manaforge-omega",
+        "Manaforge Omega",
+        _ends("2026-03-02T22:00", "2026-03-02T22:00"),
+    ),
+    Raid(
+        "tier-mn-1",
+        "Midnight, tier 1",
+        _ends("2026-08-19T04:00", "2026-08-18T15:00"),
+    ),
+    Raid(
+        "the-venomous-abyss",
+        "The Venomous Abyss",
+        _ends("2027-02-24T04:00", "2027-02-23T15:00"),
+    ),
 )
 CURRENT_RAID = RAIDS[-1]
 
