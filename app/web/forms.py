@@ -39,7 +39,7 @@ class RankQuery:
 
     page: int
     filters: RankFilter  # the chosen classes, specs and roles
-    guilds_text: str  # the chosen names joined with commas, as written in the page links
+    guilds_text: str  # as typed, shown back in the form
     guild_names: tuple[str, ...]  # real guild names only
     guildless: bool  # the list contained the "no guild" word
     errors: tuple[str, ...]
@@ -49,9 +49,8 @@ def parse_rank_query(params: QueryParams) -> RankQuery:
     errors: list[str] = []
     filters = _rank_filter(params, errors)
 
-    # The boxes of the form send `guilds` once per name; links hold one list with commas.
-    words = [w.strip() for value in params.getlist("guilds") for w in value.split(",") if w.strip()]
-    guilds_text = ",".join(words) or ALL_GUILDS_WORD
+    guilds_text = (params.get("guilds") or "").strip() or ALL_GUILDS_WORD
+    words = [word.strip() for word in guilds_text.split(",") if word.strip()]
     guildless = any(word.casefold() == NO_GUILD_WORD for word in words)
     names = tuple(w for w in words if w.casefold() not in (NO_GUILD_WORD, ALL_GUILDS_WORD))
     if len(names) > RANK_MAX_GUILDS:

@@ -2,7 +2,8 @@
 // the chosen classes and specs. The server renders the right state for the page it sends; this
 // script keeps it right while boxes are clicked. Without JavaScript the form still works: press
 // "Show" to refresh it.
-// The guild list gets a search box, a line with the chosen guilds and the limit of names.
+// The guild field gets a dropdown: it searches by the text after the last comma, and a click (or
+// Enter) adds the guild to the field. Names can still be typed by hand.
 (function () {
   function sync(form) {
     var classes = Array.from(form.querySelectorAll('input[name="class"]:checked'), function (box) {
@@ -29,58 +30,109 @@
     });
   }
 
-  function syncGuilds(filter) {
-    var boxes = Array.from(filter.querySelectorAll('input[name="guilds"]'));
-    var chosen = boxes.filter(function (box) { return box.checked; });
-    // "No guild" is not a guild name: it does not count towards the limit.
-    var names = chosen.filter(function (box) { return box.value !== "none"; });
-    var full = names.length >= Number(filter.dataset.max);
-    boxes.forEach(function (box) {
-      box.disabled = full && !box.checked && box.value !== "none";
-    });
-    var line = filter.querySelector(".guild-selected");
-    line.hidden = chosen.length === 0;
-    line.textContent = "Selected: " + chosen.map(function (box) {
-      return box.parentElement.querySelector(".guild-name").textContent;
-    }).join(", ");
-  }
-
-  function searchGuilds(filter) {
-    var wanted = filter.querySelector(".guild-search").value.trim().toLowerCase();
-    var found = 0;
-    filter.querySelectorAll(".guild-list label").forEach(function (row) {
-      row.hidden = row.dataset.name.indexOf(wanted) === -1;
-      if (!row.hidden) found += 1;
-    });
-    filter.querySelector(".guild-list").hidden = found === 0;
-    filter.querySelector(".guild-empty").hidden = found > 0;
-  }
-
   // Capture phase: this runs before htmx reads the form on the same "change" event.
   document.addEventListener("change", function (event) {
     var form = event.target.closest("#rank-form");
-    if (!form) return;
-    // The search box is not a filter: its "change" must not reach htmx.
-    if (event.target.matches(".guild-search")) {
-      event.stopPropagation();
-      return;
-    }
-    sync(form);
-    syncGuilds(form.querySelector(".guild-filter"));
+    if (form) sync(form);
   }, true);
 
-  document.addEventListener("input", function (event) {
-    if (event.target.matches(".guild-search")) searchGuilds(event.target.closest(".guild-filter"));
-  });
+  var combo = document.querySelector(".combo");
+  if (!combo) return;
+  var input = combo.querySelector("input");
+  var list = combo.querySelector(".combo-list");
+  var options = Array.from(list.children);
+  var active = null; // the option that Enter would add
 
-  // Enter in the search box must not submit the form.
-  document.addEventListener("keydown", function (event) {
-    if (event.key === "Enter" && event.target.matches(".guild-search")) event.preventDefault();
-  });
-
-  var filter = document.querySelector(".guild-filter");
-  if (filter) {
-    filter.querySelector(".guild-search").hidden = false;
-    syncGuilds(filter);
+  function known(name) {
+    var wanted = name.trim().toLowerCase();
+    return options.some(function (option) { return option.dataset.value.toLowerCase() === wanted; });
   }
+
+  // The names before the last comma are chosen; the rest is what the visitor is searching for.
+  function parts() {
+    var names = input.value.split(",");
+    var search = names.pop().trim().toLowerCase();
+    names = names.map(function (name) { return name.trim(); }).filter(Boolean);
+    return { names: names, search: search };
+  }
+
+  function highlight(option) {
+    if (active) active.removeAttribute("aria-selected");
+    active = option;
+    if (!option) return input.removeAttribute("aria-activedescendant");
+    option.setAttribute("aria-selected", "true");
+    input.setAttribute("aria-activedescendant", option.id);
+    option.scrollIntoView({ block: "nearest" });
+  }
+
+  function visible() {
+    return options.filter(function (option) { return !option.hidden; });
+  }
+
+  function refresh() {
+    var typed = parts();
+    var chosen = typed.names.map(function (name) { return name.toLowerCase(); });
+    // "none" is not a guild name: it does not count towards the limit.
+    var full = chosen.filter(function (name) { return name !== "none"; }).length >= Number(combo.dataset.max);
+    options.forEach(function (option) {
+      option.hidden = full || chosen.indexOf(option.dataset.value.toLowerCase()) !== -1 ||
+        option.dataset.name.indexOf(typed.search) === -1;
+    });
+    list.hidden = visible().length === 0;
+    input.setAttribute("aria-expanded", String(!list.hidden));
+    highlight(typed.search && !list.hidden ? visible()[0] : null);
+  }
+
+  function close() {
+    list.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    highlight(null);
+  }
+
+  function add(option) {
+    input.value = parts().names.concat(option.dataset.value).join(", ") + ", ";
+    refresh();
+    list.scrollTop = 0;
+    input.dispatchEvent(new Event("change", { bubbles: true })); // htmx reloads the table
+  }
+
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-controls", list.id);
+  input.setAttribute("aria-expanded", "false");
+
+  input.addEventListener("focus", function () {
+    // A complete name at the end gets its comma, so that the list offers the next guild.
+    var last = input.value.split(",").pop();
+    if (known(last)) input.value += ", ";
+    refresh();
+  });
+  input.addEventListener("click", refresh);
+  input.addEventListener("input", refresh);
+  input.addEventListener("blur", function () {
+    input.value = input.value.replace(/[,\s]+$/, "");
+    close();
+  });
+
+  input.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") return close();
+    if (event.key === "Enter") {
+      if (!active) return close(); // nothing to add: the form is submitted
+      event.preventDefault();
+      return add(active);
+    }
+    var step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    if (list.hidden) return refresh();
+    var shown = visible();
+    var next = shown.indexOf(active) + step;
+    highlight(shown[Math.max(0, Math.min(next, shown.length - 1))]);
+  });
+
+  // The press must not take the focus from the field, or the list closes before the click.
+  list.addEventListener("mousedown", function (event) { event.preventDefault(); });
+  list.addEventListener("click", function (event) {
+    var option = event.target.closest("li");
+    if (option) add(option);
+  });
 })();

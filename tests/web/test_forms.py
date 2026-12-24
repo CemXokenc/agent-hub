@@ -31,15 +31,6 @@ def test_the_guilds_field_understands_all_none_and_names() -> None:
     assert query.guildless
 
 
-def test_the_boxes_of_the_guild_list_and_a_list_with_commas_are_read_alike() -> None:
-    boxes = parse_rank_query(QueryParams("guilds=Alpha&guilds=none&guilds=Бета"))
-    link = parse_rank_query(QueryParams({"guilds": boxes.guilds_text}))
-
-    assert boxes.guilds_text == "Alpha,none,Бета"
-    assert boxes.guild_names == link.guild_names == ("Alpha", "Бета")
-    assert boxes.guildless and link.guildless
-
-
 def test_too_many_or_too_long_guild_names_are_an_error() -> None:
     many = parse_rank_query(QueryParams({"guilds": ",".join(f"G{n}" for n in range(11))}))
     long = parse_rank_query(QueryParams({"guilds": "x" * 101}))

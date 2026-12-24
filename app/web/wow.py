@@ -234,19 +234,11 @@ def _score_label(filters: RankFilter) -> str:
     return "best of selected"
 
 
-async def _guild_choices(api: CachedApi, query: RankQuery) -> list[GuildOption]:
-    """The guild list of the form. A chosen name that is not in it (an old or mistyped link) is
-    put first, so that its box stays checked and can be unchecked."""
+async def _guild_choices(api: CachedApi) -> list[GuildOption]:
+    """The guilds offered under the guild field, best progress in the current raid first."""
     guilds = await api.guilds(game_version=DEFAULT_VERSION.value, limit=GUILDS_LIMIT)
     ranking = await api.raid_progress(raid=None, limit=GUILDS_LIMIT)  # None: the current raid
-    options = guild_options(guilds, ranking.entries)
-    known = {option.name.lower() for option in options}
-    unknown = [
-        GuildOption(name=name, realms=(), progress=None)
-        for name in query.guild_names
-        if name.lower() not in known
-    ]
-    return unknown + options
+    return guild_options(guilds, ranking.entries)
 
 
 @router.get("/rank", response_class=HTMLResponse)
@@ -292,9 +284,8 @@ async def rank_page(request: Request, api: Api) -> HTMLResponse:
             "separator": SPEC_SEPARATOR,
             "role_labels": RANK_ROLE_LABELS,
             "offered_roles": available_roles(query.filters),
-            "guild_options": await _guild_choices(api, query),
-            "chosen_guilds": {name.lower() for name in query.guild_names},
-            "guildless": query.guildless,
+            "guild_options": await _guild_choices(api),
+            "all_guilds_word": ALL_GUILDS_WORD,
             "no_guild_word": NO_GUILD_WORD,
             "max_guilds": RANK_MAX_GUILDS,
         },

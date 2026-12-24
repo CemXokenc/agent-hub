@@ -31,19 +31,19 @@
     <label><input type="checkbox" name="role" value="{{ role }}"{% if role in query.filters.roles %} checked{% endif %}{% if role not in offered_roles %} disabled{% endif %}> {{ label }}</label>
     {% endfor %}
   </fieldset>
-  <fieldset class="choices guild-filter" data-max="{{ max_guilds }}">
-    <legend>Guilds (up to {{ max_guilds }}, none checked means all)</legend>
-    {# No name: the search is never sent. Hidden until rank.js can make it work. #}
-    <input type="search" class="guild-search" placeholder="Search guilds" aria-label="Search guilds" autocomplete="off" hidden>
-    <p class="hint guild-selected" aria-live="polite" hidden></p>
-    <div class="guild-list">
-      <label data-name="no guild"><input type="checkbox" name="guilds" value="{{ no_guild_word }}"{% if guildless %} checked{% endif %}> <span class="guild-name">No guild</span></label>
+  <div class="combo" data-max="{{ max_guilds }}">
+    <label for="guilds">Guilds</label>
+    <input type="text" id="guilds" name="guilds" maxlength="500" autocomplete="off"
+           value="{{ '' if query.guilds_text == all_guilds_word else query.guilds_text }}"
+           placeholder="All guilds. Type to search">
+    {# Stays hidden without rank.js: the field is then an ordinary text field. #}
+    <ul class="combo-list" id="guild-list" role="listbox" aria-label="Guilds" hidden>
+      <li role="option" id="guild-none" data-value="{{ no_guild_word }}" data-name="no guild"><span class="guild-name">No guild</span></li>
       {% for option in guild_options %}
-      <label data-name="{{ option.name | lower }}"><input type="checkbox" name="guilds" value="{{ option.name }}"{% if option.name | lower in chosen_guilds %} checked{% endif %}> <span class="guild-name">{{ option.name }}</span> <span class="guild-realms muted">{{ option.realms | join(", ") }}</span> <span class="guild-progress muted">{{ option.progress or "–" }}</span></label>
+      <li role="option" id="guild-{{ loop.index }}" data-value="{{ option.name }}" data-name="{{ option.name | lower }}"><span class="guild-name">{{ option.name }}</span> <span class="guild-realms muted">{{ option.realms | join(", ") }}</span> <span class="guild-progress muted">{{ option.progress or "–" }}</span></li>
       {% endfor %}
-    </div>
-    <p class="hint guild-empty" hidden>No matching guilds.</p>
-  </fieldset>
+    </ul>
+  </div>
   <button type="submit">Show</button>
   <a class="button" href="/wow/rank">Reset</a>
 </form>

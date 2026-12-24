@@ -299,7 +299,7 @@ async def test_the_pages_work_with_the_real_api(client: AsyncClient, session: As
     assert guilds.status_code == 200
     assert "<strong>Aaa</strong>" in rank.text
     assert "3300.0 🏆" in rank.text
-    assert 'name="guilds" value="Фортеця"' in rank.text
+    assert 'data-value="Фортеця"' in rank.text
     assert tournament.status_code == 200
     assert "<strong>Aaa</strong>" in tournament.text
     assert "<strong>First</strong>" in uwf.text
@@ -536,13 +536,7 @@ async def test_the_wow_address_leads_to_the_guilds() -> None:
     assert response.headers["location"] == "/wow/guilds"
 
 
-def checked_guilds(page: str) -> list[tuple[str, bool]]:
-    """(value, checked) of every box of the guild list, in the order of the page."""
-    boxes = re.findall(r'name="guilds" value="([^"]*)"( checked)?', page)
-    return [(html.unescape(value), bool(checked)) for value, checked in boxes]
-
-
-async def test_the_guild_filter_lists_guilds_by_progress_and_checks_the_chosen_ones() -> None:
+async def test_the_guild_field_offers_guilds_by_progress_and_keeps_the_chosen_names() -> None:
     seen: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -556,16 +550,14 @@ async def test_the_guild_filter_lists_guilds_by_progress_and_checks_the_chosen_o
         rows=[progress_row(guild_name="Grim")],
     )
     async with site_for(api) as site:
-        response = await site.get("/wow/rank?guilds=grim&guilds=none&guilds=Gone")
+        response = await site.get("/wow/rank", params={"guilds": "Grim, none, "})
+        everyone = await site.get("/wow/rank")
 
-    assert checked_guilds(response.text) == [
-        ("none", True),
-        ("Gone", True),  # not tracked, but it can still be unchecked
-        ("Grim", True),
-        ('<b>"x"', False),
-        ("Alpha", False),
-    ]
+    offered = [html.unescape(v) for v in re.findall(r'data-value="([^"]*)"', response.text)]
+    assert offered == ["none", "Grim", '<b>"x"', "Alpha"]
     assert "3/9 H" in response.text
     assert "<b>" not in response.text
-    assert seen[0].url.params.get_list("guild") == ["grim", "Gone"]
-    assert "guilds=grim%2Cnone%2CGone&amp;page=2" in response.text
+    assert 'value="Grim, none,"' in response.text
+    assert 'name="guilds" maxlength="500" autocomplete="off"\n           value=""' in everyone.text
+    assert seen[0].url.params.get_list("guild") == ["Grim"]
+    assert "guilds=Grim%2C+none%2C&amp;page=2" in response.text
