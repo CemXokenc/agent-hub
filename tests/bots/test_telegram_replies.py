@@ -234,7 +234,7 @@ async def test_replies_work_with_the_real_api(client: AsyncClient, session: Asyn
         "2. <b>First</b> - 🥇 1 · 🥈 0 · 🥉 0",
     ]
     assert champions.title == "Ukrainian World First · Champions"
-    assert plain(stats.pages[0]).startswith("1. <b>Old</b> - best place: 1, entries: 2")
+    assert plain(stats.pages[0]).startswith("1. <b>Old</b> - best place: 1, cutting edges: 2")
     assert nothing.pages == ("Nothing found.",)
 
 

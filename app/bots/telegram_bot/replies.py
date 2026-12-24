@@ -288,7 +288,7 @@ async def uwf_reply(
 
     lines = [
         f"{row.number}. <b>{link(row.guild_name, row.url)}</b> - "
-        f"best place: {row.best_place}, entries: {row.entries}"
+        f"best place: {row.best_place}, cutting edges: {row.entries}"
         for row in statistics(seasons)
     ]
     view_title = f"{title} · Guild statistics"

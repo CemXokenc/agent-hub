@@ -190,7 +190,7 @@ async def uwf_reply(
 
     lines = [
         f"{row.number}. **{link(row.guild_name, row.url)}** - "
-        f"best place: {row.best_place}, entries: {row.entries}"
+        f"best place: {row.best_place}, cutting edges: {row.entries}"
         for row in statistics(seasons)
     ]
     return Reply(f"{title} · Guild statistics", tuple(paginate(lines)))

@@ -278,7 +278,7 @@ async def test_replies_work_with_the_real_api(client: AsyncClient, session: Asyn
         "1. **Old** - 🥇 1 · 🥈 1 · 🥉 0",  # the same gold, more silver
         "2. **First** - 🥇 1 · 🥈 0 · 🥉 0",
     ]
-    assert plain(stats.pages[0]).startswith("1. **Old** - best place: 1, entries: 2")
+    assert plain(stats.pages[0]).startswith("1. **Old** - best place: 1, cutting edges: 2")
     assert nothing.pages == ("Nothing found.",)
 
 
