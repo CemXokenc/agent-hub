@@ -452,8 +452,7 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
   Kodibrew, Mdsl, Loudbass, Ròguè, Brewdrama, Zelyawl, Zelyapump of Tarren Mill; Innervoice, Failder,
   Gouma, Mozartclap, Mozartdh, Oscutter of Silvermoon; Yomikade of Ravencrest; Yleni of Twisting Nether;
   Velodh of Terokkar). (c) A script that finds gaps (tracked characters without a score row, never
-  synced, `missing_since`, stale `updated_at`). Facts for the start: the site's default rating
-  filter is 2000 (a lower-rated character is hidden, the bots do the same); the character queue is
+  synced, `missing_since`, stale `updated_at`). Facts for the start: the character queue is
   refreshed in batches (`CHARACTERS_BATCH_LIMIT`); a private or failing profile moves to the back
   of the queue; a character unknown to raider.io gets `missing_since`; `GET /sync-runs` lists runs.
   First look at the VM log (2026-12-21): run 27 `success (19219 ok, 0 failed)` with 63 private profiles,
@@ -482,9 +481,6 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
   raids have their own slugs. To check: that `ends` is the end of the season, that old kills are
   returned, where pulls and world rank come from. Its own chat.
 - UWF page: rename the column / label "Entries" to "Cutting Edges".
-- Pagination instead of `top` / `limit`: 20-25 rows per page, pages to the very end, for /guilds,
-  /rank and /tournament, in both bots and on the site. The "not more than 50" limit and the
-  minimum raider.io score filter are then not needed (remove them).
 - /rank filters, class and spec: checkboxes instead of selects. Order: roles, which narrow the
   classes, which narrow the specs (several may be chosen). Needs JavaScript; the site first; decide
   whether and how the Discord and Telegram bots get it (the API takes one class / spec / role today,
@@ -574,6 +570,21 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   Later a hybrid is possible (a simple filter: channel + role mention -> the agent with a tool
   `member_state`; `roles.py` then becomes that tool). Decide after 16b and the model eval. Unknown:
   how often newcomers write not by the template; if often, loosen the match first.
+
+## Pagination instead of `top` / `limit` (BUILT, waiting for the owner's check)
+Replaces what stages 14 and 15c say about `top`, `limit`, `rio` and the minimal rating.
+- API `/characters/ranking`: `limit` is the page size (default 20, at most 50), `offset` reaches the
+  rest, `total` counts all matches (also past the end). `min_score` is gone (an old client that
+  sends it is ignored). `/tournament` keeps `top`, default 20 (was 15), at most 20.
+- Bots `/rank`: no `top`, `rio`. 20 per page; only the first page is fetched, every button click
+  asks the API for its page (`Reply.load_page`). A page too long for one message loses its links.
+  If the data changes between clicks a character can repeat or be skipped at a page edge.
+- Bots `/tournament`: no `top`; one page per role. `/guilds`: no `limit`.
+- Site: `/wow/rank` has `?page=N` and First / Previous / Next / Last, without Top and Rating from.
+  `/wow/tournament`: all roles at once, 20 each, without Top. `/wow/guilds` unchanged.
+- The tournament's minimal role score 1000 stays (a rule of the tournament, not a user filter).
+- Known limit: `/guilds` still fetches at most 200 guilds (105 now).
+- Not verified: live Discord and Telegram, the pager in a real browser and on a phone.
 
 ## /rank footer (DONE, confirmed by the owner)
 Three lines in both bots: season / `🏆 top 0.1%: ...` / `🎖️ top 1%: ...` (`cutoff_summary` in

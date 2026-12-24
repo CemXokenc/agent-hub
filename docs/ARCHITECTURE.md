@@ -62,12 +62,14 @@ the database: both talk to the REST API through app/clients/.
   deliberately not shared (no Formatter abstraction).
 - Website: a client of the API like the bots. It never loads the database settings (app.core.config,
   app.core.database, sqlalchemy: a test checks it) and does not import app.bots; the few decisions it
-  shares with the bots (the tournament guild, the default rating, the links) are copies kept equal
+  shares with the bots (the tournament guild, the links) are copies kept equal
   by tests/web/test_site_rules.py.
 - Website: the server always renders the WHOLE page; htmx swaps a part (`hx-select` + `hx-target`).
   So there are no partial templates and every page works without JavaScript (static/rank.js, the
   list of specs that follows the class, only improves one form). Every query string
   is checked in forms.py before it reaches the API and the cache (the cache is bounded).
+- Long lists: the API pages them (`limit`/`offset`). The bots fetch a `/rank` page on each click
+  (`Reply.load_page`); the page size (`RANKING_DEFAULT_LIMIT`) must not exceed the bots' MAX_LINES.
 - Tests need a real Postgres (<db>_test); raider.io is faked with httpx.MockTransport.
 - Production: ONE image for api, worker, migrate, the bots and the site; the worker is ONE container;
   only `caddy` (profile `web`) publishes ports, 80 and 443 (the API is public under `/api`, read-only,
