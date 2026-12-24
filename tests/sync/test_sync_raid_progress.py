@@ -8,11 +8,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.modules.wow.models import Guild, GuildRaidProgress, SyncStatus
-from app.modules.wow.raids import CURRENT_RAID, RAIDS, Raid
+from app.modules.wow.raids import CURRENT_RAID, PREVIOUS_ENDS, RAIDS, Raid
 from app.modules.wow.regions import Region
 from app.modules.wow.schemas import GuildCreate
 from app.modules.wow.service import track_guilds
-from app.modules.wow.sync import backfill_raid_history, sync_raid_progress
+from app.modules.wow.sync import (
+    RecheckAction,
+    backfill_raid_history,
+    recheck_raid_history,
+    sync_raid_progress,
+)
 
 Factory = async_sessionmaker[AsyncSession]
 OLD_RAID = RAIDS[0].slug
@@ -254,7 +259,7 @@ async def test_backfill_counts_only_the_kills_of_the_season(session_factory: Fac
     assert run.status == SyncStatus.SUCCESS
     assert results == {
         clean.slug: ("mythic", 3, 1244),
-        late.slug: ("mythic", 1, None),  # the rank includes a late kill: not stored
+        late.slug: ("mythic", 1, 1244),  # the rank of raider.io, despite the late kill
         only_heroic.slug: ("heroic", 9, 1244),
     }
 
@@ -275,3 +280,127 @@ async def test_backfill_never_touches_an_existing_row(session_factory: Factory) 
     assert len(again.requests) == 1
     assert raid.slug not in again.requests[0]
     assert CURRENT_RAID.slug not in again.requests[0]
+
+
+MANAFORGE = next(raid for raid in RAIDS if raid.slug == "manaforge-omega")
+# A kill made between the real end of the season and the wrong one that was used before.
+LATE = PREVIOUS_ENDS[MANAFORGE.slug][Region.EU] - timedelta(days=1)
+IN_SEASON = MANAFORGE.ends[Region.EU] - timedelta(days=1)
+
+
+async def put_row(
+    factory: Factory,
+    raid_slug: str,
+    killed: int,
+    rank: int | None,
+    difficulty: str = "mythic",
+) -> None:
+    async with factory.begin() as session:
+        guild_id = await session.scalar(select(Guild.id).where(Guild.name == "Grim"))
+        session.add(
+            GuildRaidProgress(
+                guild_id=guild_id,
+                raid_slug=raid_slug,
+                difficulty=difficulty,
+                bosses_killed=killed,
+                bosses_total=9,
+                world_rank=rank,
+            )
+        )
+
+
+async def recheck(
+    factory: Factory, fake: FakeHistory, *, apply: bool = True
+) -> list[tuple[RecheckAction, str]]:
+    async with fake.client() as client:
+        run, changes = await recheck_raid_history(factory, client, apply=apply, now=NOW)
+    assert run.status == SyncStatus.SUCCESS
+    return [(change.action, change.raid_slug) for change in changes]
+
+
+async def results(factory: Factory) -> dict[str, tuple[str, int, int | None]]:
+    rows = await stored(factory)
+    return {
+        slug: (row.difficulty, row.bosses_killed, row.world_rank) for (_, slug), row in rows.items()
+    }
+
+
+async def test_recheck_removes_late_kills_and_is_a_no_op_the_second_time(
+    session_factory: Factory,
+) -> None:
+    await track(session_factory, "Grim")
+    await put_row(session_factory, MANAFORGE.slug, 3, 1244)  # as the wrong end date gave it
+    fake = FakeHistory({(MANAFORGE.slug, "mythic"): [IN_SEASON, IN_SEASON, LATE]})
+
+    assert await recheck(session_factory, fake) == [(RecheckAction.UPDATE, MANAFORGE.slug)]
+    assert await results(session_factory) == {MANAFORGE.slug: ("mythic", 2, 1244)}
+    assert await recheck(session_factory, fake) == []
+
+
+async def test_recheck_falls_back_to_an_easier_difficulty(session_factory: Factory) -> None:
+    await track(session_factory, "Grim")
+    await put_row(session_factory, MANAFORGE.slug, 1, 1244)
+    fake = FakeHistory(
+        {(MANAFORGE.slug, "mythic"): [LATE], (MANAFORGE.slug, "heroic"): [IN_SEASON] * 9}
+    )
+
+    await recheck(session_factory, fake)
+
+    assert await results(session_factory) == {MANAFORGE.slug: ("heroic", 9, 1244)}
+
+
+async def test_recheck_deletes_a_row_without_kills_in_the_season(session_factory: Factory) -> None:
+    await track(session_factory, "Grim")
+    await put_row(session_factory, MANAFORGE.slug, 1, 1244)
+    fake = FakeHistory({(MANAFORGE.slug, "mythic"): [LATE]})
+
+    assert await recheck(session_factory, fake) == [(RecheckAction.DELETE, MANAFORGE.slug)]
+    assert await results(session_factory) == {}
+
+
+async def test_recheck_fills_the_rank_left_empty_because_of_late_kills(
+    session_factory: Factory,
+) -> None:
+    await track(session_factory, "Grim")
+    raid = RAIDS[0]
+    await put_row(session_factory, raid.slug, 1, None)
+    day = timedelta(days=1)
+    fake = FakeHistory({(raid.slug, "mythic"): [raid.ends[Region.EU] - day, NOW]})
+
+    assert await recheck(session_factory, fake) == [(RecheckAction.UPDATE, raid.slug)]
+    assert await results(session_factory) == {raid.slug: ("mythic", 1, 1244)}
+
+
+async def test_recheck_keeps_a_manual_correction(session_factory: Factory) -> None:
+    await track(session_factory, "Grim")
+    await put_row(session_factory, MANAFORGE.slug, 3, 999)  # the rank was fixed by hand
+    fake = FakeHistory({(MANAFORGE.slug, "mythic"): [IN_SEASON, IN_SEASON, LATE]})
+
+    assert await recheck(session_factory, fake) == [(RecheckAction.KEEP, MANAFORGE.slug)]
+    assert await results(session_factory) == {MANAFORGE.slug: ("mythic", 3, 999)}
+
+
+async def test_recheck_dry_run_changes_nothing(session_factory: Factory) -> None:
+    await track(session_factory, "Grim")
+    await put_row(session_factory, MANAFORGE.slug, 1, 1244)
+    fake = FakeHistory({(MANAFORGE.slug, "mythic"): [LATE]})
+
+    changes = await recheck(session_factory, fake, apply=False)
+
+    assert changes == [(RecheckAction.DELETE, MANAFORGE.slug)]
+    assert await results(session_factory) == {MANAFORGE.slug: ("mythic", 1, 1244)}
+
+
+async def test_recheck_keeps_the_rows_when_raider_io_fails(session_factory: Factory) -> None:
+    await track(session_factory, "Grim")
+    await put_row(session_factory, MANAFORGE.slug, 1, 1244)
+    transport = httpx.MockTransport(lambda request: httpx.Response(400, json={}))
+
+    async with httpx.AsyncClient(
+        base_url="https://raider.io/api/v1", transport=transport
+    ) as client:
+        run, changes = await recheck_raid_history(session_factory, client, apply=True, now=NOW)
+
+    assert run.items_failed == 1
+    assert changes == []
+    assert await results(session_factory) == {MANAFORGE.slug: ("mythic", 1, 1244)}

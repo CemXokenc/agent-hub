@@ -13,8 +13,9 @@ Transaction rules differ per function (see each docstring):
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from enum import StrEnum
 from functools import cache
 from typing import Any
 
@@ -28,6 +29,7 @@ from app.integrations.raider_io import (
     RaiderIoCharacterProfile,
     RaiderIoError,
     RaiderIoGuild,
+    RaiderIoGuildRaids,
     fetch_boss_attempts,
     fetch_character,
     fetch_guild,
@@ -47,18 +49,24 @@ from app.modules.wow.constants import (
     SYNC_KIND_GUILDS,
     SYNC_KIND_RAID_HISTORY,
     SYNC_KIND_RAID_PROGRESS,
+    SYNC_KIND_RAID_RECHECK,
 )
 from app.modules.wow.game_versions import DEFAULT_VERSION, SYNCABLE_VERSIONS, ensure_syncable
-from app.modules.wow.models import Character, Guild, SyncRun, SyncStatus
+from app.modules.wow.models import Character, Guild, GuildRaidProgress, SyncRun, SyncStatus
 from app.modules.wow.raid_progress import (
     insert_missing_raid_progress,
     list_stored_raids,
+    lock_guild_raid_progress,
     upsert_raid_progress,
 )
 from app.modules.wow.raids import (
     CURRENT_RAID,
     DIFFICULTY_RANK,
+    LETTER_OF_DIFFICULTY,
+    PREVIOUS_ENDS,
     RAIDS,
+    Raid,
+    RaidDifficulty,
     parse_summary,
     summarize_attempts,
 )
@@ -598,6 +606,64 @@ async def sync_raid_progress(
     )
 
 
+@dataclass(frozen=True)
+class _SeasonResult:
+    difficulty: RaidDifficulty
+    bosses_killed: int
+    bosses_total: int
+    world_rank: int | None  # as raider.io gives it, so it may reflect later kills
+    late_kills: bool  # the guild has kills on this difficulty after the season
+
+
+async def _season_results(
+    client: httpx.AsyncClient,
+    identity: tuple[str, str, str],
+    profile: RaiderIoGuildRaids,
+    raid: Raid,
+    season_ends: Sequence[datetime],
+) -> list[_SeasonResult | None]:
+    """The result of a guild in a raid for each of the given season ends (None: no kill in time).
+
+    One request per difficulty at most, whatever the number of season ends.
+    """
+    results: list[_SeasonResult | None] = [None] * len(season_ends)
+    progress = profile.raid_progression.get(raid.slug)
+    if progress is None or progress.total_bosses <= 0:
+        return results
+    region, realm, name = identity
+    all_time = {
+        RaidDifficulty.MYTHIC: progress.mythic_bosses_killed,
+        RaidDifficulty.HEROIC: progress.heroic_bosses_killed,
+        RaidDifficulty.NORMAL: progress.normal_bosses_killed,
+    }
+    # The hardest difficulty first: the first one with a kill in the season is the result.
+    for difficulty in sorted(DIFFICULTY_RANK, key=DIFFICULTY_RANK.__getitem__):
+        if all(results):
+            break
+        if not all_time[difficulty]:
+            continue
+        kills = await fetch_raid_encounters(
+            client,
+            region=region,
+            realm=realm,
+            name=name,
+            raid=raid.slug,
+            difficulty=difficulty.value,
+        )
+        rank = profile.raid_rankings.get(raid.slug, {}).get(difficulty.value)
+        for index, ends in enumerate(season_ends):
+            in_season = sum(1 for at in kills if at is not None and at < ends)
+            if results[index] is None and in_season:
+                results[index] = _SeasonResult(
+                    difficulty=difficulty,
+                    bosses_killed=in_season,
+                    bosses_total=progress.total_bosses,
+                    world_rank=(rank.world or None) if rank else None,  # 0: not ranked
+                    late_kills=in_season < len(kills),
+                )
+    return results
+
+
 async def backfill_raid_history(
     session_factory: async_sessionmaker[AsyncSession],
     client: httpx.AsyncClient,
@@ -611,8 +677,8 @@ async def backfill_raid_history(
     guild, or after failures). One profile request per guild, then one request for every raid
     and difficulty whose kill dates have to be checked.
 
-    The world rank of raider.io is stored only when the guild has no later kill on that
-    difficulty, otherwise it stays unknown.
+    The world rank is stored as raider.io gives it now, even when the guild has later kills:
+    raider.io has no rank "at the end of the season".
     """
     moment = now or datetime.now(UTC)
     identities = await _tracked_guild_identities(session_factory)
@@ -635,44 +701,22 @@ async def backfill_raid_history(
         )
         saved = 0
         for raid in missing:
-            progress = profile.raid_progression.get(raid.slug)
-            if progress is None or progress.total_bosses <= 0:
+            [result] = await _season_results(
+                client, identities[guild_id], profile, raid, [raid.ends[guild_region]]
+            )
+            if result is None:
                 continue
-            all_time = {
-                "mythic": progress.mythic_bosses_killed,
-                "heroic": progress.heroic_bosses_killed,
-                "normal": progress.normal_bosses_killed,
-            }
-            # The hardest difficulty first: the first one with a kill in the season is the result.
-            for difficulty in sorted(DIFFICULTY_RANK, key=DIFFICULTY_RANK.__getitem__):
-                if not all_time[difficulty.value]:
-                    continue
-                kills = await fetch_raid_encounters(
-                    client,
-                    region=region,
-                    realm=realm,
-                    name=name,
-                    raid=raid.slug,
-                    difficulty=difficulty.value,
+            async with session_factory.begin() as session:
+                await insert_missing_raid_progress(
+                    session,
+                    guild_id=guild_id,
+                    raid_slug=raid.slug,
+                    difficulty=result.difficulty,
+                    bosses_killed=result.bosses_killed,
+                    bosses_total=result.bosses_total,
+                    world_rank=result.world_rank,
                 )
-                ends = raid.ends[guild_region]
-                in_season = sum(1 for at in kills if at is not None and at < ends)
-                if not in_season:
-                    continue
-                rank = profile.raid_rankings.get(raid.slug, {}).get(difficulty.value)
-                late_kills = in_season < len(kills)
-                async with session_factory.begin() as session:
-                    await insert_missing_raid_progress(
-                        session,
-                        guild_id=guild_id,
-                        raid_slug=raid.slug,
-                        difficulty=difficulty,
-                        bosses_killed=in_season,
-                        bosses_total=progress.total_bosses,
-                        world_rank=None if late_kills or not rank else rank.world or None,
-                    )
-                saved += 1
-                break
+            saved += 1
         return f"{saved} raids"
 
     return await _run_bulk(
@@ -683,6 +727,159 @@ async def backfill_raid_history(
         process=process,
         max_consecutive_failures=max_consecutive_failures,
     )
+
+
+class RecheckAction(StrEnum):
+    UPDATE = "update"
+    DELETE = "delete"
+    KEEP = "keep"  # the row differs from what the old rules give: corrected by hand
+
+
+@dataclass(frozen=True)
+class RecheckChange:
+    guild: str
+    raid_slug: str
+    action: RecheckAction
+    stored: str
+    expected: str  # what the current rules give
+
+
+# (difficulty, killed, total, world rank, pulls, best percent)
+_RowValues = tuple[str, int, int, int | None, int | None, float | None]
+
+
+def _row_values(row: GuildRaidProgress) -> _RowValues:
+    return (
+        row.difficulty,
+        row.bosses_killed,
+        row.bosses_total,
+        row.world_rank,
+        row.pulls,
+        row.best_percent,
+    )
+
+
+def _result_values(result: _SeasonResult | None) -> _RowValues | None:
+    """What a row loaded from this result holds; history has no pulls and best percent."""
+    if result is None:
+        return None
+    return (
+        result.difficulty.value,
+        result.bosses_killed,
+        result.bosses_total,
+        result.world_rank,
+        None,
+        None,
+    )
+
+
+def _describe(values: _RowValues | None) -> str:
+    if values is None:
+        return "no kills in the season"
+    difficulty, killed, total, rank, pulls, best_percent = values
+    text = (
+        f"{killed}/{total} {LETTER_OF_DIFFICULTY[RaidDifficulty(difficulty)]}, rank {rank or '-'}"
+    )
+    if pulls is not None:
+        text += f", pulls {pulls}"
+    if best_percent is not None:
+        text += f", best {best_percent}%"
+    return text
+
+
+async def recheck_raid_history(
+    session_factory: async_sessionmaker[AsyncSession],
+    client: httpx.AsyncClient,
+    *,
+    apply: bool = False,
+    now: datetime | None = None,
+    max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES,
+) -> tuple[SyncRun, list[RecheckChange]]:
+    """Bring the stored results of FINISHED raids to the current rules, keeping manual edits.
+
+    The rules changed twice: some season ends were wrong (`PREVIOUS_ENDS`), and the world rank
+    of a guild with later kills was not stored. A row is rewritten (or deleted, when the guild
+    has no kill within the season) only when it is exactly what the old rules give; any other
+    difference is reported and left alone. Without `apply` nothing is changed (only the run
+    itself is recorded). Missing rows are not added: that is the job of the backfill.
+    """
+    moment = now or datetime.now(UTC)
+    identities = await _tracked_guild_identities(session_factory)
+    async with session_factory() as session:
+        stored = await list_stored_raids(session)
+    targets = [(guild_id, "/".join(identity)) for guild_id, identity in identities.items()]
+    changes: list[RecheckChange] = []
+
+    async def process(guild_id: int) -> str:
+        region, realm, name = identities[guild_id]
+        guild_region = parse_region(region)
+        raids = [
+            raid
+            for raid in RAIDS
+            if raid.has_ended(guild_region, moment) and raid.slug in stored.get(guild_id, set())
+        ]
+        if not raids:
+            return "nothing stored"
+        profile = await fetch_guild_raids(
+            client, region=region, realm=realm, name=name, raids=[raid.slug for raid in raids]
+        )
+        # Everything is fetched before the transaction: no lock is held during a request.
+        expected: dict[str, tuple[_SeasonResult | None, _SeasonResult | None]] = {}
+        for raid in raids:
+            ends = raid.ends[guild_region]
+            previous_ends = PREVIOUS_ENDS.get(raid.slug, {}).get(guild_region, ends)
+            before, after = await _season_results(
+                client, identities[guild_id], profile, raid, [previous_ends, ends]
+            )
+            if before is not None and before.late_kills:
+                before = replace(before, world_rank=None)  # the old rule of the rank
+            expected[raid.slug] = (before, after)
+
+        found: list[RecheckChange] = []
+        async with session_factory.begin() as session:
+            rows = await lock_guild_raid_progress(session, guild_id=guild_id)
+            for raid_slug, (before, after) in expected.items():
+                row = rows.get(raid_slug)
+                if row is None:  # removed since the start of the run
+                    continue
+                current = _row_values(row)
+                wanted = _result_values(after)
+                if current == wanted:
+                    continue
+                if current != _result_values(before):
+                    action = RecheckAction.KEEP
+                elif after is None:
+                    action = RecheckAction.DELETE
+                    if apply:
+                        await session.delete(row)
+                else:
+                    action = RecheckAction.UPDATE
+                    if apply:
+                        row.difficulty = after.difficulty.value
+                        row.bosses_killed = after.bosses_killed
+                        row.bosses_total = after.bosses_total
+                        row.world_rank = after.world_rank
+                found.append(
+                    RecheckChange(
+                        guild="/".join(identities[guild_id]),
+                        raid_slug=raid_slug,
+                        action=action,
+                        stored=_describe(current),
+                        expected=_describe(wanted),
+                    )
+                )
+        changes.extend(found)  # only after the commit: the report matches the database
+        return f"{len(found)} differences"
+
+    run = await _run_bulk(
+        session_factory,
+        kind=SYNC_KIND_RAID_RECHECK,
+        item="guild",
+        targets=targets,
+        process=process,
+        max_consecutive_failures=max_consecutive_failures,
+    )
+    return run, changes
 
 
 async def sync_season_cutoffs(

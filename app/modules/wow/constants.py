@@ -48,6 +48,7 @@ SYNC_KIND_CHARACTERS = "characters"
 SYNC_KIND_CUTOFFS = "cutoffs"
 SYNC_KIND_RAID_PROGRESS = "raid_progress"
 SYNC_KIND_RAID_HISTORY = "raid_history"
+SYNC_KIND_RAID_RECHECK = "raid_recheck"
 
 # What a bulk run says about one item it did not refresh normally (kept in sync_runs.details).
 OUTCOME_NO_LONGER_STORED = "no longer stored"
