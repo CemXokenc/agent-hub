@@ -99,16 +99,6 @@ async def list_stored_raids(session: AsyncSession) -> dict[int, set[str]]:
     return stored
 
 
-async def lock_guild_raid_progress(
-    session: AsyncSession, *, guild_id: int
-) -> dict[str, GuildRaidProgress]:
-    """Raid slug -> row of one guild, locked until the end of the transaction."""
-    rows = await session.scalars(
-        select(GuildRaidProgress).where(GuildRaidProgress.guild_id == guild_id).with_for_update()
-    )
-    return {row.raid_slug: row for row in rows}
-
-
 async def list_raid_progress(
     session: AsyncSession, *, raid_slug: str, limit: int
 ) -> RaidProgressList:

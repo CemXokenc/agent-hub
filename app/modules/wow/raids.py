@@ -98,12 +98,6 @@ RAIDS: tuple[Raid, ...] = (
 )
 CURRENT_RAID = RAIDS[-1]
 
-# Season ends that were wrong when the history was first loaded. `scripts.recheck_raid_history`
-# needs them to tell its own old rows from manual corrections.
-PREVIOUS_ENDS: Mapping[str, Mapping[Region, datetime]] = {
-    "manaforge-omega": _ends("2026-03-02T22:00", "2026-03-02T22:00"),
-}
-
 
 def find_raid(slug: str) -> Raid | None:
     return next((raid for raid in RAIDS if raid.slug == slug.strip().casefold()), None)
