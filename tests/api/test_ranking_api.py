@@ -132,13 +132,20 @@ async def test_guild_filters_ignore_case_and_can_include_guildless(
     assert names(both) == ["Usa", "Ccc", "Ddd"]
 
 
-async def test_min_score_limit_and_total(client: AsyncClient, session: AsyncSession) -> None:
+async def test_the_list_is_paged_and_total_counts_all_pages(
+    client: AsyncClient, session: AsyncSession
+) -> None:
     await seed(session)
+    everyone = names(await ranking(client, limit=50))
 
-    body = await ranking(client, min_score=2800, limit=2)
+    first = await ranking(client, limit=2)
+    second = await ranking(client, limit=2, offset=2)
+    beyond = await ranking(client, limit=2, offset=1000)
 
-    assert names(body) == ["Usa", "Aaa"]
-    assert body["total"] == 5  # Usa, Aaa, Hybrid, Bbb, Ccc
+    assert names(first) + names(second) == everyone[:4]
+    assert first["total"] == second["total"] == len(everyone)
+    # An empty page still knows how long the list is.
+    assert (names(beyond), beyond["total"]) == ([], len(everyone))
 
 
 async def test_missing_characters_are_not_ranked(
@@ -177,7 +184,8 @@ async def test_bad_requests(client: AsyncClient, session: AsyncSession) -> None:
         {"class_name": "jedi"},
         {"role": "bard"},
         {"limit": 51},
-        {"min_score": -1},
+        {"offset": -1},
+        {"offset": 1_000_001},
     ]
 
     for params in bad:

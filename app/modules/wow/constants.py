@@ -7,10 +7,10 @@ from app.modules.wow.regions import Region
 RENAMED_NAME_PATTERN = "-[0-9]+$"
 
 # Rankings (GET /characters/ranking).
-RANKING_DEFAULT_LIMIT = 10
+# One request returns one page; `offset` reaches the rest of the list.
+RANKING_DEFAULT_LIMIT = 20  # also the page size of the bots and the website
 RANKING_MAX_LIMIT = 50
-# Upper bound of the `min_score` filter; a sanity check on input, not a raider.io rule.
-MAX_SCORE_FILTER = 5000
+RANKING_MAX_OFFSET = 1_000_000  # a sanity check on input, far beyond the number of characters
 
 # The weekly reset of each region in UTC (weekday: Monday is 0; hour). The weekly score gain of a
 # ranking is counted from it. UTC does not move with daylight saving time.
@@ -21,8 +21,7 @@ WEEKLY_RESETS: dict[Region, tuple[int, int]] = {
 
 # Tournament (GET /tournament): the lowest role score that may take part, and the list size.
 TOURNAMENT_MIN_SCORE = 1000
-TOURNAMENT_DEFAULT_TOP = 15
-# Four lists of this size must fit into one Discord message (6000 characters).
+TOURNAMENT_DEFAULT_TOP = 20
 TOURNAMENT_MAX_TOP = 20
 
 # The list endpoints: the largest page, and the usual sizes.

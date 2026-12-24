@@ -21,10 +21,10 @@ from app.modules.wow.constants import (
     API_MAX_LIMIT,
     DEFAULT_PAGE_SIZE,
     GUILD_NOT_FOUND_DETAIL,
-    MAX_SCORE_FILTER,
     RAID_PROGRESS_DEFAULT_LIMIT,
     RANKING_DEFAULT_LIMIT,
     RANKING_MAX_LIMIT,
+    RANKING_MAX_OFFSET,
     SYNC_RUNS_DEFAULT_LIMIT,
     TOURNAMENT_DEFAULT_TOP,
     TOURNAMENT_MAX_TOP,
@@ -166,11 +166,12 @@ async def character_ranking(
     class_name: str | None = None,
     spec: str | None = None,  # needs class_name
     role: Literal["all", "dps", "healer", "tank"] = "all",
-    min_score: Annotated[float, Query(ge=0, le=MAX_SCORE_FILTER)] = 0,
     limit: Annotated[int, Query(ge=1, le=RANKING_MAX_LIMIT)] = RANKING_DEFAULT_LIMIT,
+    offset: Annotated[int, Query(ge=0, le=RANKING_MAX_OFFSET)] = 0,
 ) -> RankingRead:
     """The best characters of a season, by overall, role or spec score.
 
+    The list is paged: `limit` rows after the first `offset`; `total` counts all matches.
     Without `guild` and `guildless` everybody is ranked. `in_top_cutoff` marks characters whose
     OVERALL score is in the top 0.1% of their region, whichever score the list is sorted by;
     `in_silver_cutoff` does the same for the top 1%.
@@ -185,8 +186,8 @@ async def character_ranking(
             class_name=class_name,
             spec=spec,
             role=role,
-            min_score=min_score,
             limit=limit,
+            offset=offset,
         )
     except (UnknownClassError, UnknownSpecError, ranking.RankingRequestError) as error:
         raise HTTPException(

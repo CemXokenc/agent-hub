@@ -69,7 +69,7 @@ class RankedCharacter:
 @dataclass(frozen=True)
 class Ranking:
     season: str | None  # None: there are no scores at all yet
-    total: int  # how many characters match, before the limit
+    total: int  # how many characters match, on all pages
     entries: list[RankedCharacter]
     cutoffs: dict[str, float]  # region -> the lowest overall score of the top 0.1%
     silver_cutoffs: dict[str, float]  # the same for the top 1%
@@ -112,8 +112,12 @@ async def _ranked(
     min_score: float,
     conditions: Sequence[ColumnElement[bool]],
     limit: int,
+    offset: int = 0,
 ) -> tuple[int, list[RankedCharacter]]:
-    """Characters with a score above zero, best first; returns (matching total, top `limit`)."""
+    """Characters with a score above zero, best first.
+
+    Returns (matching total, the `limit` characters that follow the first `offset`).
+    """
     statement = (
         select(
             Character.id.label("character_id"),
@@ -155,6 +159,7 @@ async def _ranked(
         )
         .order_by(score.desc(), Character.id)
         .limit(limit)
+        .offset(offset)
     )
     rows = (await session.execute(statement)).all()
     entries = [
@@ -173,7 +178,14 @@ async def _ranked(
         )
         for row in rows
     ]
-    return (rows[0].total if rows else 0), entries
+    if rows:
+        return rows[0].total, entries
+    if offset == 0:
+        return 0, entries
+    # A page beyond the end has no row to carry the window count: count on its own.
+    everything = statement.limit(None).offset(None).order_by(None).subquery()
+    total = await session.scalar(select(func.count()).select_from(everything))
+    return total or 0, entries
 
 
 async def _with_weekly_gain(
@@ -239,11 +251,11 @@ async def rank_characters(
     class_name: str | None = None,
     spec: str | None = None,
     role: str = ROLE_ALL,
-    min_score: float = 0,
     limit: int,
+    offset: int = 0,
     now: datetime | None = None,
 ) -> Ranking:
-    """The best characters of a season.
+    """One page of the best characters of a season.
 
     Sorted by the score of the spec if `spec` is given (it needs the class), else by the score of
     the role, else by the overall score. No guild names and no `include_guildless` = everyone.
@@ -272,7 +284,13 @@ async def rank_characters(
     if found is None:
         return Ranking(season=None, total=0, entries=[], cutoffs={}, silver_cutoffs={})
     total, entries = await _ranked(
-        session, season=found, score=score, min_score=min_score, conditions=conditions, limit=limit
+        session,
+        season=found,
+        score=score,
+        min_score=0,  # everybody with a score
+        conditions=conditions,
+        limit=limit,
+        offset=offset,
     )
     entries = await _with_weekly_gain(
         session,

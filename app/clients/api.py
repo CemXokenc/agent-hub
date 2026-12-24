@@ -87,15 +87,15 @@ class ApiClient:
         class_name: str | None,
         spec: str | None,
         role: str,
-        min_score: int,
         limit: int,
+        offset: int = 0,
     ) -> RankingRead:
         params: dict[str, Any] = {
             "guild": list(guilds),
             "guildless": guildless,
             "role": role,
-            "min_score": min_score,
             "limit": limit,
+            "offset": offset,
         }
         if class_name is not None:
             params["class_name"] = class_name
@@ -108,7 +108,7 @@ class ApiClient:
             raise ApiError(f"Unexpected response format of {RANKING_PATH}") from error
 
     async def tournament(
-        self, *, region: str, realm: str, guild: str, tournament_format: str, top: int
+        self, *, region: str, realm: str, guild: str, tournament_format: str
     ) -> TournamentRead:
         payload = await self._get(
             TOURNAMENT_PATH,
@@ -117,7 +117,6 @@ class ApiClient:
                 "realm": realm,
                 "guild": guild,
                 "format": tournament_format,
-                "top": top,
             },
         )
         try:
