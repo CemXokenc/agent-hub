@@ -100,8 +100,7 @@ needs a reboot and free capacity), Ubuntu 24.04 aarch64 (so all images must be a
   Limits: `recorded_at` is the sync time, so keys run after the last sync before the reset count
   into the new week; a long unsynced character can carry older gains. WoW Forever uses the same
   reset times as retail; its exact EU hour is not confirmed by Blizzard.
-  NOT YET VERIFIED on real data: the owner watches it after the resets of 2026-12-22/23. Local
-  check on 2026-12-22: 407 characters had a snapshot before the EU reset of 2026-12-23.
+  VERIFIED by the owner on 2026-12-24: the gain in brackets shows in /rank.
 5. **/rank.** `GET /characters/ranking` (season, guilds, class, spec, role, min score, limit); the
    bot only passes parameters. Spec is chosen by name (autocomplete); the (class, spec) -> raider.io
    spec index map lives in code. The top 0.1% marker is the trophy emoji at the END of the line (so
@@ -474,13 +473,25 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
   consent covers where the recordings and the model live and who may use the voice (private module,
   never public); the data terms of any cloud service; where real-time synthesis can run (very
   unlikely on the current 1 OCPU VM). The recordings never go into the repo.
-- ALL raids in `/guilds` (the owner's task for the future). Today `/guilds` has the current raids
-  (The Venomous Abyss, Midnight tier 1); the owner wants every season that exists in UWF (older
-  expansions too). A guild that had no progress in a raid is NOT shown for that raid (it may not have
-  existed yet). Open questions: where the old raids come from (what raider.io still returns for old tiers
-  and which endpoint), how to parse it, and where to store it (the existing raid + raid_progress tables,
-  how `sync_raid_progress` and the worker window would treat finished raids: probably fetched once and
-  not refreshed). To discuss before any code, in its own chat.
+- All raids in `/guilds`: built, waiting for the check, see "All UWF raids in /guilds".
+- UWF history filled automatically (the owner adds full clears by hand today; not designed). The
+  owner's condition: a kill made after the end of the raid's season (next season, awakened raids)
+  must not count, so the season start, the season end and the date of the first kill are needed.
+  Leads, NOT checked live: `raiding/static-data?expansion_id=N` has `starts`/`ends` per region for
+  each raid; `/guilds/boss-kill` (guild, raid, boss, difficulty) has `kill.defeatedAt`; awakened
+  raids have their own slugs. To check: that `ends` is the end of the season, that old kills are
+  returned, where pulls and world rank come from. Its own chat.
+- UWF page: rename the column / label "Entries" to "Cutting Edges".
+- Pagination instead of `top` / `limit`: 20-25 rows per page, pages to the very end, for /guilds,
+  /rank and /tournament, in both bots and on the site. The "not more than 50" limit and the
+  minimum raider.io score filter are then not needed (remove them).
+- /rank filters, class and spec: checkboxes instead of selects. Order: roles, which narrow the
+  classes, which narrow the specs (several may be chosen). Needs JavaScript; the site first; decide
+  whether and how the Discord and Telegram bots get it (the API takes one class / spec / role today,
+  not checked).
+- /rank filter, guilds: no free text. A list to pick from by click, filtered while typing
+  (JavaScript) and browsable without typing; sorted by the guilds' raid progress; 5 visible at a
+  time. To settle: which raid's progress sorts it, where guilds without progress go, the bots.
 - Help texts: DONE for both bots. Open: the same line in the site footer (not decided); when the
   agent exists (stage 16), explain how to use the bot without commands.
 
@@ -501,6 +512,28 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
 - Verified: ruff, mypy, 473 tests (also on the owner's machine), shellcheck, API + site behind
   Caddy 2.6.2; in production the owner checked the status codes (docs 200, sync-runs 404, POST
   405) and the site.
+
+## All UWF raids in /guilds (BUILT with the season cut-off, waiting for the owner's check)
+- `RAIDS` (raids.py): one raid per UWF season, Vault of the Incarnates to The Venomous Abyss (the
+  current one, last), each with its season end per region (from `raiding/static-data`). Awakened
+  and small raids are left out. `guilds/profile` needs the raid slugs in the fields to answer for
+  old raids.
+- Worker (`sync_raid_progress`): the current raid only, nothing after its season ends.
+- `scripts/backfill_raid_history.py`: finished raids, once. Counts only kills with
+  `raid_encounters` `defeatedAt` before the season end (mythic, else heroic, else normal); never
+  changes an existing row, so the owner's manual corrections stay. World rank is stored only
+  without later kills on that difficulty. Run it again for new guilds, failures and after a season
+  ends. Kills between the last worker run and the season end are not added to an existing row.
+- Once, before the first backfill (local and prod): delete the rows of all raids but the current
+  one (synced without the cut-off). Never again: it would drop the manual corrections.
+- Manual corrections of the CURRENT raid are still overwritten by the worker.
+- Owner's example: Nehai Shchastyt, Aberrus rank is 1619 on raider.io, 1244 in fact; fix by hand.
+- NOT checked live: the backfill itself, `raid_encounters` for `tier-mn-1`.
+
+## Editing the production database by hand
+Postgres publishes no port. An SSH tunnel to the container IP works from the host
+(`docker inspect` of `docker compose ps -q postgres`; the IP can change when the container is
+recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
 
 ## Assistant platform plan (agreed in stage 15, built from stage 16)
 - Three layers: REST API (the single data contract) / orchestrator (separate service,
