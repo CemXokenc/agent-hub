@@ -550,14 +550,14 @@ async def test_the_guild_field_offers_guilds_by_progress_and_keeps_the_chosen_na
         rows=[progress_row(guild_name="Grim")],
     )
     async with site_for(api) as site:
-        response = await site.get("/wow/rank", params={"guilds": "Grim, none, "})
+        response = await site.get("/wow/rank", params={"guilds": "all, Grim, none, "})
         everyone = await site.get("/wow/rank")
 
     offered = [html.unescape(v) for v in re.findall(r'data-value="([^"]*)"', response.text)]
     assert offered == ["none", "Grim", '<b>"x"', "Alpha"]
     assert "3/9 H" in response.text
     assert "<b>" not in response.text
-    assert 'value="Grim, none,"' in response.text
-    assert 'name="guilds" maxlength="500" autocomplete="off"\n           value=""' in everyone.text
+    assert 'value="Grim,none"' in response.text
+    assert 'name="guilds" value=""' in everyone.text
     assert seen[0].url.params.get_list("guild") == ["Grim"]
-    assert "guilds=Grim%2C+none%2C&amp;page=2" in response.text
+    assert "guilds=Grim%2Cnone&amp;page=2" in response.text

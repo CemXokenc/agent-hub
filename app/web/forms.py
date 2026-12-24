@@ -39,7 +39,7 @@ class RankQuery:
 
     page: int
     filters: RankFilter  # the chosen classes, specs and roles
-    guilds_text: str  # as typed, shown back in the form
+    guilds_text: str  # the names joined with commas, for the form and the links; "": everybody
     guild_names: tuple[str, ...]  # real guild names only
     guildless: bool  # the list contained the "no guild" word
     errors: tuple[str, ...]
@@ -49,10 +49,14 @@ def parse_rank_query(params: QueryParams) -> RankQuery:
     errors: list[str] = []
     filters = _rank_filter(params, errors)
 
-    guilds_text = (params.get("guilds") or "").strip() or ALL_GUILDS_WORD
-    words = [word.strip() for word in guilds_text.split(",") if word.strip()]
+    # "all" says nothing (no names already means everybody); old links still hold it.
+    words = [
+        word
+        for word in (part.strip() for part in (params.get("guilds") or "").split(","))
+        if word and word.casefold() != ALL_GUILDS_WORD
+    ]
     guildless = any(word.casefold() == NO_GUILD_WORD for word in words)
-    names = tuple(w for w in words if w.casefold() not in (NO_GUILD_WORD, ALL_GUILDS_WORD))
+    names = tuple(word for word in words if word.casefold() != NO_GUILD_WORD)
     if len(names) > RANK_MAX_GUILDS:
         errors.append(f"At most {RANK_MAX_GUILDS} guilds at once.")
     if any(len(name) > GUILD_NAME_MAX_LENGTH for name in names):
@@ -60,7 +64,7 @@ def parse_rank_query(params: QueryParams) -> RankQuery:
     return RankQuery(
         page=parse_page(params),
         filters=filters,
-        guilds_text=guilds_text,
+        guilds_text=",".join(words),
         guild_names=names,
         guildless=guildless,
         errors=tuple(errors),

@@ -22,7 +22,6 @@ from app.modules.wow.uwf_views import medal_table, statistics
 from app.web import uwf
 from app.web.cache import CachedApi
 from app.web.constants import (
-    ALL_GUILDS_WORD,
     GUILDS_LIMIT,
     GUILDS_PAGE_SIZE,
     GUILDS_POLL_SECONDS,
@@ -191,7 +190,7 @@ def rank_url(query: RankQuery, page: int) -> str:
         params["spec"] = [SPEC_SEPARATOR.join(spec) for spec in filters.specs]
     if filters.roles:
         params["role"] = [role.value for role in filters.roles]
-    if query.guilds_text != ALL_GUILDS_WORD:
+    if query.guilds_text:
         params["guilds"] = query.guilds_text
     if page > 1:
         params["page"] = str(page)
@@ -285,7 +284,6 @@ async def rank_page(request: Request, api: Api) -> HTMLResponse:
             "role_labels": RANK_ROLE_LABELS,
             "offered_roles": available_roles(query.filters),
             "guild_options": await _guild_choices(api),
-            "all_guilds_word": ALL_GUILDS_WORD,
             "no_guild_word": NO_GUILD_WORD,
             "max_guilds": RANK_MAX_GUILDS,
         },

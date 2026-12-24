@@ -18,7 +18,7 @@ def test_the_rank_query_has_the_defaults_of_the_bots() -> None:
 
     assert query.page == 1
     assert query.filters == RankFilter()
-    assert query.guilds_text == "all"
+    assert query.guilds_text == ""
     assert query.guild_names == ()
     assert not query.guildless
     assert query.errors == ()

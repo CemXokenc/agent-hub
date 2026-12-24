@@ -33,15 +33,18 @@
   </fieldset>
   <div class="combo" data-max="{{ max_guilds }}">
     <label for="guilds">Guilds</label>
-    <input type="text" id="guilds" name="guilds" maxlength="500" autocomplete="off"
-           value="{{ '' if query.guilds_text == all_guilds_word else query.guilds_text }}"
-           placeholder="All guilds. Type to search">
-    {# Stays hidden without rank.js: the field is then an ordinary text field. #}
+    <div class="combo-box">
+      <input type="text" id="guilds" name="guilds" value="{{ query.guilds_text }}" maxlength="500"
+             autocomplete="off" placeholder="Start typing a guild name">
+      <button type="button" class="combo-toggle" tabindex="-1" aria-label="Show guilds" hidden></button>
+    </div>
+    {# Stays hidden without rank.js: the field is then a text field for names with commas. #}
     <ul class="combo-list" id="guild-list" role="listbox" aria-label="Guilds" hidden>
       <li role="option" id="guild-none" data-value="{{ no_guild_word }}" data-name="no guild"><span class="guild-name">No guild</span></li>
       {% for option in guild_options %}
       <li role="option" id="guild-{{ loop.index }}" data-value="{{ option.name }}" data-name="{{ option.name | lower }}"><span class="guild-name">{{ option.name }}</span> <span class="guild-realms muted">{{ option.realms | join(", ") }}</span> <span class="guild-progress muted">{{ option.progress or "–" }}</span></li>
       {% endfor %}
+      <li class="combo-note" role="presentation" hidden></li>
     </ul>
   </div>
   <button type="submit">Show</button>
