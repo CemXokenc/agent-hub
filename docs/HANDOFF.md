@@ -545,6 +545,18 @@ Postgres publishes no port. An SSH tunnel to the container IP works from the hos
 (`docker inspect` of `docker compose ps -q postgres`; the IP can change when the container is
 recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
 
+## Discord /rank guild autocomplete (BUILT, waiting for the owner's check on a live server)
+- Suggestions for the last name of the comma-separated `guilds` line; a choice replaces the whole
+  line. Same order as the site (`guild_options.py`), `none` first, chosen names left out.
+  Code: `app/bots/discord_bot/guild_suggestions.py`; the list is cached for 5 minutes.
+- Choice name = value, so no progress or realms in the list: the label must not leak into the
+  text if the field is edited.
+- Discord limit: a choice value is at most 100 characters (the option itself takes 200). A
+  suggestion that would be longer is not shown; the name can still be typed by hand.
+- Not verified: the Discord client itself (editing the field after a choice, the first answer
+  within 3 seconds with a cold cache).
+- Telegram has no autocomplete for arguments: unchanged.
+
 ## Assistant platform plan (agreed in stage 15, built from stage 16)
 - Three layers: REST API (the single data contract) / orchestrator (separate service,
   `app/orchestrator/`, own config.py + constants.py, ONE agent on Pydantic AI) / channels (Discord,

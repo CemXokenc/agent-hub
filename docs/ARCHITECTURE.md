@@ -39,7 +39,7 @@ the database: both talk to the REST API through app/clients/.
 | Schedule, job ids | app/worker.py, app/worker_constants.py |
 | Client of our REST API (bots and website) | app/clients/: api.py (ApiClient, ApiError with status and detail), constants.py (paths, timeout), config.py (BaseClientSettings: API_URL) |
 | Code shared by the bots | app/bots/common/: config.py (BaseBotSettings), constants.py (shared decisions, project links), helpers.py (age_text, parse_guilds, check_class_and_spec, project_links) |
-| Discord bot | app/bots/discord_bot/: bot.py (commands), replies.py (texts), pagination.py, roles.py (role request) |
+| Discord bot | app/bots/discord_bot/: bot.py (commands), replies.py (texts), pagination.py, roles.py (role request), guild_suggestions.py (/rank guild autocomplete) |
 | Telegram bot | app/bots/telegram_bot/: bot.py (start, polling, command menu), handlers.py (commands, page buttons, free-text seam, error handler), args.py (`key=value` arguments), replies.py (HTML pages), pagination.py (reply store + buttons) |
 | Website | app/web/: main.py (create_app, error pages, security headers, /health), wow.py (the four pages), forms.py (query strings), uwf.py (the UWF results view), cache.py (CachedApi: TTL cache of API answers), config.py (SITE_HOST), constants.py, templating.py, templates/, static/ (site.css, htmx.min.js, rank.js) |
 | CLI tools and one-off imports | scripts/ (find_gaps.py: read-only report of characters without fresh data) |
