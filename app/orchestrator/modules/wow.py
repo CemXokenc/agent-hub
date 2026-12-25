@@ -59,6 +59,11 @@ _CLASS_LIST = ", ".join(CLASS_NAMES)
 _RAID_SPELLINGS = "Неруб-ар = nerubar-palace; Андермайн = liberation-of-undermine"
 
 
+# An enum in the schema restricts the model more than a list in prose does. The Python type stays a
+# plain str, so a raid name from a provider that ignores the enum is still understood.
+RaidSlug = Annotated[str, Field(json_schema_extra={"enum": [raid.slug for raid in RAIDS]})]
+
+
 def _raid_slug(text: str) -> str:
     wanted = text.strip().casefold()
     for raid in RAIDS:
@@ -70,7 +75,7 @@ def _raid_slug(text: str) -> str:
 
 def wow_guilds(
     raid: Annotated[
-        str | None,
+        RaidSlug | None,
         Field(
             description=f"Raid slug, omit for the current (latest) raid. Raids: {_RAID_LIST}. "
             f"In Ukrainian: {_RAID_SPELLINGS}"

@@ -8,6 +8,7 @@ from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from app.modules.wow.raids import RAIDS
 from app.orchestrator.agent import (
     NOT_UNDERSTOOD,
     PROMPT_TOO_LONG,
@@ -73,6 +74,16 @@ async def test_every_argument_may_be_null() -> None:
     for offered in fake.calls[0].output_tools:
         for name, schema in offered.parameters_json_schema["properties"].items():
             assert {"type": "null"} in schema.get("anyOf", []), f"{offered.name}.{name}"
+
+
+async def test_the_raid_is_an_enum_of_the_known_slugs() -> None:
+    fake = FakeModel(TextPart("hi"))
+
+    await run_turn(build_agent(fake.model), "hi")
+
+    guilds = next(item for item in fake.calls[0].output_tools if item.name == "wow_guilds")
+    raid = guilds.parameters_json_schema["properties"]["raid"]
+    assert {"type": "string", "enum": [item.slug for item in RAIDS]} in raid["anyOf"]
 
 
 @pytest.mark.parametrize(
