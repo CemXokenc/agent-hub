@@ -7,7 +7,11 @@ from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.paths import BASE_DIR
-from app.orchestrator.constants import DEFAULT_LLM_BASE_URL, DEFAULT_LLM_MODEL
+from app.orchestrator.constants import (
+    DEFAULT_LLM_BACKUP_MODEL,
+    DEFAULT_LLM_BASE_URL,
+    DEFAULT_LLM_MODEL,
+)
 
 
 class OrchestratorSettings(BaseSettings):
@@ -22,3 +26,8 @@ class OrchestratorSettings(BaseSettings):
     llm_base_url: str = Field(default=DEFAULT_LLM_BASE_URL)
     llm_model: str = Field(default=DEFAULT_LLM_MODEL)
     llm_api_key: SecretStr  # a local model accepts any non-empty value
+
+    # Fallbacks, used only while llm_base_url is the default. Without both values: no Cloudflare.
+    cloudflare_account_id: str | None = None
+    cloudflare_api_token: SecretStr | None = None
+    llm_backup_model: str = Field(default=DEFAULT_LLM_BACKUP_MODEL)

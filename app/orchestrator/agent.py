@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from pydantic_ai import Agent, ToolOutput
-from pydantic_ai.exceptions import UnexpectedModelBehavior
+from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
+from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
@@ -21,6 +22,7 @@ from app.orchestrator.constants import (
     MAX_PROMPT_CHARS,
     MODEL_REQUESTS_PER_TURN,
 )
+from app.orchestrator.llm import is_bad_tool_call
 from app.orchestrator.modules import AssistantModule, ToolArgumentError
 from app.orchestrator.modules.wow import WOW_MODULE
 
@@ -55,6 +57,7 @@ class TurnResult:
     outcome: ToolCall | TextReply | Rejected
     input_tokens: int = 0
     output_tokens: int = 0
+    model: str | None = None  # the model that answered
 
 
 def instructions_for(modules: Sequence[AssistantModule]) -> str:
@@ -79,20 +82,28 @@ def build_agent(model: Model, modules: Sequence[AssistantModule] = MODULES) -> A
     )
 
 
-async def run_turn(agent: Agent[None, Any], prompt: str) -> TurnResult:
+async def run_turn(
+    agent: Agent[None, Any], prompt: str, history: Sequence[ModelMessage] = ()
+) -> TurnResult:
     """Errors of the provider (HTTP, timeout) are not caught: the caller decides what to do."""
     prompt = prompt.strip()
     if len(prompt) > MAX_PROMPT_CHARS:
         return TurnResult(Rejected(PROMPT_TOO_LONG))
     try:
         result = await agent.run(
-            prompt, usage_limits=UsageLimits(request_limit=MODEL_REQUESTS_PER_TURN)
+            prompt,
+            message_history=list(history),
+            usage_limits=UsageLimits(request_limit=MODEL_REQUESTS_PER_TURN),
         )
     except ToolArgumentError as error:
         return TurnResult(Rejected(str(error)))
     except UnexpectedModelBehavior:  # arguments of a wrong type, an unknown tool, no answer
         return TurnResult(Rejected(NOT_UNDERSTOOD))
+    except ModelHTTPError as error:
+        if not is_bad_tool_call(error):
+            raise
+        return TurnResult(Rejected(NOT_UNDERSTOOD))
     output = result.output
     outcome = TextReply(output) if isinstance(output, str) else ToolCall(output)
     usage = result.usage
-    return TurnResult(outcome, usage.input_tokens, usage.output_tokens)
+    return TurnResult(outcome, usage.input_tokens, usage.output_tokens, result.response.model_name)

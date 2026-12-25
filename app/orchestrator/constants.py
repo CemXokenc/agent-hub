@@ -1,8 +1,18 @@
 """Constants of the orchestrator."""
 
+from dataclasses import dataclass
+
 # The default provider (OpenAI-compatible). Another one is a change of settings, not of code.
 DEFAULT_LLM_BASE_URL = "https://api.groq.com/openai/v1"
 DEFAULT_LLM_MODEL = "openai/gpt-oss-120b"
+
+# Fallbacks of the default provider, in this order: Cloudflare, then a weaker model of Groq.
+CLOUDFLARE_BASE_URL = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1"
+CLOUDFLARE_MODEL = "@cf/openai/gpt-oss-120b"
+DEFAULT_LLM_BACKUP_MODEL = "openai/gpt-oss-20b"
+
+# The error code of a model that called a tool with arguments outside the schema.
+BAD_TOOL_CALL_CODE = "tool_use_failed"
 
 # Limits of one turn. The free tier counts tokens per minute, so both sides are capped.
 MAX_PROMPT_CHARS = 500
@@ -14,3 +24,27 @@ LLM_HTTP_RETRIES = 1  # transport-level retries of the OpenAI client (429, 5xx)
 
 # The manual eval: a pause between phrases so that the tokens-per-minute limit is not hit.
 EVAL_DELAY_SECONDS = 12.0
+
+# Limits of a user who is not an admin: (window in seconds, messages in it).
+MINUTE_LIMIT = (60, 5)
+DAY_LIMIT = (24 * 60 * 60, 10)  # a sliding 24 hours, not a calendar day
+
+# What the model sees of the conversation.
+HISTORY_TURNS = 3
+# Rows read to find those turns: a failed turn leaves a question without an answer.
+HISTORY_MESSAGES_FETCHED = 12
+
+# A login code is 22 characters; this only stops absurd input.
+LOGIN_CODE_MAX_LENGTH = 100
+
+
+# The only guild that has a tournament. Same decision as TOURNAMENT_GUILD of the bots and the
+# website (a test fails when they drift).
+@dataclass(frozen=True)
+class TournamentGuild:
+    region: str
+    realm: str
+    name: str
+
+
+TOURNAMENT_GUILD = TournamentGuild(region="eu", realm="howling-fjord", name="Фортеця")
