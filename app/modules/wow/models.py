@@ -32,7 +32,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.database import Base, TimestampMixin
+from app.core.database import Base, TimestampMixin, allowed_values
 from app.modules.wow.constants import (
     BOSS_NAME_MAX_LENGTH,
     CHARACTER_NAME_MAX_LENGTH,
@@ -58,13 +58,6 @@ from app.modules.wow.constants import (
 from app.modules.wow.game_versions import DEFAULT_VERSION, GameVersion
 from app.modules.wow.raids import RaidDifficulty
 from app.modules.wow.regions import Region
-
-
-def _allowed_values(column: str, values: type[StrEnum]) -> CheckConstraint:
-    """CHECK (column IN (...)), named ck_<table>_<column>_allowed."""
-    allowed = ", ".join(f"'{member.value}'" for member in values)
-    return CheckConstraint(f"{column} IN ({allowed})", name=f"{column}_allowed")
-
 
 # Converts whatever is written to realm_slug into a slug ("Tarren Mill" -> "tarren-mill"), even
 # for manual SQL. It is the database twin of utils.normalize_realm_slug.
@@ -94,8 +87,8 @@ def _normalize_realm_slug_on_write(table: Table) -> None:
 class Guild(TimestampMixin, Base):
     __tablename__ = "guilds"
     __table_args__ = (
-        _allowed_values("game_version", GameVersion),
-        _allowed_values("region", Region),
+        allowed_values("game_version", GameVersion),
+        allowed_values("region", Region),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -129,8 +122,8 @@ Index(
 class Character(TimestampMixin, Base):
     __tablename__ = "characters"
     __table_args__ = (
-        _allowed_values("game_version", GameVersion),
-        _allowed_values("region", Region),
+        allowed_values("game_version", GameVersion),
+        allowed_values("region", Region),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -183,7 +176,7 @@ class Season(Base):
 
     __tablename__ = "seasons"
     __table_args__ = (
-        _allowed_values("game_version", GameVersion),
+        allowed_values("game_version", GameVersion),
         UniqueConstraint("game_version", "slug"),
     )
 
@@ -202,7 +195,7 @@ class SeasonCutoff(Base):
     """
 
     __tablename__ = "season_cutoffs"
-    __table_args__ = (_allowed_values("region", Region),)
+    __table_args__ = (allowed_values("region", Region),)
 
     season_id: Mapped[int] = mapped_column(
         ForeignKey("seasons.id", ondelete="CASCADE"), primary_key=True
@@ -321,7 +314,7 @@ class GuildRaidProgress(Base):
 
     __tablename__ = "guild_raid_progress"
     __table_args__ = (
-        _allowed_values("difficulty", RaidDifficulty),
+        allowed_values("difficulty", RaidDifficulty),
         CheckConstraint(
             "bosses_killed >= 0 AND bosses_killed <= bosses_total", name="bosses_valid"
         ),
@@ -356,7 +349,7 @@ class UwfSeason(Base):
     """
 
     __tablename__ = "uwf_seasons"
-    __table_args__ = (_allowed_values("game_version", GameVersion),)
+    __table_args__ = (allowed_values("game_version", GameVersion),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     game_version: Mapped[str] = mapped_column(String(GAME_VERSION_MAX_LENGTH))
@@ -382,7 +375,7 @@ class UwfKill(TimestampMixin, Base):
     """
 
     __tablename__ = "uwf_kills"
-    __table_args__ = (_allowed_values("region", Region),)
+    __table_args__ = (allowed_values("region", Region),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     season_id: Mapped[int] = mapped_column(ForeignKey("uwf_seasons.id", ondelete="RESTRICT"))
