@@ -609,6 +609,12 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   Fixed after it (eval NOT rerun): arguments with a default accept null (Groq rejected the whole
   call, HTTP 400), Ukrainian raid spellings in the description ("Андермайн" became an invented
   "Undermaiden"), a role only when the user names it.
+- Second eval: 19/21 (null error gone). The Ukrainian hint did not help "Андермайн", so `raid` is
+  now an enum in the schema (not yet run on the real model).
+  Known limitation, not tuned on purpose: "ретри паладіни" may lose the spec (all paladins).
+- For step 3: a value outside the schema makes Groq answer HTTP 400 `tool_use_failed`
+  (`ModelHTTPError`). It is the model's mistake, not an outage: show `NOT_UNDERSTOOD` and decide
+  there whether the fallback model should try.
 - For step 5: set `PYDANTIC_AI_NO_VERSION_CHECK=1` (the library otherwise checks for updates).
 - For step 3: the tournament guild is a constant of the bots and the site, the orchestrator has no
   copy yet (it must not import `app.bots`). `wow_guilds` checks raids against `raids.py`.
