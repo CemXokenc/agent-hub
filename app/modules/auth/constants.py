@@ -9,7 +9,12 @@ KEY_RANDOM_BYTES = 32
 # The first characters of a key are stored in clear text, to tell keys apart (`api_keys.prefix`).
 VISIBLE_LENGTH = 11
 
+# A one-time login code of the web chat: LOGIN_CODE_RANDOM_BYTES random bytes (128 bits, 22
+# url-safe base64 characters), valid for LOGIN_CODE_TTL_MINUTES.
+LOGIN_CODE_RANDOM_BYTES = 16
+LOGIN_CODE_TTL_MINUTES = 10
+
 # Lengths of the columns.
 USER_NAME_MAX_LENGTH = 50
 KEY_PREFIX_MAX_LENGTH = 16
-KEY_HASH_LENGTH = 64  # SHA-256 as hex
+KEY_HASH_LENGTH = 64  # SHA-256 as hex (keys, login codes and session tokens)

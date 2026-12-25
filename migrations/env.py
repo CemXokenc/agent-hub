@@ -19,6 +19,7 @@ from app.core.database import Base
 
 # IMPORTANT: every new model module must be imported here, otherwise Alembic cannot "see" it
 # and autogenerate will not create a table for it. When you add a module, add a line.
+from app.modules.assistant import models as assistant_models  # noqa: F401
 from app.modules.auth import models as auth_models  # noqa: F401
 from app.modules.wow import models as wow_models  # noqa: F401
 

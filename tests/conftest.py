@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+import app.modules.assistant.models as assistant_models  # noqa: F401
 import app.modules.auth.models as auth_models  # noqa: F401
 import app.modules.wow.models as wow_models  # noqa: F401  (importing registers tables in Base.metadata)
 from app.core.config import settings

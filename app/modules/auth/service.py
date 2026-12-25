@@ -1,14 +1,21 @@
-"""Creating, checking and revoking API keys. Does not commit (the caller owns the transaction)."""
+"""API keys and login codes of the web chat. Does not commit (the caller owns the transaction)."""
 
 import hashlib
 import secrets
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.auth.constants import KEY_PREFIX, KEY_RANDOM_BYTES, VISIBLE_LENGTH
-from app.modules.auth.models import ApiKey, User
+from app.modules.auth.constants import (
+    KEY_PREFIX,
+    KEY_RANDOM_BYTES,
+    LOGIN_CODE_RANDOM_BYTES,
+    LOGIN_CODE_TTL_MINUTES,
+    USER_NAME_MAX_LENGTH,
+    VISIBLE_LENGTH,
+)
+from app.modules.auth.models import ApiKey, LoginCode, User
 
 
 def hash_key(key: str) -> str:
@@ -17,13 +24,18 @@ def hash_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
-async def create_api_key(session: AsyncSession, user_name: str) -> str:
-    """Issue a key, creating the user if needed. The returned key cannot be shown again."""
-    user = await session.scalar(select(User).where(User.name == user_name))
+async def _get_or_create_user(session: AsyncSession, name: str) -> User:
+    user = await session.scalar(select(User).where(User.name == name))
     if user is None:
-        user = User(name=user_name)
+        user = User(name=name)
         session.add(user)
         await session.flush()
+    return user
+
+
+async def create_api_key(session: AsyncSession, user_name: str) -> str:
+    """Issue a key, creating the user if needed. The returned key cannot be shown again."""
+    user = await _get_or_create_user(session, user_name)
     key = KEY_PREFIX + secrets.token_urlsafe(KEY_RANDOM_BYTES)
     session.add(ApiKey(user_id=user.id, prefix=key[:VISIBLE_LENGTH], key_hash=hash_key(key)))
     await session.flush()
@@ -60,3 +72,25 @@ async def revoke_api_key(session: AsyncSession, prefix: str) -> int:
         key.revoked_at = datetime.now(UTC)
         count += 1
     return count
+
+
+async def create_login_code(session: AsyncSession, user_name: str, *, admin: bool = False) -> str:
+    """Issue a one-time login code, creating the user if needed.
+
+    `admin=True` makes the user an admin; `False` leaves the flag as it is. Raises ValueError
+    for a name that cannot be stored and for a blocked user.
+    """
+    name = user_name.strip()
+    if not 0 < len(name) <= USER_NAME_MAX_LENGTH:
+        raise ValueError(f"The name must be 1-{USER_NAME_MAX_LENGTH} characters long")
+    user = await _get_or_create_user(session, name)
+    if not user.is_active:
+        raise ValueError(f"The user {name} is blocked")
+    if admin:
+        user.is_admin = True
+    code = secrets.token_urlsafe(LOGIN_CODE_RANDOM_BYTES)
+    expires_at = datetime.now(UTC) + timedelta(minutes=LOGIN_CODE_TTL_MINUTES)
+    # The same fast hash as for API keys: the code is random, not chosen by a person.
+    session.add(LoginCode(user_id=user.id, code_hash=hash_key(code), expires_at=expires_at))
+    await session.flush()
+    return code
