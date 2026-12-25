@@ -30,6 +30,8 @@ MODULES: tuple[AssistantModule, ...] = (WOW_MODULE,)
 
 BASE_INSTRUCTIONS = """You are a personal assistant. The user writes in Ukrainian or English.
 If a tool fits the message, call exactly one tool. Set only the arguments the user asked for.
+If the message refines your previous call (e.g. "only tanks"), call the tool again with all the
+earlier arguments and the change; a new question starts without them.
 If no tool fits, or you cannot tell what is asked, answer briefly in the user's language.
 In a text answer never state game data (rankings, results, numbers): you do not know it."""
 
