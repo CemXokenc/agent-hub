@@ -63,6 +63,7 @@ on top)
 
 **/rank** - Mythic+ ranking of the characters we track.
 - `guilds`: `all`, or names separated by commas (`none` adds characters without a guild)
+- Several guilds: pick a suggestion, click the `guilds` field again, type `,` and the next name
 - `class`, `spec`: only this class / specialization (the spec needs the class)
 - `role`: sort by the overall, DPS, healer or tank rating
 - {TOP_MARKER} marks the players whose overall rating is in the top 0.1% of their region

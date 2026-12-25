@@ -211,7 +211,10 @@ def _register_commands(tree: app_commands.CommandTree, api: ApiClient) -> None:
 
     @tree.command(name="rank", description="Mythic+ ranking of the characters we track")
     @app_commands.describe(
-        guilds="all, or guild names separated by commas (none: characters without a guild)",
+        guilds=(
+            "all, or names with commas (none: no guild). "
+            'More: pick, click the field again, type ","'
+        ),
         class_name="Only this class",
         spec="Only this specialization (choose the class first)",
         role="Sort by this rating (ignored when a spec is chosen)",
