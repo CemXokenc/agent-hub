@@ -625,7 +625,7 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   to the VM's `.env` together (deploy.sh requires every variable of that file). The dependency is
   already in the prod image. All runtime dependencies resolve to aarch64 wheels (dry run).
 
-### Step 2: database (BUILT 2026-12-25, waiting for the owner's check)
+### Step 2: database (DONE, checked and committed by the owner, 2026-12-25)
 - Migration `07c6e4dc0c64` (autogenerate, nothing added by hand): `users.is_admin`, `login_codes`,
   `web_sessions`, `conversations`, `messages`. CHECKs: channel (`web`, `discord`, `telegram`), role
   (`user`, `assistant`), `tokens >= 0`, `tool_args` only with `tool_name`. `tool_args` uses
@@ -635,6 +635,8 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   codes stay valid until they expire. A name shared with an API key is the same user.
 - `scripts.invite <name> [--admin]`. Using a code and sessions (30 days) are step 3.
 - `allowed_values` (the CHECK helper) moved from wow/models.py to `core/database.py`.
+- Owner (Windows, local database): upgrade, `alembic check`, ruff, mypy, 584 tests, `scripts.invite`.
+  Production after the push: not checked yet.
 - Verified in the sandbox: ruff, mypy, 584 tests on a real Postgres 16, upgrade / downgrade /
   upgrade over an existing user, `alembic check` clean.
 
