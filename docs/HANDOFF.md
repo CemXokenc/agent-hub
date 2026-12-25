@@ -610,7 +610,9 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   call, HTTP 400), Ukrainian raid spellings in the description ("Андермайн" became an invented
   "Undermaiden"), a role only when the user names it.
 - Second eval: 19/21 (null error gone). The Ukrainian hint did not help "Андермайн", so `raid` is
-  now an enum in the schema (not yet run on the real model).
+  now an enum in the schema; the first 3 phrases then passed on 120b, "Андермайн" among them.
+- gpt-oss-20b: 18/21, and its mistakes are SILENT wrong answers: another raid for "Андермайн" (the
+  enum makes it pick a valid slug), an invented guild "Retrievers", a lost expansion filter.
   Known limitation, not tuned on purpose: "ретри паладіни" may lose the spec (all paladins).
 - For step 3: a value outside the schema makes Groq answer HTTP 400 `tool_use_failed`
   (`ModelHTTPError`). It is the model's mistake, not an outage: show `NOT_UNDERSTOOD` and decide
@@ -643,14 +645,20 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   call, no data) -> `ApiClient` -> save -> return the reply type and data.
 - Limits for a user: 5 requests a minute and 10 a day, counted in `messages`. An admin has none of
   our limits (the Groq quota of 100 a day is shared by everybody).
-- `FallbackModel` to Cloudflare on a provider error; without its key only Groq. With a fallback,
-  no HTTP retries to Groq. No separate tool-call cap.
+- `FallbackModel` on a provider error: Groq gpt-oss-120b -> Cloudflare -> Groq gpt-oss-20b (last,
+  as the weakest; same Groq key, its own quota). A link without its key is skipped. With a
+  fallback, no HTTP retries. No separate tool-call cap. Cloudflare is not evaluated yet: run the
+  eval on it. Everything exhausted = "the limit for today is over"; `/wow/...` and the bot commands
+  need no model.
+- Groq free plan (docs, 2026-12-25): each model 10 RPM, 100 RPD, 8K TPM, 200K TPD, counted per
+  organization. The real numbers are on console.groq.com/settings/limits.
 
 **Step 4, web**
 - `/login`; the session token in an `HttpOnly`, `SameSite=Strict` cookie (`Secure` in production).
   `/` is the chat for a logged-in user, else the current home page with a link to log in.
 - "What I can do": example phrases; a click only fills the field.
 - The tables of the `/wow/...` pages move into shared macros (no change of the look).
+- The answer says what was understood (raid, class, guild, expansion): a wrong pick is visible.
 - The history on screen lasts until a reload; then a new conversation. htmx appends the answers.
 - A plain HTML form parsed with `parse_qs` (no python-multipart). CSRF: SameSite=Strict + an
   `Origin` check on every POST.
@@ -821,6 +829,6 @@ before the API is hosted.
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
-16. Assistant platform (plan above): 16a step 1 done (rerun the eval once), NEXT is step 2; then 16b.
+16. Assistant platform (plan above): 16a step 1 done, NEXT is step 2; then 16b.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.
