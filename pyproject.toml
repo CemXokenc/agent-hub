@@ -13,6 +13,7 @@ dependencies = [
     "fastapi>=0.167.0",
     "httpx>=0.29.0",
     "jinja2>=3.1.6",
+    "pydantic-ai-slim[openai]>=2.84.0",
     "pydantic-settings>=2.16.4",
     "sqlalchemy[asyncio]>=2.1.10",
     "uvicorn[standard]>=0.56.0",
@@ -46,6 +47,9 @@ select = ["E", "W", "F", "I", "UP", "B", "SIM", "ASYNC", "RUF"]
 [tool.ruff.lint.per-file-ignores]
 # The bot talks to people in Ukrainian; RUF001 takes Cyrillic letters for look-alikes of Latin ones.
 "app/bots/**" = ["RUF001"]
+# Ukrainian phrases a user would type to the assistant.
+"scripts/eval_cases.py" = ["RUF001"]
+"tests/orchestrator/**" = ["RUF001"]
 
 [tool.mypy]
 python_version = "3.12"
