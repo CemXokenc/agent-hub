@@ -1,0 +1,57 @@
+"""A request of a WoW tool -> the data from our REST API.
+
+Separate from wow.py on purpose: the tools only describe what is asked, this module fetches it.
+"""
+
+from app.clients.api import ApiClient
+from app.modules.wow.constants import API_MAX_LIMIT, RANKING_DEFAULT_LIMIT
+from app.modules.wow.game_versions import DEFAULT_VERSION
+from app.modules.wow.schemas import (
+    RaidProgressRead,
+    RankingRead,
+    TournamentRead,
+    UwfKillRead,
+)
+from app.orchestrator.constants import TOURNAMENT_GUILD
+from app.orchestrator.modules.wow import (
+    GuildsRequest,
+    RankRequest,
+    TournamentRequest,
+    UwfRequest,
+    WowRequest,
+)
+
+WowData = RaidProgressRead | RankingRead | TournamentRead | list[UwfKillRead]
+
+TOOL_NAMES: dict[type[WowRequest], str] = {
+    GuildsRequest: "wow_guilds",
+    RankRequest: "wow_rank",
+    TournamentRequest: "wow_tournament",
+    UwfRequest: "wow_uwf",
+}
+
+
+async def fetch(api: ApiClient, request: WowRequest) -> WowData:
+    """Raises ApiError."""
+    match request:
+        case GuildsRequest():
+            return await api.raid_progress(raid=request.raid, limit=API_MAX_LIMIT)
+        case RankRequest():
+            return await api.ranking(
+                guilds=request.guilds,
+                guildless=request.guildless,
+                class_names=request.class_names,
+                specs=request.specs,
+                roles=request.roles,
+                limit=RANKING_DEFAULT_LIMIT,
+            )
+        case TournamentRequest():
+            return await api.tournament(
+                region=TOURNAMENT_GUILD.region,
+                realm=TOURNAMENT_GUILD.realm,
+                guild=TOURNAMENT_GUILD.name,
+                tournament_format=request.tournament_format,
+            )
+        case UwfRequest():
+            # The whole history: the view, expansion and season are applied by whoever renders.
+            return await api.uwf_kills(game_version=DEFAULT_VERSION.value)
