@@ -481,9 +481,8 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
   returned, where pulls and world rank come from. Its own chat.
 - /rank checkbox filters (API + site): see "/rank multi-select". The bots keep one class / spec /
   role (owner's choice).
-- /rank filter, guilds: no free text. A list to pick from by click, filtered while typing
-  (JavaScript) and browsable without typing; sorted by the guilds' raid progress; 5 visible at a
-  time. To settle: which raid's progress sorts it, where guilds without progress go, the bots.
+- /rank guild filter: DONE on the site (autocomplete with chips) and in Discord (see "Discord
+  /rank guild autocomplete").
 - Help texts: DONE for both bots. Open: the same line in the site footer (not decided); when the
   agent exists (stage 16), explain how to use the bot without commands.
 
@@ -545,7 +544,9 @@ Postgres publishes no port. An SSH tunnel to the container IP works from the hos
 (`docker inspect` of `docker compose ps -q postgres`; the IP can change when the container is
 recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
 
-## Discord /rank guild autocomplete (BUILT, waiting for the owner's check on a live server)
+## Discord /rank guild autocomplete (DONE: checked by the owner, on production)
+- Discord has no multi-select for a text option: after a choice the user returns to the field and
+  types `,`. The option description and /help say so.
 - Suggestions for the last name of the comma-separated `guilds` line; a choice replaces the whole
   line. Same order as the site (`guild_options.py`), `none` first, chosen names left out.
   Code: `app/bots/discord_bot/guild_suggestions.py`; the list is cached for 5 minutes.
@@ -553,8 +554,6 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   text if the field is edited.
 - Discord limit: a choice value is at most 100 characters (the option itself takes 200). A
   suggestion that would be longer is not shown; the name can still be typed by hand.
-- Not verified: the Discord client itself (editing the field after a choice, the first answer
-  within 3 seconds with a cold cache).
 - Telegram has no autocomplete for arguments: unchanged.
 
 ## Assistant platform plan (agreed in stage 15, built from stage 16)
