@@ -176,6 +176,7 @@ async def test_rank_and_tournament_options_are_named_for_the_user() -> None:
         "Tank / Healer / Melee DPS / Ranged DPS",
     ]
     assert rank_options["spec"].autocomplete
+    assert rank_options["guilds"].autocomplete
 
 
 async def test_raid_suggestions_name_the_newest_raid_first() -> None:
@@ -198,6 +199,44 @@ async def test_raid_suggestions_name_the_newest_raid_first() -> None:
         ("Old Raid", "old-raid"),
     ]
     assert [c.value for c in filtered] == ["old-raid"]
+
+
+@pytest.mark.parametrize(("status", "expected"), [(200, ["Alpha, none", "Alpha, Beta"]), (500, [])])
+async def test_guild_suggestions_of_rank(status: int, expected: list[str]) -> None:
+    guild = {
+        "id": 1,
+        "region": "eu",
+        "realm_slug": "tarren-mill",
+        "realm_name": "Tarren Mill",
+        "name": "Beta",
+        "game_version": "retail",
+        "is_tracked": True,
+        "last_synced_at": None,
+        "created_at": "2026-12-01T00:00:00Z",
+        "updated_at": "2026-12-01T00:00:00Z",
+    }
+    ranking = {
+        "raid": {"slug": "raid", "name": "The Raid", "is_current": True},
+        "total": 0,
+        "updated_at": None,
+        "entries": [],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body: object = [guild] if request.url.path.endswith("/guilds") else ranking
+        return httpx.Response(status, json=body)
+
+    bot = make_bot()
+    bot.http_client._transport = httpx.MockTransport(handler)
+    try:
+        command: Any = bot.tree.get_command("rank")
+        autocomplete = command._params["guilds"].autocomplete
+        choices = await autocomplete(MagicMock(), "Alpha, ")
+    finally:
+        await bot.close()
+
+    assert [c.value for c in choices] == expected
+    assert [c.name for c in choices] == expected
 
 
 async def test_guilds_shows_everybody_by_default() -> None:

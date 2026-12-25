@@ -25,6 +25,7 @@ from app.bots.discord_bot.constants import (
     RULES_URL,
     SPEC_OPTION_MAX_LENGTH,
 )
+from app.bots.discord_bot.guild_suggestions import GuildOptionsCache, guild_suggestions
 from app.bots.discord_bot.pagination import Paginator, build_embed, build_embeds
 from app.bots.discord_bot.replies import (
     HELP_TEXT,
@@ -151,6 +152,8 @@ def spec_choices(class_name: str | None, current: str) -> list[app_commands.Choi
 
 
 def _register_commands(tree: app_commands.CommandTree, api: ApiClient) -> None:
+    guild_list = GuildOptionsCache(api)
+
     @tree.command(name="guilds", description="Raid progress ranking of our guilds")
     @app_commands.describe(
         raid="Which raid (default: the current one)",
@@ -232,6 +235,21 @@ def _register_commands(tree: app_commands.CommandTree, api: ApiClient) -> None:
                 role=role,
             ),
         )
+
+    @rank.autocomplete("guilds")
+    async def guild_names(
+        interaction: discord.Interaction, current: str
+    ) -> list[app_commands.Choice[str]]:
+        try:
+            options = await guild_list.get()
+        except ApiError:
+            logger.warning("No guild suggestions: the API request failed")
+            return []
+        # The name equals the value: the client may let the user edit what is shown.
+        return [
+            app_commands.Choice(name=value, value=value)
+            for value in guild_suggestions(current, options)
+        ]
 
     @rank.autocomplete("spec")
     async def specs(

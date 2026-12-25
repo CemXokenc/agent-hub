@@ -48,9 +48,14 @@ FIRST_LAST_MIN_PAGES = 4
 
 # Discord: at most this many suggestions of an autocomplete.
 AUTOCOMPLETE_LIMIT = 25
+# Discord: the name and the value of one suggestion hold at most this many characters.
+CHOICE_MAX_LENGTH = 100
 
 # /rank
 GUILDS_TEXT_MAX_LENGTH = 200
+# How long the guild list of the autocomplete is kept (the progress changes every 20 minutes
+# at most).
+GUILD_OPTIONS_TTL_SECONDS = 300
 
 # Shown when the API does not answer (a command or a page button).
 API_DOWN = "Could not get the data. Please try again later."
