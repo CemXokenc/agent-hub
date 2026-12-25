@@ -22,7 +22,7 @@ the database: both talk to the REST API through app/clients/.
 | Rules of the public API (read-only, rate limit) | app/core/public_api.py, constants.py; deploy/Caddyfile |
 | raider.io client, rate limit, retries | app/integrations/ (raider_io.py, resilience.py) |
 | API keys for write endpoints; login codes and web sessions of the chat | app/modules/auth/ |
-| Stored conversations and messages of the assistant (tables only so far) | app/modules/assistant/ |
+| Stored conversations and messages of the assistant | app/modules/assistant/ (models.py, service.py) |
 | Tables, DB trigger for realm slugs | app/modules/wow/models.py |
 | API shapes and input validation | app/modules/wow/schemas.py |
 | HTTP endpoints | app/modules/wow/router.py |
@@ -37,7 +37,8 @@ the database: both talk to the REST API through app/clients/.
 | Realm slugs and display names | app/modules/wow/utils.py, realms.py |
 | Regions, game versions | app/modules/wow/regions.py, game_versions.py |
 | Constants (one `constants.py` per package) | app/modules/wow/ (also column lengths), app/modules/auth/, app/modules/assistant/, app/integrations/, app/clients/, app/bots/common/, app/bots/discord_bot/, app/web/ |
-| Assistant: agent, model, modules and their tools (no database; not deployed yet) | app/orchestrator/: agent.py (run_turn), llm.py, config.py, constants.py, modules/ (wow.py); manual eval scripts/eval_agent.py + eval_cases.py |
+| Assistant: agent, models with fallback, tools (not deployed yet) | app/orchestrator/: agent.py (run_turn), llm.py, config.py, constants.py, modules/ (wow.py: tools; wow_data.py: request -> API); manual eval scripts/eval_agent.py + eval_cases.py |
+| Assistant service: login, chat turn, limits, history | app/orchestrator/: main.py, router.py, schemas.py, chat.py (use cases, commit), history.py |
 | Schedule, job ids | app/worker.py, app/worker_constants.py |
 | Client of our REST API (bots and website) | app/clients/: api.py (ApiClient, ApiError with status and detail), constants.py (paths, timeout), config.py (BaseClientSettings: API_URL) |
 | Code shared by the bots | app/bots/common/: config.py (BaseBotSettings), constants.py (shared decisions, project links), helpers.py (age_text, parse_guilds, check_class_and_spec, project_links) |
@@ -75,7 +76,9 @@ the database: both talk to the REST API through app/clients/.
 - Long lists: the API pages them (`limit`/`offset`). The bots fetch a `/rank` page on each click
   (`Reply.load_page`); the page size (`RANKING_DEFAULT_LIMIT`) must not exceed the bots' MAX_LINES.
 - Orchestrator: one model call per turn (tools are output functions and only return a request, no
-  retries). It imports no database and no app.bots (a test checks it). Tool docstrings and argument
+  retries). The agent core (agent, llm, config, history, modules) imports no database and the
+  orchestrator never imports app.bots; only its service (main, router, chat) uses the database
+  (auth and assistant tables). WoW data comes through ApiClient only. Tool docstrings and argument
   descriptions are a part of the prompt: keep them short.
 - Tests need a real Postgres (<db>_test); raider.io is faked with httpx.MockTransport.
 - Production: ONE image for api, worker, migrate, the bots and the site; the worker is ONE container;

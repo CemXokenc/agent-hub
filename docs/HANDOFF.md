@@ -1,4 +1,4 @@
-# Handoff (stage 16a, steps 1-2 done; the site is public since 2026-12-22)
+# Handoff (stage 16a, steps 1-3 done; the site is public since 2026-12-22)
 
 ## Goal
 1. UA WoW community platform: guilds and characters from raider.io (M+ scores, raid progress, UWF
@@ -687,6 +687,37 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
 - Order: new variables into the VM's `.env` BEFORE the push -> deploy -> enable `assistant` and set
   `ORCHESTRATOR_URL` -> `scripts.invite <name> --admin`. DEPLOY.md: keys, on, codes, off.
 
+### Step 3: service (BUILT, waiting for the owner's check)
+- Run: `uv run uvicorn app.orchestrator.main:app --port 8002` (needs the database, the running
+  REST API at `API_URL`, `ORCHESTRATOR_LLM_API_KEY`). No new dependency, no migration.
+- Files: `app/orchestrator/` main.py, router.py, schemas.py, chat.py (use cases, they commit),
+  history.py, modules/wow_data.py (request -> ApiClient); `app/modules/assistant/service.py`;
+  codes and sessions in `app/modules/auth/service.py`.
+- `POST /login` `{code}` -> `{token}`; the token goes in `Authorization: Bearer`. `POST /logout`
+  (204 always). `POST /chat` `{message, conversation_id?}` -> `{conversation_id, kind, text, tool,
+  args, data}`, `kind` = `tool` | `text` | `rejected`. Errors (`detail` is a sentence): 401, 404
+  (not your conversation), 422, 429 (your limit, or every model answered 429), 503 (no model),
+  502 (our API failed). `channel` is always `web` (16b will pass others).
+- UWF: `data` is the WHOLE history; step 4 applies `args` (view, expansion, season).
+- Limits (not for admins): 5 in a minute, 10 in a sliding 24 h. The question is committed before
+  the model call, under a lock on the `users` row, so a failed turn counts too.
+- Fallback: Groq 120b -> Cloudflare -> Groq 20b, no HTTP retries. BOTH fallbacks only while
+  `ORCHESTRATOR_LLM_BASE_URL` is the default (another URL, e.g. Ollama, never reaches a cloud).
+  `tool_use_failed` does NOT fall back: the user gets `NOT_UNDERSTOOD`.
+- New variables (in `.env.example` only): `ORCHESTRATOR_CLOUDFLARE_ACCOUNT_ID`,
+  `ORCHESTRATOR_CLOUDFLARE_API_TOKEN`, `ORCHESTRATOR_LLM_BACKUP_MODEL`. Step 5 adds them to
+  `deploy/env.prod.example` and the VM.
+- History: the last 3 finished turns; a tool turn is `(Shown to the user: <tool> {args})`.
+- Failed turns keep no token count.
+- For step 4: the worst case of a turn is about 90 s (3 models x 30 s) plus our API, so the site
+  needs a longer timeout than `API_TIMEOUT_SECONDS`.
+- Verified in the sandbox: ruff, mypy, 618 tests on a real Postgres 16, `alembic check` clean, a
+  smoke run of the three processes with a FAKE model server.
+- NOT verified: real Groq and Cloudflare (URL, model name, tool calls, the status of an exhausted
+  Cloudflare quota is assumed to be 429), the real shape of Groq's `tool_use_failed`, and whether
+  a model imitates the history summary in text instead of calling the tool. The eval runs without
+  history; to run it on Cloudflare set `ORCHESTRATOR_LLM_*` to Cloudflare for that run.
+
 ### Steps of 16a (one chat each)
 1. Agent + 4 tools, no database, no HTTP: fake-model tests, manual eval script (~20 phrases).
 2. Database: login codes, sessions, conversations, messages, migration, invite script.
@@ -844,6 +875,6 @@ before the API is hosted.
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
-16. Assistant platform (plan above): 16a steps 1-2 done, NEXT is step 3; then 16b.
+16. Assistant platform (plan above): 16a steps 1-3 done, NEXT is step 4 (web); then 16b.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.
