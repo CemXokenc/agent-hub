@@ -687,7 +687,7 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
 - Order: new variables into the VM's `.env` BEFORE the push -> deploy -> enable `assistant` and set
   `ORCHESTRATOR_URL` -> `scripts.invite <name> --admin`. DEPLOY.md: keys, on, codes, off.
 
-### Step 3: service (BUILT, waiting for the owner's check)
+### Step 3: service (DONE, checked by the owner on real Groq and pushed)
 - Run: `uv run uvicorn app.orchestrator.main:app --port 8002` (needs the database, the running
   REST API at `API_URL`, `ORCHESTRATOR_LLM_API_KEY`). No new dependency, no migration.
 - Files: `app/orchestrator/` main.py, router.py, schemas.py, chat.py (use cases, they commit),
@@ -709,14 +709,19 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   `deploy/env.prod.example` and the VM.
 - History: the last 3 finished turns; a tool turn is `(Shown to the user: <tool> {args})`.
 - Failed turns keep no token count.
+- First live check on Groq (owner): tools are called, but a follow-up dropped the earlier filter
+  ("топ воїнів" then "і тільки танків" lost the class). A sentence about refinements was added to
+  `BASE_INSTRUCTIONS`; confirmed on live Groq (the class is kept by "only tanks", a new question
+  drops the old filters). The eval was not rerun after this change of the instructions.
+- In the Windows console Cyrillic input is echoed as `?`; the stored text is intact.
 - For step 4: the worst case of a turn is about 90 s (3 models x 30 s) plus our API, so the site
   needs a longer timeout than `API_TIMEOUT_SECONDS`.
 - Verified in the sandbox: ruff, mypy, 618 tests on a real Postgres 16, `alembic check` clean, a
   smoke run of the three processes with a FAKE model server.
-- NOT verified: real Groq and Cloudflare (URL, model name, tool calls, the status of an exhausted
-  Cloudflare quota is assumed to be 429), the real shape of Groq's `tool_use_failed`, and whether
-  a model imitates the history summary in text instead of calling the tool. The eval runs without
-  history; to run it on Cloudflare set `ORCHESTRATOR_LLM_*` to Cloudflare for that run.
+- NOT verified: real Cloudflare (URL, model name, tool calls; the status of an exhausted quota is
+  assumed to be 429), the fallback between real providers, the real shape of Groq's
+  `tool_use_failed`. No imitation of the history summary was seen in the short live check. The eval
+  runs without history; to run it on Cloudflare set `ORCHESTRATOR_LLM_*` to Cloudflare for that run.
 
 ### Steps of 16a (one chat each)
 1. Agent + 4 tools, no database, no HTTP: fake-model tests, manual eval script (~20 phrases).
