@@ -338,8 +338,8 @@ the owner, 2026-12-22).
 says "Powered by Нехай Щастить" (`SITE_URL`, `POWERED_BY` in `bots/common/constants.py`; a new
 domain needs a code change).
 - ONE site, three parts: the REST API; data pages (15c, public, no login); the chat with the agent
-  (16a, a page of the same site, login). Whether the chat stays in the same app is revisited at
-  the start of 16a (private modules may call for a separate app under the same domain).
+  (16a, a page of the same site, login). Decided at the start of 16a: the chat
+  stays in `app/web` (see "Assistant platform plan").
 - The platform is called **agent-hub**. The site name is `SITE_NAME` in `app/web/constants.py`, the
   address is `SITE_HOST` in `.env` (empty = a local run). The bots keep their `UAWOWRANKING_*` names.
 - URLs: `/` (the platform + a WoW card), `/wow/guilds`, `/wow/rank`, `/wow/tournament`, `/wow/uwf`,
@@ -481,8 +481,9 @@ spec). NOT verified: htmx in a real browser, how it LOOKS (colours, the 2x2 layo
   returned, where pulls and world rank come from. Its own chat.
 - /rank checkbox filters (API + site): see "/rank multi-select". The bots keep one class / spec /
   role (owner's choice).
-- /rank guild filter: DONE on the site (autocomplete with chips) and in Discord (see "Discord
-  /rank guild autocomplete").
+- /rank filter, guilds: no free text. A list to pick from by click, filtered while typing
+  (JavaScript) and browsable without typing; sorted by the guilds' raid progress; 5 visible at a
+  time. To settle: which raid's progress sorts it, where guilds without progress go, the bots.
 - Help texts: DONE for both bots. Open: the same line in the site footer (not decided); when the
   agent exists (stage 16), explain how to use the bot without commands.
 
@@ -544,9 +545,7 @@ Postgres publishes no port. An SSH tunnel to the container IP works from the hos
 (`docker inspect` of `docker compose ps -q postgres`; the IP can change when the container is
 recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
 
-## Discord /rank guild autocomplete (DONE: checked by the owner, on production)
-- Discord has no multi-select for a text option: after a choice the user returns to the field and
-  types `,`. The option description and /help say so.
+## Discord /rank guild autocomplete (BUILT, waiting for the owner's check on a live server)
 - Suggestions for the last name of the comma-separated `guilds` line; a choice replaces the whole
   line. Same order as the site (`guild_options.py`), `none` first, chosen names left out.
   Code: `app/bots/discord_bot/guild_suggestions.py`; the list is cached for 5 minutes.
@@ -554,9 +553,11 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   text if the field is edited.
 - Discord limit: a choice value is at most 100 characters (the option itself takes 200). A
   suggestion that would be longer is not shown; the name can still be typed by hand.
+- Not verified: the Discord client itself (editing the field after a choice, the first answer
+  within 3 seconds with a cold cache).
 - Telegram has no autocomplete for arguments: unchanged.
 
-## Assistant platform plan (agreed in stage 15, built from stage 16)
+## Assistant platform plan (agreed in stage 15, refined and approved at the start of 16a, 2026-12-25)
 - Three layers: REST API (the single data contract) / orchestrator (separate service,
   `app/orchestrator/`, own config.py + constants.py, ONE agent on Pydantic AI) / channels (Discord,
   Telegram, web: adapters without their own LLM). The product is a personal assistant; WoW is
@@ -564,25 +565,44 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
 - Two paths. Slash commands go straight to the API, no LLM, for everybody. Free text goes to the
   orchestrator and works only for an allowlist (the owner and a few friends, mapped to internal
   users): Discord free text in DMs only, in servers only an @mention; Telegram: private chat.
-- WoW = tools (plain Python functions over the REST API: wow_guilds, wow_rank, wow_tournament,
-  wow_uwf; read-only; signatures like the slash commands), not a sub-agent. No sub-agents, no MCP
-  until needed (a second consumer or isolation; Pydantic AI can take MCP toolsets later).
-- A tool returns structured data; the channel renders tables deterministically, the LLM adds only
-  a short text, so numbers are never rewritten by a model.
-- Models: OpenAI-compatible interface, switch = base_url + model + key in config. Dev: local Qwen
-  (Ollama) on the owner's machine. Production on Oracle: free cloud models only, at least two
-  providers with fallback; NO local Qwen on the Oracle VM. Private data never goes to a cloud model.
-  Evaluate with a set of ~20 phrases before trusting a model's tool calling. Free plans and their
-  data terms must be checked at the start of stage 16.
-- API calls do not use the custom instructions or memory of ChatGPT / Gemini / claude.ai accounts:
-  only our own system prompt, history and tools. Personalization = our own per-user settings table
-  injected into the prompt. Free consumer chats cannot be used as a backend.
-- Stage 15b: Oracle deploy. Stage 15c: website (Jinja2 + HTMX), a thin client of the API. Stage 16a: orchestrator MVP
-  (service, 4 tools, DB tables users / user_identities / conversations / messages / tool-call log,
-  `POST /chat` with SSE streaming, web chat page + "what I can do" menu with example phrases,
-  allowlist, rate limit, tool-call cap, fake-model unit tests, manual eval script). 16b: mentions
-  and DMs in Discord / Telegram go to the orchestrator. Later: memory, approvals, MCP, private
-  modules (local model), PWA before a native app.
+- WoW = 4 read-only tools over `ApiClient` (wow_guilds, wow_rank, wow_tournament, wow_uwf;
+  signatures like the slash commands), not a sub-agent. No sub-agents, no MCP until needed.
+- ONE model call per turn: the model only picks the tool and its arguments; our code renders the
+  table and the short caption (this replaces "the LLM adds a short text"). The model does not see
+  or comment on the data. A compact summary of the call goes to the history, for follow-ups.
+- Models: OpenAI-compatible interface, switch = base_url + model + key in config. Primary: Groq,
+  fallback: Cloudflare Workers AI (both gpt-oss-120b to start with). Gemini is NOT enabled. Dev may
+  use a local Qwen (Ollama); no local model on the VM. Private data never goes to a cloud model.
+  Enable Zero Data Retention in the Groq console.
+- The chat stays in `app/web`: it does not touch the database, it proxies the orchestrator's SSE
+  stream and renders tables with Jinja (autoescape). The orchestrator is not published by Caddy.
+  SSE from FastAPI itself (check the installed version); requests are JSON, no python-multipart.
+- Login: a one-time code issued by a CLI script, then a session in an `HttpOnly`,
+  `SameSite=Strict` cookie. Only hashes in the database; the orchestrator checks them.
+- Users: reuse the existing `users` table (API keys) and add `user_identities`. New tables also:
+  sessions / codes, conversations, messages, tool-call log.
+- Limits: per-user rate limit, tool-call cap, a hard cap on prompt and history size (8K TPM).
+- New dependency approved: `pydantic-ai-slim[openai]` (2.x, brings `openai>=3`). Nothing else.
+- API calls do not use the memory or instructions of consumer chat accounts; personalization =
+  our own per-user settings injected into the prompt.
+
+### Free tiers, checked 2026-12-25 (they change often: check again before relying on them)
+- Groq Free: 10 RPM, 100 requests/day, 8K TPM, 200K tokens/day PER MODEL (official rate-limit
+  page; many reviews still show the old 30 / 1000). No training on data without permission.
+- Cloudflare Workers AI: 10,000 neurons/day (about 110 calls of 2000 in + 400 out tokens of
+  gpt-oss-120b, an estimate). No training on Workers AI content.
+- Gemini free: data is used to improve Google products and may be read by people; only paid
+  services are allowed for users in the EEA / Switzerland / UK (seen in an archived 2025 text).
+- Not checked: tool calling of these models with Ukrainian phrases (the eval of step 1).
+
+### Steps of 16a (one chat each)
+1. Agent + 4 tools, no database, no HTTP: fake-model tests, manual eval script (~20 phrases).
+2. Database: identities, sessions, conversations, messages, tool_calls, migration, invite script.
+3. Service: `POST /chat` with SSE, auth, limits, tool-call cap, provider fallback.
+4. Web: login, chat page, "what I can do" menu with example phrases.
+5. Deploy: compose service, variables, DEPLOY.md; measure memory on the VM.
+16b later: mentions and DMs in Discord / Telegram go to the orchestrator. After that: memory,
+approvals, MCP, private modules (local model), PWA before a native app.
 
 - Role request in Discord stays deterministic (`roles.py`: the exact message as a trigger + checks
   of facts: role, nickname, channel). Not given to the agent now: by the plan free text reaches the
@@ -732,6 +752,6 @@ before the API is hosted.
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
-16. Assistant platform (plan above): 16a orchestrator MVP + the chat page, 16b free text in the bots.
+16. Assistant platform (plan above): 16a approach approved, NEXT is its step 1; then 16b.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.
