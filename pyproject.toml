@@ -48,6 +48,7 @@ select = ["E", "W", "F", "I", "UP", "B", "SIM", "ASYNC", "RUF"]
 # The bot talks to people in Ukrainian; RUF001 takes Cyrillic letters for look-alikes of Latin ones.
 "app/bots/**" = ["RUF001"]
 # Ukrainian phrases a user would type to the assistant.
+"app/orchestrator/modules/wow.py" = ["RUF001"]
 "scripts/eval_cases.py" = ["RUF001"]
 "tests/orchestrator/**" = ["RUF001"]
 

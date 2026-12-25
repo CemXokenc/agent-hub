@@ -18,7 +18,12 @@ from app.orchestrator.agent import (
     run_turn,
 )
 from app.orchestrator.constants import MAX_PROMPT_CHARS
-from app.orchestrator.modules.wow import GuildsRequest, RankRequest
+from app.orchestrator.modules.wow import (
+    GuildsRequest,
+    RankRequest,
+    TournamentRequest,
+    UwfRequest,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -57,6 +62,33 @@ async def test_the_four_tools_and_the_modules_are_offered() -> None:
     ]
     assert info.allow_text_output
     assert "World of Warcraft" in (info.instructions or "")
+
+
+async def test_every_argument_may_be_null() -> None:
+    """Models send null for "not set"; Groq checks it against the schema and refuses the call."""
+    fake = FakeModel(TextPart("hi"))
+
+    await run_turn(build_agent(fake.model), "hi")
+
+    for offered in fake.calls[0].output_tools:
+        for name, schema in offered.parameters_json_schema["properties"].items():
+            assert {"type": "null"} in schema.get("anyOf", []), f"{offered.name}.{name}"
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "expected"),
+    [
+        ("wow_rank", ["include_guildless", "class_names", "guilds"], RankRequest()),
+        ("wow_tournament", ["tournament_format"], TournamentRequest()),
+        ("wow_uwf", ["view", "expansion", "season"], UwfRequest()),
+    ],
+)
+async def test_null_means_the_default(name: str, arguments: list[str], expected: Any) -> None:
+    fake = FakeModel(tool(name, **dict.fromkeys(arguments)))
+
+    result = await run_turn(build_agent(fake.model), "топ")
+
+    assert result.outcome == ToolCall(expected)
 
 
 async def test_a_tool_call_ends_the_turn_after_one_model_call() -> None:

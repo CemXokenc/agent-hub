@@ -3,6 +3,9 @@
 The docstrings and the argument descriptions are read by the model: they are a part of the prompt
 and count against the token limit, so keep them short.
 
+Every argument with a default also accepts null: models send it for "not set", and Groq rejects the
+whole call if the schema does not allow it.
+
 Imports only pure parts of app.modules.wow: no database here.
 """
 
@@ -52,6 +55,8 @@ WowRequest = GuildsRequest | RankRequest | TournamentRequest | UwfRequest
 
 _RAID_LIST = "; ".join(f"{raid.slug} = {raid.name}" for raid in RAIDS)
 _CLASS_LIST = ", ".join(CLASS_NAMES)
+# How users write raids in Ukrainian: without a hint the model may invent an English name.
+_RAID_SPELLINGS = "Неруб-ар = nerubar-palace; Андермайн = liberation-of-undermine"
 
 
 def _raid_slug(text: str) -> str:
@@ -66,7 +71,10 @@ def _raid_slug(text: str) -> str:
 def wow_guilds(
     raid: Annotated[
         str | None,
-        Field(description=f"Raid slug, omit for the current (latest) raid. Raids: {_RAID_LIST}"),
+        Field(
+            description=f"Raid slug, omit for the current (latest) raid. Raids: {_RAID_LIST}. "
+            f"In Ukrainian: {_RAID_SPELLINGS}"
+        ),
     ] = None,
 ) -> GuildsRequest:
     """Raid progress ranking of guilds: bosses killed, world rank, pulls."""
@@ -79,8 +87,9 @@ def wow_rank(
         Field(description="Guild names exactly as the user wrote them; omit for all guilds"),
     ] = None,
     include_guildless: Annotated[
-        bool, Field(description="Also characters without a guild, next to the listed guilds")
-    ] = False,
+        bool | None,
+        Field(description="Also characters without a guild, next to the listed guilds"),
+    ] = None,
     class_names: Annotated[
         list[str] | None,
         Field(description=f"Classes: {_CLASS_LIST}", max_length=RANKING_MAX_FILTER_VALUES),
@@ -94,7 +103,8 @@ def wow_rank(
         ),
     ] = None,
     roles: Annotated[
-        list[RoleChoice] | None, Field(description="Sort by the rating of these roles")
+        list[RoleChoice] | None,
+        Field(description="Only if the user names a role; a spec does not imply one"),
     ] = None,
 ) -> RankRequest:
     """Mythic+ rating ranking of characters (players), with filters."""
@@ -104,7 +114,7 @@ def wow_rank(
         raise ToolArgumentError(str(error)) from error
     return RankRequest(
         guilds=tuple(name.strip() for name in guilds or () if name.strip()),
-        guildless=include_guildless,
+        guildless=bool(include_guildless),
         class_names=chosen.class_names,
         specs=tuple(f"{owner}{SPEC_SEPARATOR}{spec}" for owner, spec in chosen.specs),
         roles=tuple(role.value for role in chosen.roles),
@@ -113,29 +123,31 @@ def wow_rank(
 
 def wow_tournament(
     tournament_format: Annotated[
-        TournamentFormatChoice,
+        TournamentFormatChoice | None,
         Field(description="four_roles splits DPS into melee and ranged"),
-    ] = "three_roles",
+    ] = None,
 ) -> TournamentRequest:
     """The tournament of our guild: its best players of every role."""
-    return TournamentRequest(tournament_format=tournament_format)
+    return TournamentRequest(tournament_format=tournament_format or "three_roles")
 
 
 def wow_uwf(
     view: Annotated[
-        UwfView,
+        UwfView | None,
         Field(
             description="results: ranking by season; champions: medal table (who won most); "
             "stats: best place and number of Cutting Edges of every guild"
         ),
-    ] = "results",
+    ] = None,
     expansion: Annotated[
         str | None, Field(description="English expansion name, e.g. Midnight")
     ] = None,
     season: Annotated[int | None, Field(ge=1, le=UWF_MAX_SEASON)] = None,
 ) -> UwfRequest:
     """Ukrainian World First (UWF): the history of raid races of Ukrainian guilds."""
-    return UwfRequest(view=view, expansion=(expansion or "").strip() or None, season=season)
+    return UwfRequest(
+        view=view or "results", expansion=(expansion or "").strip() or None, season=season
+    )
 
 
 WOW_MODULE = AssistantModule(
