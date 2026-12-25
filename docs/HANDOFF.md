@@ -1,4 +1,4 @@
-# Handoff (stage 16a, step 1 built; the site is public since 2026-12-22)
+# Handoff (stage 16a, step 1 done; the site is public since 2026-12-22)
 
 ## Goal
 1. UA WoW community platform: guilds and characters from raider.io (M+ scores, raid progress, UWF
@@ -591,7 +591,7 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   services are allowed for users in the EEA / Switzerland / UK (seen in an archived 2025 text).
 - Not checked: tool calling of these models with Ukrainian phrases (the eval of step 1).
 
-### Step 1: agent + 4 tools (BUILT 2026-12-25; the eval on a real model is not run yet)
+### Step 1: agent + 4 tools (DONE, pushed 2026-12-25)
 - `app/orchestrator/`: `config.py` (`ORCHESTRATOR_LLM_API_KEY` required, `_BASE_URL` and `_MODEL`
   default to Groq gpt-oss-120b), `constants.py`, `llm.py`, `agent.py` (`build_agent`, `run_turn`),
   `modules/__init__.py` (`AssistantModule`), `modules/wow.py`. No database, no HTTP service yet.
@@ -605,6 +605,11 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
 - Errors of the provider (`ModelAPIError`) are not caught in `run_turn`: the fallback is step 3.
   `TurnResult` carries input/output tokens for the limits.
 - `scripts/eval_agent.py` + `eval_cases.py`: 21 phrases, one request each, 12 s apart.
+- First eval on Groq gpt-oss-120b: 18/21, about 500-1050 input and 45-230 output tokens a phrase.
+  Fixed after it (eval NOT rerun): arguments with a default accept null (Groq rejected the whole
+  call, HTTP 400), Ukrainian raid spellings in the description ("Андермайн" became an invented
+  "Undermaiden"), a role only when the user names it.
+- For step 5: set `PYDANTIC_AI_NO_VERSION_CHECK=1` (the library otherwise checks for updates).
 - For step 3: the tournament guild is a constant of the bots and the site, the orchestrator has no
   copy yet (it must not import `app.bots`). `wow_guilds` checks raids against `raids.py`.
 - For step 4: the `Rejected` sentences are English (like all bot and site texts).
@@ -810,6 +815,6 @@ before the API is hosted.
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
-16. Assistant platform (plan above): 16a step 1 built (run the eval), NEXT is step 2; then 16b.
+16. Assistant platform (plan above): 16a step 1 done (rerun the eval once), NEXT is step 2; then 16b.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.
