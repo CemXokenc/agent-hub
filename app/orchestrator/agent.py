@@ -1,0 +1,98 @@
+"""One agent, one model call per turn.
+
+The model only picks a tool and its arguments. The tools are output functions of Pydantic AI:
+calling one ends the run, so the model never sees the data and cannot comment on it. Without a
+fitting tool the model answers in text.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from pydantic_ai import Agent, ToolOutput
+from pydantic_ai.exceptions import UnexpectedModelBehavior
+from pydantic_ai.models import Model
+from pydantic_ai.settings import ModelSettings
+from pydantic_ai.usage import UsageLimits
+
+from app.orchestrator.constants import (
+    LLM_TEMPERATURE,
+    MAX_OUTPUT_TOKENS,
+    MAX_PROMPT_CHARS,
+    MODEL_REQUESTS_PER_TURN,
+)
+from app.orchestrator.modules import AssistantModule, ToolArgumentError
+from app.orchestrator.modules.wow import WOW_MODULE
+
+MODULES: tuple[AssistantModule, ...] = (WOW_MODULE,)
+
+BASE_INSTRUCTIONS = """You are a personal assistant. The user writes in Ukrainian or English.
+If a tool fits the message, call exactly one tool. Set only the arguments the user asked for.
+If no tool fits, or you cannot tell what is asked, answer briefly in the user's language.
+In a text answer never state game data (rankings, results, numbers): you do not know it."""
+
+PROMPT_TOO_LONG = f"The message is too long (at most {MAX_PROMPT_CHARS} characters)."
+NOT_UNDERSTOOD = "I could not understand the request. Please say it in other words."
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    request: Any  # a request dataclass of the module, e.g. RankRequest
+
+
+@dataclass(frozen=True)
+class TextReply:
+    text: str
+
+
+@dataclass(frozen=True)
+class Rejected:
+    reason: str  # our own sentence for the user
+
+
+@dataclass(frozen=True)
+class TurnResult:
+    outcome: ToolCall | TextReply | Rejected
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+def instructions_for(modules: Sequence[AssistantModule]) -> str:
+    sections = "\n".join(f"- {module.name}: {module.description}" for module in modules)
+    return f"{BASE_INSTRUCTIONS}\nModules:\n{sections}"
+
+
+def build_agent(model: Model, modules: Sequence[AssistantModule] = MODULES) -> Agent[None, Any]:
+    outputs: list[Any] = [
+        # strict=False: not every OpenAI-compatible provider accepts strict schemas.
+        ToolOutput(tool, name=tool.__name__, strict=False)
+        for module in modules
+        for tool in module.tools
+    ]
+    return Agent(
+        model,
+        output_type=[*outputs, str],
+        instructions=instructions_for(modules),
+        model_settings=ModelSettings(temperature=LLM_TEMPERATURE, max_tokens=MAX_OUTPUT_TOKENS),
+        retries=0,  # a second model call costs quota: tell the user instead
+        end_strategy="early",  # if the model calls two tools, only the first one counts
+    )
+
+
+async def run_turn(agent: Agent[None, Any], prompt: str) -> TurnResult:
+    """Errors of the provider (HTTP, timeout) are not caught: the caller decides what to do."""
+    prompt = prompt.strip()
+    if len(prompt) > MAX_PROMPT_CHARS:
+        return TurnResult(Rejected(PROMPT_TOO_LONG))
+    try:
+        result = await agent.run(
+            prompt, usage_limits=UsageLimits(request_limit=MODEL_REQUESTS_PER_TURN)
+        )
+    except ToolArgumentError as error:
+        return TurnResult(Rejected(str(error)))
+    except UnexpectedModelBehavior:  # arguments of a wrong type, an unknown tool, no answer
+        return TurnResult(Rejected(NOT_UNDERSTOOD))
+    output = result.output
+    outcome = TextReply(output) if isinstance(output, str) else ToolCall(output)
+    usage = result.usage
+    return TurnResult(outcome, usage.input_tokens, usage.output_tokens)

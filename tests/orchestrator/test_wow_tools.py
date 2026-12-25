@@ -1,0 +1,57 @@
+from typing import get_args
+
+import pytest
+
+from app.modules.wow.ranking import TournamentFormat
+from app.orchestrator.modules import ToolArgumentError
+from app.orchestrator.modules.wow import (
+    GuildsRequest,
+    RankRequest,
+    TournamentFormatChoice,
+    UwfRequest,
+    wow_guilds,
+    wow_rank,
+    wow_uwf,
+)
+
+
+@pytest.mark.parametrize("raid", ["nerubar-palace", "Nerub-ar Palace", " NERUB-AR PALACE "])
+def test_guilds_accepts_slug_or_name(raid: str) -> None:
+    assert wow_guilds(raid) == GuildsRequest("nerubar-palace")
+
+
+def test_guilds_without_raid_means_the_current_one() -> None:
+    assert wow_guilds() == GuildsRequest(None)
+
+
+def test_guilds_unknown_raid() -> None:
+    with pytest.raises(ToolArgumentError, match="Unknown raid"):
+        wow_guilds("Karazhan")
+
+
+def test_rank_values_get_their_canonical_spelling() -> None:
+    request = wow_rank(
+        guilds=[" Some Guild ", ""],
+        include_guildless=True,
+        class_names=["mage"],
+        specs=["frost"],
+        roles=["dps"],
+    )
+    assert request == RankRequest(("Some Guild",), True, ("Mage",), ("Mage:Frost",), ("dps",))
+
+
+@pytest.mark.parametrize(
+    ("class_names", "specs"),
+    [(["Bard"], None), (["Mage"], ["Mage:Holy"]), (None, ["Frost"])],
+)
+def test_rank_wrong_class_or_spec(class_names: list[str] | None, specs: list[str] | None) -> None:
+    with pytest.raises(ToolArgumentError):
+        wow_rank(class_names=class_names, specs=specs)
+
+
+def test_uwf_blank_expansion_is_no_filter() -> None:
+    assert wow_uwf(expansion="  ") == UwfRequest()
+
+
+def test_tournament_formats_match_the_api() -> None:
+    assert set(get_args(TournamentFormatChoice)) == {item.value for item in TournamentFormat}

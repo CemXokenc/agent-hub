@@ -1,0 +1,126 @@
+"""The agent against a fake model: no network, no real LLM."""
+
+from typing import Any
+
+import pytest
+from pydantic_ai import models
+from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+
+from app.orchestrator.agent import (
+    NOT_UNDERSTOOD,
+    PROMPT_TOO_LONG,
+    Rejected,
+    TextReply,
+    ToolCall,
+    build_agent,
+    run_turn,
+)
+from app.orchestrator.constants import MAX_PROMPT_CHARS
+from app.orchestrator.modules.wow import GuildsRequest, RankRequest
+
+
+@pytest.fixture(autouse=True)
+def no_real_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", False)
+
+
+class FakeModel:
+    """Answers every request with the same parts and remembers what it was offered."""
+
+    def __init__(self, *parts: TextPart | ToolCallPart) -> None:
+        self.parts = list(parts)
+        self.calls: list[AgentInfo] = []
+        self.model = FunctionModel(self._respond)
+
+    def _respond(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        self.calls.append(info)
+        return ModelResponse(parts=self.parts)
+
+
+def tool(name: str, **arguments: Any) -> ToolCallPart:
+    return ToolCallPart(name, arguments)
+
+
+async def test_the_four_tools_and_the_modules_are_offered() -> None:
+    fake = FakeModel(TextPart("hi"))
+
+    await run_turn(build_agent(fake.model), "hi")
+
+    info = fake.calls[0]
+    assert [item.name for item in info.output_tools] == [
+        "wow_guilds",
+        "wow_rank",
+        "wow_tournament",
+        "wow_uwf",
+    ]
+    assert info.allow_text_output
+    assert "World of Warcraft" in (info.instructions or "")
+
+
+async def test_a_tool_call_ends_the_turn_after_one_model_call() -> None:
+    fake = FakeModel(tool("wow_rank", class_names=["Mage"]))
+
+    result = await run_turn(build_agent(fake.model), "топ магів")
+
+    assert result.outcome == ToolCall(RankRequest(class_names=("Mage",)))
+    assert len(fake.calls) == 1
+    assert result.input_tokens > 0
+
+
+async def test_only_the_first_of_two_tool_calls_counts() -> None:
+    fake = FakeModel(tool("wow_guilds"), tool("wow_rank"))
+
+    result = await run_turn(build_agent(fake.model), "все")
+
+    assert result.outcome == ToolCall(GuildsRequest())
+
+
+async def test_text_answer() -> None:
+    fake = FakeModel(TextPart("Привіт!"))
+
+    result = await run_turn(build_agent(fake.model), "привіт")
+
+    assert result.outcome == TextReply("Привіт!")
+
+
+async def test_wrong_value_is_explained_without_a_second_call() -> None:
+    fake = FakeModel(tool("wow_guilds", raid="Karazhan"))
+
+    result = await run_turn(build_agent(fake.model), "прогрес у Каражані")
+
+    assert isinstance(result.outcome, Rejected)
+    assert "Unknown raid" in result.outcome.reason
+    assert len(fake.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "part",
+    [tool("wow_uwf", season="second"), tool("wow_delete_everything")],
+    ids=["wrong type", "unknown tool"],
+)
+async def test_a_broken_tool_call_is_rejected_without_a_second_call(part: ToolCallPart) -> None:
+    fake = FakeModel(part)
+
+    result = await run_turn(build_agent(fake.model), "щось")
+
+    assert result.outcome == Rejected(NOT_UNDERSTOOD)
+    assert len(fake.calls) == 1
+
+
+async def test_a_too_long_message_does_not_reach_the_model() -> None:
+    fake = FakeModel(TextPart("hi"))
+
+    result = await run_turn(build_agent(fake.model), "a" * (MAX_PROMPT_CHARS + 1))
+
+    assert result.outcome == Rejected(PROMPT_TOO_LONG)
+    assert fake.calls == []
+
+
+async def test_provider_errors_reach_the_caller() -> None:
+    def fail(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        raise ModelHTTPError(429, "fake")
+
+    with pytest.raises(ModelHTTPError):
+        await run_turn(build_agent(FunctionModel(fail)), "топ")
