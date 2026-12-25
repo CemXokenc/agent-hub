@@ -1,4 +1,4 @@
-# Handoff (15b, 15c and 15d finished; the site is public since 2026-12-22)
+# Handoff (stage 16a, step 1 built; the site is public since 2026-12-22)
 
 ## Goal
 1. UA WoW community platform: guilds and characters from raider.io (M+ scores, raid progress, UWF
@@ -574,14 +574,10 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   fallback: Cloudflare Workers AI (both gpt-oss-120b to start with). Gemini is NOT enabled. Dev may
   use a local Qwen (Ollama); no local model on the VM. Private data never goes to a cloud model.
   Enable Zero Data Retention in the Groq console.
-- The chat stays in `app/web`: it does not touch the database, it proxies the orchestrator's SSE
-  stream and renders tables with Jinja (autoescape). The orchestrator is not published by Caddy.
-  SSE from FastAPI itself (check the installed version); requests are JSON, no python-multipart.
-- Login: a one-time code issued by a CLI script, then a session in an `HttpOnly`,
-  `SameSite=Strict` cookie. Only hashes in the database; the orchestrator checks them.
-- Users: reuse the existing `users` table (API keys) and add `user_identities`. New tables also:
-  sessions / codes, conversations, messages, tool-call log.
-- Limits: per-user rate limit, tool-call cap, a hard cap on prompt and history size (8K TPM).
+- The chat stays in `app/web`: it does not touch the database, it calls the orchestrator and renders
+  tables with Jinja (autoescape). The orchestrator is not published by Caddy. Details of steps 2-5:
+  "Approaches of steps 2-5" below (they replace the SSE, `user_identities` and tool-call log of the
+  first version of this plan).
 - New dependency approved: `pydantic-ai-slim[openai]` (2.x, brings `openai>=3`). Nothing else.
 - API calls do not use the memory or instructions of consumer chat accounts; personalization =
   our own per-user settings injected into the prompt.
@@ -595,10 +591,72 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   services are allowed for users in the EEA / Switzerland / UK (seen in an archived 2025 text).
 - Not checked: tool calling of these models with Ukrainian phrases (the eval of step 1).
 
+### Step 1: agent + 4 tools (BUILT 2026-12-25; the eval on a real model is not run yet)
+- `app/orchestrator/`: `config.py` (`ORCHESTRATOR_LLM_API_KEY` required, `_BASE_URL` and `_MODEL`
+  default to Groq gpt-oss-120b), `constants.py`, `llm.py`, `agent.py` (`build_agent`, `run_turn`),
+  `modules/__init__.py` (`AssistantModule`), `modules/wow.py`. No database, no HTTP service yet.
+  Pydantic AI 2.84.0, openai 3.76.1.
+- Decisions (approved by the owner): the tools execute NOTHING, they check the arguments and return
+  a request dataclass (`GuildsRequest`, `RankRequest`, `TournamentRequest`, `UwfRequest`); step 3
+  calls `ApiClient` with it. They are Pydantic AI output functions, so the run ends after one model
+  call. `retries=0`: wrong arguments give `Rejected` (our sentence), no second call. No fitting
+  tool = the model's own text (told never to state game data: not a guarantee). `wow_rank` takes
+  LISTS of classes, specs, roles (the API can), unlike the slash commands.
+- Errors of the provider (`ModelAPIError`) are not caught in `run_turn`: the fallback is step 3.
+  `TurnResult` carries input/output tokens for the limits.
+- `scripts/eval_agent.py` + `eval_cases.py`: 21 phrases, one request each, 12 s apart.
+- For step 3: the tournament guild is a constant of the bots and the site, the orchestrator has no
+  copy yet (it must not import `app.bots`). `wow_guilds` checks raids against `raids.py`.
+- For step 4: the `Rejected` sentences are English (like all bot and site texts).
+- For step 5: the variables are in `.env.example` only. Add them to `deploy/env.prod.example` AND
+  to the VM's `.env` together (deploy.sh requires every variable of that file). The dependency is
+  already in the prod image. All runtime dependencies resolve to aarch64 wheels (dry run).
+
+### Approaches of steps 2-5 (all approved by the owner, 2026-12-25; not built)
+
+**Step 2, database**
+- `modules/auth`: `login_codes` (user_id, code_hash, expires_at, used_at), `web_sessions` (user_id,
+  token_hash, expires_at, revoked_at), column `users.is_admin`.
+- New `modules/assistant`: `conversations` (user_id, channel, created_at), `messages`
+  (conversation_id, role, content, tool_name, tool_args JSONB, model, tokens). No `tool_calls`
+  table (at most one call per turn). `user_identities` is postponed to 16b.
+- `scripts.invite <name> [--admin]` prints a one-time code (random, about 22 characters, 10 min);
+  a session lives 30 days; only SHA-256 hashes are stored. Chat access = having a code;
+  `users.is_active = false` also blocks existing sessions.
+- The agent core stays without a database.
+
+**Step 3, service**
+- `POST /login` (code -> session token), `POST /logout`, `POST /chat` (phrase + conversation_id),
+  `/health`. Plain JSON, NOT SSE: one model call and code-rendered tables leave nothing to stream.
+- A turn: session and limits -> model with the last 3 turns (a tool turn = a short summary of the
+  call, no data) -> `ApiClient` -> save -> return the reply type and data.
+- Limits for a user: 5 requests a minute and 10 a day, counted in `messages`. An admin has none of
+  our limits (the Groq quota of 100 a day is shared by everybody).
+- `FallbackModel` to Cloudflare on a provider error; without its key only Groq. With a fallback,
+  no HTTP retries to Groq. No separate tool-call cap.
+
+**Step 4, web**
+- `/login`; the session token in an `HttpOnly`, `SameSite=Strict` cookie (`Secure` in production).
+  `/` is the chat for a logged-in user, else the current home page with a link to log in.
+- "What I can do": example phrases; a click only fills the field.
+- The tables of the `/wow/...` pages move into shared macros (no change of the look).
+- The history on screen lasts until a reload; then a new conversation. htmx appends the answers.
+- A plain HTML form parsed with `parse_qs` (no python-multipart). CSRF: SameSite=Strict + an
+  `Origin` check on every POST.
+- With `ORCHESTRATOR_URL` empty the site hides the login and the chat (steps 2-4 reach production
+  before step 5). A line on the chat page: the texts go to cloud models and are stored.
+
+**Step 5, deploy**
+- Service `orchestrator` (same image, profile `assistant`, no ports; database, `API_URL`, model
+  keys). `web` gets only `ORCHESTRATOR_URL`. `mem_limit` 256 MB (estimate, check `docker stats`).
+- Healthcheck `/health`; `deploy.sh` waits for it when the profile is on.
+- Order: new variables into the VM's `.env` BEFORE the push -> deploy -> enable `assistant` and set
+  `ORCHESTRATOR_URL` -> `scripts.invite <name> --admin`. DEPLOY.md: keys, on, codes, off.
+
 ### Steps of 16a (one chat each)
 1. Agent + 4 tools, no database, no HTTP: fake-model tests, manual eval script (~20 phrases).
-2. Database: identities, sessions, conversations, messages, tool_calls, migration, invite script.
-3. Service: `POST /chat` with SSE, auth, limits, tool-call cap, provider fallback.
+2. Database: login codes, sessions, conversations, messages, migration, invite script.
+3. Service: `POST /chat` (JSON), auth, limits, provider fallback.
 4. Web: login, chat page, "what I can do" menu with example phrases.
 5. Deploy: compose service, variables, DEPLOY.md; measure memory on the VM.
 16b later: mentions and DMs in Discord / Telegram go to the orchestrator. After that: memory,
@@ -752,6 +810,6 @@ before the API is hosted.
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
-16. Assistant platform (plan above): 16a approach approved, NEXT is its step 1; then 16b.
+16. Assistant platform (plan above): 16a step 1 built (run the eval), NEXT is step 2; then 16b.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.
