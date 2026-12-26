@@ -516,3 +516,24 @@ async def test_the_best_of_every_class_has_no_full_page(
 
     assert "the best of every class" in page
     assert "Open the full page" not in page
+
+
+@pytest.mark.parametrize(("asked", "similar"), [("Скемі", False), ("Скема", True)])
+async def test_a_similar_name_is_said_to_be_one(
+    site: httpx.AsyncClient, assistant: Assistant, asked: str, similar: bool
+) -> None:
+    data = {"season": "Season 1", "total": 1, "entries": [ranked("Skemy")]}
+    assistant.tool("wow_rank", {"character_names": [asked]}, data)
+
+    page = (await ask(site)).text
+
+    assert ("these have a similar one" in page) is similar
+
+
+async def test_a_role_the_class_does_not_have_is_said(
+    site: httpx.AsyncClient, assistant: Assistant
+) -> None:
+    data = {"season": "Season 1", "total": 0, "entries": []}
+    assistant.tool("wow_rank", {"class_names": ["Mage"], "roles": ["tank"]}, data)
+
+    assert "No spec of these classes has this role." in (await ask(site)).text

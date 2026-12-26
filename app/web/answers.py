@@ -15,6 +15,7 @@ from pydantic import TypeAdapter
 
 from app.modules.wow.constants import RANKING_MAX_LIMIT, TOURNAMENT_DEFAULT_TOP
 from app.modules.wow.guild_filters import filter_guilds
+from app.modules.wow.name_search import spellings
 from app.modules.wow.rank_filters import parse_rank_filter
 from app.modules.wow.schemas import RaidProgressRead, RankingRead, TournamentRead, UwfKillRead
 from app.modules.wow.uwf_views import MedalRow, StatsRow, medal_table, statistics
@@ -152,10 +153,9 @@ def _rank(args: Mapping[str, Any], data: Any) -> Answer:
         chosen.append(f"top {limit}")
     entries = result.entries[:limit]
     if not entries and character_names:
-        note = (
-            "No such character in the ranking. Write the name exactly as in the game: "
-            "Latin and Cyrillic letters differ."
-        )
+        note = "No character with this or a similar name is in the ranking."
+    elif filters.class_names and not filters.score_columns():
+        note = "No spec of these classes has this role."
     elif not entries:
         note = "Nothing found. Check the guild names and the filters."
     else:
@@ -168,6 +168,9 @@ def _rank(args: Mapping[str, Any], data: Any) -> Answer:
                 note += f" Cutoff of the {marker_note}: {cutoff_text(cutoffs)}."
     if capped:
         note = f"{capped} {note}"
+    wanted = set(spellings(character_names))
+    if character_names and entries and not any(e.name.lower() in wanted for e in entries):
+        note = f"No character has exactly this name; these have a similar one. {note}"
     return Answer(
         table="rank" if entries else "",
         understood="Mythic+ ranking, " + ("; ".join(chosen) or "all characters"),
