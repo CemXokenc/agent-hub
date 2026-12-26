@@ -749,18 +749,33 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
 - NOT verified: a real browser, the look (also on a phone), a real model, Caddy in front.
 - For step 5: `web` needs `ORCHESTRATOR_URL` in compose and in `deploy/env.prod.example`.
 
-### Quality of the answers: first live test (the NEXT task, before step 5; nothing agreed yet)
-- No argument for "top N": "топ 50 дк" and "топ 10 анхолі дк" both gave 20 rows, silently.
-- Ukrainian slang is unknown: "анхоліків" became the guild "Ankholek"; "топ 10 анхолі дк" lost
-  the spec.
-- No way to ask for one character ("скільки ріо у Скемі"; Skemy was in the table above).
-- wow_guilds has no filters: Cutting Edge ("з кромкой") and "top 1000 by world rank" cannot be
-  asked. "чому?" after such a refusal showed the unfiltered table.
-- Text answers say "I do not understand" instead of what the assistant cannot do.
-- A spec filter lists a character under its ACTIVE spec (Blood in the Unholy ranking): the score
-  is right, the column is confusing.
-- Which model answered was not checked (`messages.model`): gpt-oss-20b is known to err silently.
-- Start with these phrases in `scripts/eval_cases.py`, so that a change can be measured.
+### Quality of the answers (BUILT, the eval on a real model and a browser check are NOT done)
+- First live test (all answered by gpt-oss-120b): no "top N"; slang became a guild ("дк",
+  "Ankholek") or was lost; no way to ask for one character; no guild filters; "I do not
+  understand" instead of "I cannot"; "чому?" showed a table.
+- Built (approved): slang lists in the argument descriptions; instructions "never drop a condition"
+  and "a question about the answer is answered in text"; new arguments: `limit` (rank, guilds,
+  tournament; capped by our code, never by the schema), `character_names`, `guilds`,
+  `cutting_edge`, `max_world_rank` (wow_guilds), `guild` (wow_uwf). No new tool, no dependency,
+  no migration.
+- Guild filters run in the renderer over the whole answer of the API (200 rows at most):
+  app/modules/wow/guild_filters.py. Places are those of the whole ranking.
+- REST: `/characters/ranking?name=` (repeatable, at most 5, exact name, any case; public).
+  A Cyrillic question relies on the model guessing Latin spellings. If that is not enough, the
+  next step is fuzzy search (`pg_trgm`, a migration).
+- A character search has no row numbers and no link to /wow/rank (that page has no name filter).
+- The column "Class" of the ranking tables (chat and /wow/rank) is now "Active spec".
+- "What I can do" became "How to use" (templates/_how_to_use.html).
+- Eval: 42 phrases, some with a history; `--only <text>`; counts "silently wrong" answers; prints
+  text answers (read them); 20 s between phrases. Goal: the old 21 not below 19, no silently wrong
+  answer on 120b. No baseline was run for the new phrases: the live test above is the baseline.
+  The prompt grew (about 6200 characters of instructions and schemas); watch the printed tokens.
+- Verified in the sandbox: ruff, mypy, 706 tests on a real Postgres 16, the eval script with a
+  fake model. NOT verified: any real model, the look of the page.
+
+### Backlog: the new filters in the bots (not agreed; a separate chat)
+- Candidates: a character lookup in /rank (`name`), Cutting Edge and world rank in /guilds.
+  "top N" is not needed there: the bots page through the lists.
 
 ### Steps of 16a (one chat each)
 1. Agent + 4 tools, no database, no HTTP: fake-model tests, manual eval script (~20 phrases).
@@ -919,7 +934,7 @@ before the API is hosted.
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
-16. Assistant platform (plan above): 16a steps 1-4 done, NEXT is the quality of the answers (see above), then step 5 (deploy);
+16. Assistant platform (plan above): 16a steps 1-4 done, NEXT: run the eval on the new answer quality changes (see above), then step 5 (deploy);
     then 16b.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.

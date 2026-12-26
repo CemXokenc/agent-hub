@@ -34,6 +34,7 @@ The website also talks to the orchestrator (login and chat), through app/clients
 | Raid progress | app/modules/wow/raid_progress.py, raids.py; history: backfill in sync.py, scripts/backfill_raid_history.py |
 | UWF history (entered by hand) | app/modules/wow/uwf.py; the guild tables built from it (placements, medal table, statistics: pure, shared by the site and both bots) app/modules/wow/uwf_views.py |
 | Guild list of the /rank filter (pure: order by raid progress, one option per name) | app/modules/wow/guild_options.py |
+| Filters of the guild ranking: names, Cutting Edge, world rank (pure; used by the chat) | app/modules/wow/guild_filters.py |
 | Links to raider.io pages (pure) | app/modules/wow/raider_io_links.py |
 | Realm slugs and display names | app/modules/wow/utils.py, realms.py |
 | Regions, game versions | app/modules/wow/regions.py, game_versions.py |
@@ -45,7 +46,7 @@ The website also talks to the orchestrator (login and chat), through app/clients
 | Code shared by the bots | app/bots/common/: config.py (BaseBotSettings), constants.py (shared decisions, project links), helpers.py (age_text, parse_guilds, check_class_and_spec, project_links) |
 | Discord bot | app/bots/discord_bot/: bot.py (commands), replies.py (texts), pagination.py, roles.py (role request), guild_suggestions.py (/rank guild autocomplete) |
 | Telegram bot | app/bots/telegram_bot/: bot.py (start, polling, command menu), handlers.py (commands, page buttons, free-text seam, error handler), args.py (`key=value` arguments), replies.py (HTML pages), pagination.py (reply store + buttons) |
-| Website | app/web/: main.py (create_app, error pages, security headers, /health), wow.py (the four pages), chat.py (login, logout, chat turn), answers.py (a reply of the assistant -> a table), forms.py (query strings), uwf.py (the UWF results view), cache.py (CachedApi: TTL cache of API answers), config.py (SITE_HOST, ORCHESTRATOR_URL), constants.py, templating.py, templates/, static/ (site.css, htmx.min.js, rank.js, chat.js); table macros in templates/wow/_tables.html |
+| Website | app/web/: main.py (create_app, error pages, security headers, /health), wow.py (the four pages), chat.py (login, logout, chat turn; "How to use" is templates/_how_to_use.html), answers.py (a reply of the assistant -> a table), forms.py (query strings), uwf.py (the UWF results view), cache.py (CachedApi: TTL cache of API answers), config.py (SITE_HOST, ORCHESTRATOR_URL), constants.py, templating.py, templates/, static/ (site.css, htmx.min.js, rank.js, chat.js); table macros in templates/wow/_tables.html |
 | CLI tools and one-off imports | scripts/ (find_gaps.py: read-only report of characters without fresh data) |
 | Deploy: image, prod compose, VM scripts, runbook | Dockerfile, docker-compose.prod.yml (the dev one is docker-compose.yml), deploy/ (deploy.sh, ssh-entry.sh, backup.sh, restore.sh, restore-check.sh, setup-vm.sh, env.prod.example, Caddyfile), docs/DEPLOY.md, jobs `image` and `deploy` in .github/workflows/ci.yml |
 | Migrations | migrations/ |
