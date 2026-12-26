@@ -24,7 +24,7 @@ from app.modules.wow.constants import (
 )
 from app.modules.wow.raids import RAIDS
 from app.modules.wow.rank_filters import SPEC_SEPARATOR, parse_rank_filter
-from app.modules.wow.specs import CLASS_NAMES
+from app.modules.wow.specs import CLASS_NAMES, CLASS_SPECS, canonical_class
 from app.orchestrator.modules import AssistantModule, ToolArgumentError
 
 TournamentFormatChoice = Literal["three_roles", "four_roles"]
@@ -50,6 +50,12 @@ class RankRequest:
     roles: tuple[str, ...] = ()
     character_names: tuple[str, ...] = ()  # spellings of the asked player
     limit: int | None = None
+    best_per_class: bool = False
+
+
+@dataclass(frozen=True)
+class CutoffsRequest:
+    """The scores needed for the top 0.1% and 1%."""
 
 
 @dataclass(frozen=True)
@@ -66,7 +72,7 @@ class UwfRequest:
     guild: str | None = None
 
 
-WowRequest = GuildsRequest | RankRequest | TournamentRequest | UwfRequest
+WowRequest = GuildsRequest | RankRequest | TournamentRequest | UwfRequest | CutoffsRequest
 
 _RAID_LIST = "; ".join(f"{raid.slug} = {raid.name}" for raid in RAIDS)
 _CLASS_LIST = ", ".join(CLASS_NAMES)
@@ -78,10 +84,11 @@ _RAID_SPELLINGS = "Неруб-ар = nerubar-palace; Андермайн = libera
 # loses the spec.
 _CLASS_SLANG = (
     "дк=Death Knight, дх=Demon Hunter, друїд/дру=Druid, евокер=Evoker, хант=Hunter, "
-    "монк=Monk, пал=Paladin, прист=Priest, рога=Rogue, шам=Shaman, лок=Warlock, вар=Warrior"
+    "монк=Monk, пал=Paladin, прист=Priest, рога=Rogue, шам=Shaman, лок/локи=Warlock, вар=Warrior"
 )
 _SPEC_SLANG = (
-    "анхолі=Unholy, ретрі/ретрик=Retribution, прот=Protection, холі=Holy, дц=Discipline, "
+    "анхолі=Unholy, ретрі/ретрик=Retribution, прот=Protection (a spec, "
+    "not the tank role), холі=Holy, дц=Discipline, "
     "шп=Shadow, рестор=Restoration, баланс/сова=Balance, ферал=Feral, ведмідь=Guardian, "
     "мм=Marksmanship, бм=Beast Mastery"
 )
@@ -107,8 +114,39 @@ def _positive(number: int | None) -> int | None:
     return number if number is not None and number > 0 else None
 
 
+def _limit(number: int | None, default: int) -> int | None:
+    """The default asked in so many words is the same as not asking."""
+    number = _positive(number)
+    return None if number == default else number
+
+
 def _names(values: list[str] | None) -> tuple[str, ...]:
     return tuple(dict.fromkeys(value.strip() for value in values or () if value.strip()))
+
+
+def _classes_of_specs(class_names: list[str], specs: list[str]) -> tuple[list[str], list[str]]:
+    """The classes and specs as parse_rank_filter wants them: every spec with a listed class.
+
+    "Class:Spec" adds its class. A bare spec goes to the listed classes that have it; with no
+    class listed, to every class that has it ("Unholy", "Protection"). Anything else is left as
+    it is, for the parser to refuse.
+    """
+    listed = [canonical_class(name) for name in class_names]
+    classes = list(listed)
+    resolved: list[str] = []
+    for text in specs:
+        class_text, separator, spec_text = text.rpartition(SPEC_SEPARATOR)
+        if separator:
+            owners = [canonical_class(class_text)]
+        else:
+            owners = [
+                name
+                for name in listed or CLASS_SPECS
+                if any(spec.name.casefold() == spec_text.casefold() for spec in CLASS_SPECS[name])
+            ]
+        classes += owners
+        resolved += [f"{owner}{SPEC_SEPARATOR}{spec_text}" for owner in owners] or [text]
+    return classes, resolved
 
 
 def wow_guilds(
@@ -128,7 +166,11 @@ def wow_guilds(
         Field(description="Only guilds with Cutting Edge (CE, кромка): every mythic boss killed"),
     ] = None,
     max_world_rank: Annotated[
-        int | None, Field(description="Only guilds in the top N of the WORLD (топ 1000 світу)")
+        int | None,
+        Field(
+            description="Only guilds in the top N of the WORLD (топ 1000 світу): any N, it is "
+            "not the number of rows"
+        ),
     ] = None,
     limit: Annotated[
         int | None,
@@ -141,7 +183,7 @@ def wow_guilds(
         guilds=_names(guilds),
         cutting_edge=bool(cutting_edge),
         max_world_rank=_positive(max_world_rank),
-        limit=_positive(limit),
+        limit=_limit(limit, RANKING_DEFAULT_LIMIT),
     )
 
 
@@ -183,9 +225,9 @@ def wow_rank(
     character_names: Annotated[
         list[str] | None,
         Field(
-            description="Only when asked about one player (his rating). The name as written; if "
-            "written in Cyrillic, add likely Latin spellings (Сильвана: Сильвана, Sylvana, "
-            f"Silvana). At most {RANKING_MAX_NAMES}"
+            description="Only when asked about one player (his score, ріо у X). The name as "
+            "written; if in Cyrillic, add likely Latin spellings (Сильвана: Сильвана, "
+            f"Sylvana, Silvana). At most {RANKING_MAX_NAMES}"
         ),
     ] = None,
     limit: Annotated[
@@ -195,10 +237,15 @@ def wow_rank(
             f"at most {RANKING_MAX_LIMIT}"
         ),
     ] = None,
+    best_per_class: Annotated[
+        bool | None,
+        Field(description="Only for the best player of EVERY class (кращий кожного класу)"),
+    ] = None,
 ) -> RankRequest:
-    """Mythic+ rating ranking of characters (players), with filters."""
+    """Mythic+ rating (rio) of characters (players): a ranking with filters, or one player."""
     try:
-        chosen = parse_rank_filter(class_names or (), specs or (), roles or ())
+        classes, resolved = _classes_of_specs(class_names or [], specs or [])
+        chosen = parse_rank_filter(classes, resolved, roles or ())
     except ValueError as error:  # an unknown class or spec, or a spec without its class
         raise ToolArgumentError(str(error)) from error
     return RankRequest(
@@ -208,7 +255,8 @@ def wow_rank(
         specs=tuple(f"{owner}{SPEC_SEPARATOR}{spec}" for owner, spec in chosen.specs),
         roles=tuple(role.value for role in chosen.roles),
         character_names=_names(character_names)[:RANKING_MAX_NAMES],
-        limit=_positive(limit),
+        limit=_limit(limit, RANKING_DEFAULT_LIMIT),
+        best_per_class=bool(best_per_class),
     )
 
 
@@ -224,7 +272,8 @@ def wow_tournament(
 ) -> TournamentRequest:
     """The tournament of our guild: its best players of every role."""
     return TournamentRequest(
-        tournament_format=tournament_format or "three_roles", limit=_positive(limit)
+        tournament_format=tournament_format or "three_roles",
+        limit=_limit(limit, TOURNAMENT_DEFAULT_TOP),
     )
 
 
@@ -255,8 +304,13 @@ def wow_uwf(
     )
 
 
+def wow_cutoffs() -> CutoffsRequest:
+    """The Mythic+ score needed for the top 0.1% and top 1% (катоф, катфов, cutoff, "0.1")."""
+    return CutoffsRequest()
+
+
 WOW_MODULE = AssistantModule(
     name="World of Warcraft",
     description="Data about Ukrainian WoW guilds and their characters.",
-    tools=(wow_guilds, wow_rank, wow_tournament, wow_uwf),
+    tools=(wow_guilds, wow_rank, wow_tournament, wow_uwf, wow_cutoffs),
 )

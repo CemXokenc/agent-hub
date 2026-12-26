@@ -43,7 +43,7 @@ def test_rank_values_get_their_canonical_spelling() -> None:
 
 @pytest.mark.parametrize(
     ("class_names", "specs"),
-    [(["Bard"], None), (["Mage"], ["Mage:Holy"]), (None, ["Frost"])],
+    [(["Bard"], None), (["Mage"], ["Mage:Holy"]), (["Mage"], ["Holy"]), (None, ["Nothing"])],
 )
 def test_rank_wrong_class_or_spec(class_names: list[str] | None, specs: list[str] | None) -> None:
     with pytest.raises(ToolArgumentError):
@@ -74,3 +74,27 @@ def test_rank_character_spellings_are_cleaned_and_capped() -> None:
 def test_uwf_of_one_guild_is_never_the_season_table() -> None:
     assert wow_uwf(guild="X") == UwfRequest(view="stats", guild="X")
     assert wow_uwf(view="champions", guild=" X ") == UwfRequest(view="champions", guild="X")
+
+
+@pytest.mark.parametrize(
+    ("class_names", "specs", "expected"),
+    [
+        (None, ["unholy"], ("Death Knight:Unholy",)),
+        (None, ["Death Knight:Unholy"], ("Death Knight:Unholy",)),
+        (None, ["Protection"], ("Paladin:Protection", "Warrior:Protection")),
+        (["Mage", "Death Knight"], ["Frost"], ("Death Knight:Frost", "Mage:Frost")),
+    ],
+)
+def test_rank_finds_the_classes_of_the_specs(
+    class_names: list[str] | None, specs: list[str], expected: tuple[str, ...]
+) -> None:
+    request = wow_rank(class_names=class_names, specs=specs)
+
+    assert request.specs == expected
+    assert request.class_names == tuple(spec.split(":")[0] for spec in expected)
+
+
+def test_the_default_number_said_aloud_is_no_limit() -> None:
+    assert wow_rank(limit=20) == RankRequest()
+    assert wow_guilds(limit=20) == GuildsRequest()
+    assert wow_tournament(limit=20).limit is None

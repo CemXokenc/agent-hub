@@ -19,6 +19,7 @@ TOOL_GUILDS = "wow_guilds"
 TOOL_RANK = "wow_rank"
 TOOL_TOURNAMENT = "wow_tournament"
 TOOL_UWF = "wow_uwf"
+TOOL_CUTOFFS = "wow_cutoffs"
 
 # Limits of one turn. The free tier counts tokens per minute, so both sides are capped.
 MAX_PROMPT_CHARS = 500

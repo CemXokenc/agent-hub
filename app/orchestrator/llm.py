@@ -1,10 +1,14 @@
 """The model behind the agent: any server with an OpenAI-compatible API, with fallbacks."""
 
+from typing import Any
+
 from openai import AsyncOpenAI
+from pydantic_ai import JsonSchemaTransformer
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
 from pydantic_ai.models import Model
 from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.providers.openai import OpenAIProvider
 
 from app.orchestrator.config import OrchestratorSettings
@@ -16,6 +20,24 @@ from app.orchestrator.constants import (
     LLM_HTTP_RETRIES,
     LLM_TIMEOUT_SECONDS,
 )
+
+
+class FlatOptionalSchema(JsonSchemaTransformer):
+    """Writes an optional argument as its plain type: `X | None` without the null branch.
+
+    gpt-oss reads tools through the Harmony format, which renders `anyOf` poorly (the model
+    ignored the descriptions and the types of our arguments). The argument stays optional,
+    because it is not in `required`: the model leaves it out instead of sending null.
+    """
+
+    def transform(self, schema: dict[str, Any]) -> dict[str, Any]:
+        branches = [b for b in schema.get("anyOf", []) if b != {"type": "null"}]
+        if len(branches) != 1 or len(branches) == len(schema["anyOf"]):
+            return schema
+        rest = {key: value for key, value in schema.items() if key != "anyOf"}
+        if rest.get("default") is None:
+            rest.pop("default", None)
+        return {**branches[0], **rest}
 
 
 def _openai_model(
@@ -31,7 +53,11 @@ def _openai_model(
         timeout=LLM_TIMEOUT_SECONDS,
         max_retries=retries,
     )
-    return OpenAIChatModel(name, provider=OpenAIProvider(openai_client=client))
+    return OpenAIChatModel(
+        name,
+        provider=OpenAIProvider(openai_client=client),
+        profile=ModelProfile(json_schema_transformer=FlatOptionalSchema),
+    )
 
 
 def build_model(

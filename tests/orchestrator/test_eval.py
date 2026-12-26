@@ -2,11 +2,13 @@ import pytest
 
 from app.orchestrator.agent import Rejected, TextReply, ToolCall, TurnResult
 from app.orchestrator.modules.wow import (
+    CutoffsRequest,
     GuildsRequest,
     RankRequest,
     TournamentRequest,
     UwfRequest,
     WowRequest,
+    wow_cutoffs,
     wow_guilds,
     wow_rank,
     wow_tournament,
@@ -37,7 +39,10 @@ def test_expected_requests_are_what_the_tools_can_return(case: EvalCase) -> None
                 list(expected.roles),  # type: ignore[arg-type]
                 list(expected.character_names),
                 expected.limit,
+                expected.best_per_class,
             )
+        case CutoffsRequest():
+            assert expected == wow_cutoffs()
         case TournamentRequest():
             assert expected == wow_tournament(expected.tournament_format, expected.limit)
         case UwfRequest():

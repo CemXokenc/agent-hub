@@ -48,6 +48,7 @@ async def test_each_request_calls_its_endpoint(
 
 def test_every_tool_has_a_name() -> None:
     assert sorted(wow_data.TOOL_NAMES.values()) == [
+        "wow_cutoffs",
         "wow_guilds",
         "wow_rank",
         "wow_tournament",

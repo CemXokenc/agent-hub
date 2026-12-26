@@ -6,6 +6,7 @@ from app.orchestrator.agent import TextReply, ToolCall, TurnResult
 from app.orchestrator.constants import TOOL_RANK
 from app.orchestrator.history import tool_summary
 from app.orchestrator.modules.wow import (
+    CutoffsRequest,
     GuildsRequest,
     RankRequest,
     TournamentRequest,
@@ -72,6 +73,13 @@ CASES: tuple[EvalCase, ...] = (
     EvalCase("як там прогрес у Нехай Щастить?", GuildsRequest(guilds=("Нехай Щастить",))),
     EvalCase("скільки кромок у Нехай Щастить", UwfRequest("stats", guild="Нехай Щастить")),
     EvalCase("топ 3 кожної ролі в турнірі", TournamentRequest(limit=3)),
+    EvalCase("маги та локи", RankRequest(class_names=("Mage", "Warlock"))),
+    EvalCase("який там катфов", CutoffsRequest()),
+    EvalCase("який там 0.1", CutoffsRequest()),
+    EvalCase(
+        "виведи мені найкращого м+ гравця кожного класу (списком з 13 рядків)",
+        RankRequest(best_per_class=True),
+    ),
     # What it cannot do: a text answer, not a table with the condition dropped.
     EvalCase("топ мілі дд", None),
     EvalCase("топ гравців з сервера Тарен Мілл", None),

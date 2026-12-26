@@ -6,7 +6,7 @@ fitting tool the model answers in text.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic_ai import Agent, ToolOutput
@@ -32,6 +32,8 @@ BASE_INSTRUCTIONS = """You are a personal assistant. The user writes in Ukrainia
 If a tool fits the message, call exactly one tool. Set only the arguments the user asked for.
 If the message refines your previous call (e.g. "only tanks", "top 5"), call the tool again with all
 the earlier arguments and the change; a new question starts without them.
+Example: after a call with class_names ["Druid"], "and the healers?" is class_names ["Druid"]
+and roles ["healer"].
 Never drop a condition of the request. If the arguments cannot express a part of it (another filter
 or sorting, a past Mythic+ season, Classic, a realm), do not call a tool: say in the user's language
 what exactly you cannot do and what you can do instead.
@@ -57,6 +59,7 @@ class TextReply:
 @dataclass(frozen=True)
 class Rejected:
     reason: str  # our own sentence for the user
+    detail: str = field(default="", compare=False)  # what the provider or library said
 
 
 @dataclass(frozen=True)
@@ -104,12 +107,12 @@ async def run_turn(
         )
     except ToolArgumentError as error:
         return TurnResult(Rejected(str(error)))
-    except UnexpectedModelBehavior:  # arguments of a wrong type, an unknown tool, no answer
-        return TurnResult(Rejected(NOT_UNDERSTOOD))
+    except UnexpectedModelBehavior as error:  # wrong argument types, unknown tool, no answer
+        return TurnResult(Rejected(NOT_UNDERSTOOD, str(error)))
     except ModelHTTPError as error:
         if not is_bad_tool_call(error):
             raise
-        return TurnResult(Rejected(NOT_UNDERSTOOD))
+        return TurnResult(Rejected(NOT_UNDERSTOOD, str(error)))
     output = result.output
     outcome = TextReply(output) if isinstance(output, str) else ToolCall(output)
     usage = result.usage

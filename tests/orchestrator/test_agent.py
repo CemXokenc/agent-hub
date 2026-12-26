@@ -49,7 +49,7 @@ def tool(name: str, **arguments: Any) -> ToolCallPart:
     return ToolCallPart(name, arguments)
 
 
-async def test_the_four_tools_and_the_modules_are_offered() -> None:
+async def test_the_tools_and_the_modules_are_offered() -> None:
     fake = FakeModel(TextPart("hi"))
 
     await run_turn(build_agent(fake.model), "hi")
@@ -60,6 +60,7 @@ async def test_the_four_tools_and_the_modules_are_offered() -> None:
         "wow_rank",
         "wow_tournament",
         "wow_uwf",
+        "wow_cutoffs",
     ]
     assert info.allow_text_output
     assert "World of Warcraft" in (info.instructions or "")
