@@ -183,7 +183,7 @@ A change of the clock (Ukraine: last Sunday of March and October): `docker compo
 ```bash
 cd /opt/agent-hub
 docker compose ps                         # state (COMPOSE_FILE is set in .env)
-docker compose logs -f --tail 50 worker   # also: api, telegram, discord, migrate, web, caddy
+docker compose logs -f --tail 50 worker   # also: api, telegram, discord, migrate, web, caddy, orchestrator
 docker compose restart telegram
 docker stats --no-stream                  # memory: compare with the mem_limit values
 docker compose run --rm --no-deps api python -m scripts.api_keys --help   # scripts in the image
@@ -316,3 +316,54 @@ docker compose stop caddy web           # switch the site off; the API and the b
 ```
 To remove the site for good, take `web` out of `COMPOSE_PROFILES` and run
 `docker compose up -d --remove-orphans`.
+
+## 10. The assistant (chat of the website, stage 16a)
+One more container, `orchestrator`, of the profile `assistant`. It has no published port: only
+`web` calls it, so it is useless without the profile `web`. Until `assistant` is in
+`COMPOSE_PROFILES` it does not run, and with an empty `ORCHESTRATOR_URL` the site has no login.
+
+### 10.0 Before the first deploy of this version (otherwise the deploy job is red)
+`deploy/deploy.sh` requires every variable of `deploy/env.prod.example` in `.env`. On the VM:
+```bash
+cd /opt/agent-hub
+for key in ORCHESTRATOR_LLM_API_KEY ORCHESTRATOR_CLOUDFLARE_ACCOUNT_ID ORCHESTRATOR_CLOUDFLARE_API_TOKEN ORCHESTRATOR_URL; do grep -q "^$key=" .env || echo "$key=" >> .env; done
+grep -c '^ORCHESTRATOR_' .env      # 4
+```
+
+### 10.1 Keys
+- Groq: https://console.groq.com. Enable Zero Data Retention, then create a key. The free limits
+  are counted per organization, so local runs and `scripts.eval_agent` use the same quota.
+- Cloudflare (optional fallback): the account id and a token with the "Workers AI" permission.
+
+### 10.2 Switch it on
+```bash
+cd /opt/agent-hub
+nano .env      # the keys; ORCHESTRATOR_URL=http://orchestrator:8000; ADD assistant to COMPOSE_PROFILES
+docker compose up -d
+docker compose ps                              # orchestrator and web: healthy
+docker compose logs --tail 30 orchestrator
+docker compose exec api alembic current        # the revision of the newest file in migrations/
+```
+An empty `ORCHESTRATOR_LLM_API_KEY` makes the service restart again and again (see its log).
+
+### 10.3 Login codes
+A code works once and for 10 minutes. Without `--admin` a user has 5 messages a minute and 10 in
+24 hours.
+```bash
+docker compose run --rm --no-deps api python -m scripts.invite <name> --admin
+```
+To block a user, set `users.is_active = false` (his sessions stop working too).
+
+### 10.4 Check and memory
+Log in on the site, ask for the guild progress, then a refinement. After that and again after a day:
+```bash
+docker stats --no-stream      # orchestrator against its mem_limit (256m is an estimate)
+free -h                       # memory and swap of the VM
+```
+
+### 10.5 Switch it off
+```bash
+nano .env      # ORCHESTRATOR_URL= (empty) and take assistant out of COMPOSE_PROFILES
+docker compose up -d web
+docker compose --profile assistant rm -sf orchestrator
+```

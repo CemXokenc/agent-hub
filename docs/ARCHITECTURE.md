@@ -40,7 +40,7 @@ The website also talks to the orchestrator (login and chat), through app/clients
 | Realm slugs and display names | app/modules/wow/utils.py, realms.py |
 | Regions, game versions | app/modules/wow/regions.py, game_versions.py |
 | Constants (one `constants.py` per package) | app/modules/wow/ (also column lengths), app/modules/auth/, app/modules/assistant/, app/integrations/, app/clients/, app/bots/common/, app/bots/discord_bot/, app/web/ |
-| Assistant: agent, models with fallback, tools (not deployed yet) | app/orchestrator/: agent.py (run_turn), llm.py, config.py, constants.py, modules/ (wow.py: tools; wow_data.py: request -> API); manual eval scripts/eval_agent.py + eval_cases.py |
+| Assistant: agent, models with fallback, tools (deploy: compose service `orchestrator`, profile `assistant`) | app/orchestrator/: agent.py (run_turn), llm.py, config.py, constants.py, modules/ (wow.py: tools; wow_data.py: request -> API); manual eval scripts/eval_agent.py + eval_cases.py |
 | Assistant service: login, chat turn, limits, history | app/orchestrator/: main.py, router.py, schemas.py, chat.py (use cases, commit), history.py |
 | Schedule, job ids | app/worker.py, app/worker_constants.py |
 | Client of our REST API (bots and website) | app/clients/: api.py (ApiClient, ApiError with status and detail), orchestrator.py (OrchestratorClient, website only), constants.py (paths, timeout), config.py (BaseClientSettings: API_URL) |
