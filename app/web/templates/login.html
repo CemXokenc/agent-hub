@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Log in · {{ site_name }}{% endblock %}
+{% block content %}
+<h1>Log in</h1>
+<p>The chat is invite only. Enter the one-time code you were given.</p>
+{% if error %}<p class="errors-line" role="alert">{{ error }}</p>{% endif %}
+<form class="filters" method="post" action="/login">
+  <label>Code
+    <input type="text" name="code" maxlength="{{ max_length }}" autocomplete="one-time-code"
+           autocapitalize="off" spellcheck="false" required autofocus>
+  </label>
+  <button type="submit">Log in</button>
+</form>
+{% endblock %}

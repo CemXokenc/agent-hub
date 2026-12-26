@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "wow/_tables.html" import guilds_table, rank_table, tournament_cards, uwf_medals, uwf_results, uwf_stats with context %}
+{% block title %}Chat · {{ site_name }}{% endblock %}
+{% block head_extra %}<script src="/static/chat.js" defer></script>{% endblock %}
+{% block content %}
+<h1>Ask about the guilds</h1>
+
+<div id="turns" aria-live="polite">
+  {% if turn %}
+  {% set message, answer = turn %}
+  <article class="turn">
+    {% if message %}<p class="question">{{ message }}</p>{% endif %}
+    <div class="answer">
+      {% if answer.understood %}<p class="understood">{{ answer.understood }}</p>{% endif %}
+      {% if answer.text %}<p class="{{ 'errors-line' if answer.failed else 'reply' }}">{{ answer.text }}</p>{% endif %}
+      {% if answer.table == "guilds" %}{{ guilds_table(answer.context.rows) }}
+      {% elif answer.table == "rank" %}{{ rank_table(answer.context.entries, 1, answer.context.score_label) }}
+      {% elif answer.table == "tournament" %}{{ tournament_cards(answer.context.categories, answer.context.labels) }}
+      {% elif answer.table == "results" %}{{ uwf_results(answer.context.season_views) }}
+      {% elif answer.table == "champions" %}{{ uwf_medals(answer.context.rows) }}
+      {% elif answer.table == "stats" %}{{ uwf_stats(answer.context.rows) }}
+      {% endif %}
+      {% if answer.note %}<p class="note">{{ answer.note }}</p>{% endif %}
+      {% if answer.url %}<p class="note"><a href="{{ answer.url }}">Open the full page</a></p>{% endif %}
+    </div>
+  </article>
+  {% endif %}
+</div>
+
+<p id="send-error" class="errors-line" role="alert" hidden>The message was not sent. Check the connection, reload the page and try again.</p>
+<p id="waiting" class="htmx-indicator note">Waiting for the answer…</p>
+
+<form id="chat-form" class="composer" method="post" action="/chat" hx-post="/chat" hx-target="#turns"
+      hx-select="#turns > .turn" hx-swap="beforeend" hx-select-oob="#conversation" hx-sync="this:drop"
+      hx-indicator="#waiting" hx-disabled-elt="find input[name='message'], find button">
+  <input type="hidden" id="conversation" name="conversation_id" value="{{ conversation_id or '' }}">
+  <input type="text" name="message" value="{{ '' if turn else message }}" maxlength="{{ max_chars }}"
+         placeholder="For example: топ танків" aria-label="Message" autocomplete="off" required>
+  <button type="submit">Send</button>
+</form>
+
+<details class="examples">
+  <summary>What I can do</summary>
+  <p>Raid progress of guilds, the Mythic+ ranking, the tournament and the Ukrainian World First history. Choose an example to put it in the field.</p>
+  <ul lang="uk">
+    {% for phrase in examples %}
+    <li><a href="/?q={{ phrase | urlencode }}" data-example>{{ phrase }}</a></li>
+    {% endfor %}
+  </ul>
+</details>
+<p class="note">Your messages are sent to cloud AI models and stored. Reloading the page starts a new conversation.</p>
+{% endblock %}

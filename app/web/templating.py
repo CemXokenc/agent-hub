@@ -14,6 +14,7 @@ from app.web.constants import (
     DISCORD_BOT_INVITE_URL,
     NAV_MAIN,
     NAV_WOW,
+    SESSION_COOKIE,
     SILVER_MARKER,
     SITE_NAME,
     SITE_TAGLINE,
@@ -27,7 +28,10 @@ from app.web.constants import (
 def _common(request: Request) -> dict[str, Any]:
     settings: WebSettings = request.app.state.settings
     path = request.url.path
+    chat_enabled = getattr(request.app.state, "orchestrator", None) is not None
     return {
+        "chat_enabled": chat_enabled,
+        "logged_in": chat_enabled and SESSION_COOKIE in request.cookies,
         "site_name": SITE_NAME,
         "site_tagline": SITE_TAGLINE,
         "nav_main": NAV_MAIN,

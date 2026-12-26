@@ -10,6 +10,10 @@ class WebSettings(BaseClientSettings):
     # does not know its address (local run), so it writes no absolute links.
     site_host: str = Field(default="", validation_alias="SITE_HOST")
 
+    # The address of the assistant service (app.orchestrator). Empty: the site has no login and
+    # no chat.
+    orchestrator_url: str = Field(default="", validation_alias="ORCHESTRATOR_URL")
+
     @property
     def site_url(self) -> str:
         return f"https://{self.site_host}" if self.site_host else ""

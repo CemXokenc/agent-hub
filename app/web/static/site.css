@@ -133,3 +133,23 @@ a.button { display: inline-block; padding: .35rem .75rem; border: 1px solid var(
              text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
 .raider-io:hover, .raider-io:focus-visible { text-decoration-color: currentColor; }
 .raider-io:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: .2rem; }
+
+/* ---- login and chat ---- */
+.account { margin-left: auto; }
+.account form { margin: 0; }
+button.plain { padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; }
+.errors-line { color: var(--error); }
+.turn { margin: 1.5rem 0; scroll-margin-top: .5rem; }
+.question { width: fit-content; max-width: min(36rem, 90%); margin: 0 0 .75rem auto; padding: .5rem .8rem;
+            background: var(--card); border: 1px solid var(--line); border-radius: .9rem .9rem .2rem .9rem;
+            overflow-wrap: anywhere; }
+.understood { margin: 0 0 .5rem; font-weight: 600; }
+.reply { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 45rem; }
+.composer { display: flex; gap: .5rem; margin: 1rem 0 .75rem; }
+.composer input[type="text"] { flex: 1 1 auto; min-width: 0; padding: .55rem .75rem; }
+.composer :disabled { opacity: .6; cursor: progress; }
+/* htmx hides an indicator with opacity only; here it must not take space either. */
+.htmx-indicator { display: none; }
+.htmx-request.htmx-indicator { display: block; }
+.examples summary { cursor: pointer; color: var(--accent); }
+.examples li { padding: .15rem 0; }

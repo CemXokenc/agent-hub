@@ -20,6 +20,15 @@
       <a href="{{ path }}"{% if current_path == path %} aria-current="page"{% elif in_section %} aria-current="true"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>
+    {% if chat_enabled %}
+    <div class="account">
+      {% if logged_in %}
+      <form method="post" action="/logout"><button type="submit" class="plain">Log out</button></form>
+      {% else %}
+      <a href="/login"{% if current_path == "/login" %} aria-current="page"{% endif %}>Log in</a>
+      {% endif %}
+    </div>
+    {% endif %}
     {% if current_path.startswith("/wow/") %}
     <nav class="sub" aria-label="WoW">
       {% for label, path in nav_wow %}

@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.modules.auth.constants import SESSION_TTL_DAYS
 from app.modules.wow.constants import RANKING_DEFAULT_LIMIT
 
 WEB_DIR = Path(__file__).resolve().parent
@@ -78,6 +79,24 @@ TOURNAMENT_GUILD = TournamentGuild(region="eu", realm="howling-fjord", name="Ф�
 # /wow/uwf
 UWF_VIEWS = {"results": "Results", "champions": "Champions", "stats": "Statistics"}
 UWF_DEFAULT_VIEW = "results"
+
+# The chat with the agent.
+SESSION_COOKIE = "agent_hub_session"
+SESSION_COOKIE_MAX_AGE = SESSION_TTL_DAYS * 24 * 60 * 60  # seconds; as long as the session
+# A turn may try three models (30 s each) and then our API: longer than a call of the REST API.
+ORCHESTRATOR_TIMEOUT_SECONDS = 120.0
+FORM_MAX_BYTES = 8 * 1024  # a POST body: a phrase of 500 characters, percent-encoded, fits
+CHAT_MAX_ROWS = 20  # guilds or characters in one answer; the rest is on the /wow/ page
+MAX_CONVERSATION_ID = 2**31 - 1
+# Offered under "What I can do". A click only fills the field.
+EXAMPLE_PHRASES = (
+    "Покажи прогрес гільдій у рейді",
+    "найкращі фрост маги",
+    "танки гільдії Нехай Щастить",
+    "турнір з поділом дд на мілі та рендж",
+    "хто найчастіше вигравав UWF?",
+    "результати UWF за Midnight",
+)
 
 # Links in the footer. The same links as in the bots (a test keeps them equal).
 SOURCE_CODE_URL = "https://github.com/CemXokenc/agent-hub"

@@ -21,10 +21,11 @@ def test_the_decisions_copied_from_the_bots_are_still_equal() -> None:
 
 
 def test_the_site_does_not_load_the_database_settings() -> None:
-    """The site is a client of the API: it must not need (or see) the database password."""
+    """The site is a client of the API and of the assistant service: it must not need (or see) the
+    database password, and it runs no model."""
     code = (
         "import sys, app.web.main;"
-        "names = ('app.core.config', 'app.core.database', 'sqlalchemy');"
+        "names = ('app.core.config', 'app.core.database', 'sqlalchemy', 'pydantic_ai');"
         "bad = [name for name in names if name in sys.modules];"
         "print(bad)"
     )

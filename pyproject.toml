@@ -49,6 +49,8 @@ select = ["E", "W", "F", "I", "UP", "B", "SIM", "ASYNC", "RUF"]
 "app/bots/**" = ["RUF001"]
 # Ukrainian phrases a user would type to the assistant.
 "app/orchestrator/modules/wow.py" = ["RUF001"]
+"app/web/constants.py" = ["RUF001"]
+"tests/web/test_chat.py" = ["RUF001"]
 "scripts/eval_cases.py" = ["RUF001"]
 "tests/orchestrator/**" = ["RUF001"]
 

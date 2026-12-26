@@ -13,9 +13,16 @@
       <li><a href="/wow/uwf">UWF</a> - Ukrainian World First history</li>
     </ul>
   </section>
+  {% if chat_enabled %}
+  <section class="card">
+    <h2>Agent chat</h2>
+    <p>Ask about the guilds in your own words. <a href="/login">Log in</a> with an invite code.</p>
+  </section>
+  {% else %}
   <section class="card muted">
     <h2>More to come</h2>
     <p>The agent chat and other modules are planned.</p>
   </section>
+  {% endif %}
 </div>
 {% endblock %}
