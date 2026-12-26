@@ -48,7 +48,7 @@ class RankRequest:
     class_names: tuple[str, ...] = ()
     specs: tuple[str, ...] = ()  # "Class:Spec"
     roles: tuple[str, ...] = ()
-    character_names: tuple[str, ...] = ()  # spellings of the asked player
+    character_names: tuple[str, ...] = ()  # the asked players, as written
     limit: int | None = None
     best_per_class: bool = False
 
@@ -226,8 +226,7 @@ def wow_rank(
         list[str] | None,
         Field(
             description="Only when asked about one player (his score, ріо у X). The name as "
-            "written; if in Cyrillic, add likely Latin spellings (Сильвана: Сильвана, "
-            f"Sylvana, Silvana). At most {RANKING_MAX_NAMES}"
+            "the user wrote it, in the nominative; never translate it"
         ),
     ] = None,
     limit: Annotated[

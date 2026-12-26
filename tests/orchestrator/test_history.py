@@ -1,15 +1,18 @@
 from dataclasses import dataclass
+from typing import Any
 
-from pydantic_ai.messages import ModelMessage
+from pydantic_ai.messages import ModelMessage, ToolCallPart, ToolReturnPart
 
 from app.orchestrator.constants import HISTORY_TURNS
-from app.orchestrator.history import build_history
+from app.orchestrator.history import TOOL_RESULT, build_history
 
 
 @dataclass
 class Stored:
     role: str
     content: str
+    tool_name: str | None = None
+    tool_args: dict[str, Any] | None = None
 
 
 def texts(history: list[ModelMessage]) -> list[str]:
@@ -38,3 +41,15 @@ def test_only_the_last_turns_are_kept() -> None:
 
     assert len(result) == HISTORY_TURNS * 2
     assert result[0] == "q2"
+
+
+def test_a_tool_turn_is_replayed_as_the_call_without_data() -> None:
+    args = {"class_names": ["Mage"], "guildless": True, "limit": None, "specs": []}
+    stored = [Stored("user", "q"), Stored("assistant", "summary", "wow_rank", args)]
+
+    _, response, result = build_history(stored)
+
+    (call,), (returned,) = response.parts, result.parts
+    assert isinstance(call, ToolCallPart) and isinstance(returned, ToolReturnPart)
+    assert call.args == {"class_names": ["Mage"], "include_guildless": True}
+    assert (returned.content, returned.tool_call_id) == (TOOL_RESULT, call.tool_call_id)

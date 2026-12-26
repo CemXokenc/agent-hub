@@ -76,7 +76,7 @@ def test_a_character_passes_when_one_of_the_spellings_is_right() -> None:
     guessed = RankRequest(character_names=("Скемі", "skemy"))
 
     assert passed(case, TurnResult(ToolCall(guessed)))
-    assert not passed(case, TurnResult(ToolCall(RankRequest(character_names=("Skemi",)))))
+    assert not passed(case, TurnResult(ToolCall(RankRequest(character_names=("Skoma",)))))
 
 
 def test_only_a_wrong_table_is_silently_wrong() -> None:

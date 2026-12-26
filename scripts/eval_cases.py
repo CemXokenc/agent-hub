@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, replace
 
+from app.modules.wow.name_search import matching_names
 from app.orchestrator.agent import TextReply, ToolCall, TurnResult
 from app.orchestrator.constants import TOOL_RANK
 from app.orchestrator.history import tool_summary
@@ -16,21 +17,32 @@ from app.orchestrator.modules.wow import (
 
 
 @dataclass(frozen=True)
+class Earlier:
+    """A finished turn before the phrase."""
+
+    question: str
+    answer: str
+    tool: str | None = None
+    args: dict[str, object] | None = None
+
+
+@dataclass(frozen=True)
 class EvalCase:
     phrase: str
     expected: WowRequest | None  # None: no tool, a text answer
-    history: tuple[tuple[str, str], ...] = ()  # earlier (question, answer) turns
+    history: tuple[Earlier, ...] = ()
 
 
-def _asked(question: str, tool: str, **args: object) -> tuple[tuple[str, str], ...]:
+def _asked(question: str, tool: str, **args: object) -> tuple[Earlier, ...]:
     """A history of one earlier tool turn, as the service stores it."""
-    return ((question, tool_summary(tool, args)),)
+    return (Earlier(question, tool_summary(tool, args), tool, args),)
 
 
 _DK = ("Death Knight",)
 _UNHOLY = ("Death Knight:Unholy",)
 _MAGES = _asked("топ магів", TOOL_RANK, class_names=["Mage"])
-_REFUSED = (("гравці з Тарен Мілл", "Я не вмію фільтрувати за сервером."),)
+_PALADINS = _asked("топ паладінів", TOOL_RANK, class_names=["Paladin"])
+_REFUSED = (Earlier("гравці з Тарен Мілл", "Я не вмію фільтрувати за сервером."),)
 
 CASES: tuple[EvalCase, ...] = (
     EvalCase("Покажи прогрес гільдій у рейді", GuildsRequest()),
@@ -86,7 +98,7 @@ CASES: tuple[EvalCase, ...] = (
     EvalCase("рейтинг гравців за минулий сезон", None),
     EvalCase("які гільдії ще не взяли кромку?", None),
     # Follow-ups.
-    EvalCase("і тільки танків", RankRequest(class_names=("Mage",), roles=("tank",)), _MAGES),
+    EvalCase("і тільки танків", RankRequest(class_names=("Paladin",), roles=("tank",)), _PALADINS),
     EvalCase("а топ 5?", RankRequest(class_names=("Mage",), limit=5), _MAGES),
     EvalCase("покажи прогрес гільдій", GuildsRequest(), _MAGES),
     EvalCase("чому?", None, _REFUSED),
@@ -118,8 +130,9 @@ def passed(case: EvalCase, result: TurnResult) -> bool:
         return False
     wanted, got = case.expected, outcome.request
     if isinstance(wanted, RankRequest) and isinstance(got, RankRequest) and wanted.character_names:
-        # Any number of spellings is fine as long as the right one is among them.
-        if not set(_folded(wanted.character_names)) <= set(_folded(got.character_names)):
+        # What matters is whether the search would find the player.
+        players = [name.lower() for name in wanted.character_names]
+        if matching_names(got.character_names, players) != sorted(players):
             return False
         got = replace(got, character_names=wanted.character_names)
     return _normalized(got) == _normalized(wanted)

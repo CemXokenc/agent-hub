@@ -1,14 +1,20 @@
+from collections.abc import Callable
+from dataclasses import fields
+from inspect import signature
 from typing import get_args
 
 import pytest
 
 from app.modules.wow.ranking import TournamentFormat
+from app.orchestrator.history import tool_arguments
 from app.orchestrator.modules import ToolArgumentError
 from app.orchestrator.modules.wow import (
+    WOW_MODULE,
     GuildsRequest,
     RankRequest,
     TournamentFormatChoice,
     UwfRequest,
+    WowRequest,
     wow_guilds,
     wow_rank,
     wow_tournament,
@@ -104,3 +110,10 @@ def test_as_many_rows_as_classes_is_no_limit_for_the_best_of_every_class() -> No
     assert wow_rank(best_per_class=True, limit=13).limit is None
     assert wow_rank(best_per_class=True, limit=5).limit == 5
     assert wow_rank(limit=13).limit == 13
+
+
+@pytest.mark.parametrize("tool", WOW_MODULE.tools)
+def test_stored_fields_are_arguments_of_their_tool(tool: Callable[..., WowRequest]) -> None:
+    stored = dict.fromkeys((field.name for field in fields(tool())), "set")
+
+    assert set(tool_arguments(stored)) <= set(signature(tool).parameters)

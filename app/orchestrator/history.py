@@ -1,7 +1,7 @@
 """Stored messages -> the history the model sees. Pure: no database here.
 
-Only finished turns (a question and its answer). The answer of a tool turn is stored as a short
-summary of the call, so the model never sees game data.
+Only finished turns (a question and its answer). A tool turn is replayed as the call the model
+made, with a fixed result, so the model never sees game data.
 """
 
 import json
@@ -13,11 +13,17 @@ from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
     TextPart,
+    ToolCallPart,
+    ToolReturnPart,
     UserPromptPart,
 )
 
 from app.modules.assistant.constants import MessageRole
 from app.orchestrator.constants import HISTORY_TURNS
+
+TOOL_RESULT = "Shown to the user."
+# A field of a request dataclass -> the argument of its tool, where the names differ.
+_ARGUMENT_NAMES = {"guildless": "include_guildless"}
 
 
 class StoredMessage(Protocol):
@@ -25,27 +31,48 @@ class StoredMessage(Protocol):
     def role(self) -> str: ...
     @property
     def content(self) -> str: ...
+    @property
+    def tool_name(self) -> str | None: ...
+    @property
+    def tool_args(self) -> dict[str, Any] | None: ...
+
+
+def _given(args: dict[str, Any]) -> dict[str, Any]:
+    """Without the arguments that were not set."""
+    return {key: value for key, value in args.items() if value not in (None, False, (), [])}
 
 
 def tool_summary(tool_name: str, args: dict[str, Any]) -> str:
-    """What the model will read about a tool turn later: the call, without any data."""
-    given = {key: value for key, value in args.items() if value not in (None, False, (), [])}
-    return f"(Shown to the user: {tool_name} {json.dumps(given, ensure_ascii=False)})"
+    """The stored text of a tool turn: the call, without any data."""
+    return f"(Shown to the user: {tool_name} {json.dumps(_given(args), ensure_ascii=False)})"
+
+
+def tool_arguments(args: dict[str, Any]) -> dict[str, Any]:
+    """The stored fields of a request as the arguments the model would send."""
+    return {_ARGUMENT_NAMES.get(key, key): value for key, value in _given(args).items()}
+
+
+def _answer(message: StoredMessage, call_id: str) -> list[ModelMessage]:
+    if message.tool_name is None:
+        return [ModelResponse(parts=[TextPart(message.content)])]
+    call = ToolCallPart(message.tool_name, tool_arguments(message.tool_args or {}), call_id)
+    result = ToolReturnPart(message.tool_name, TOOL_RESULT, call_id)
+    return [ModelResponse(parts=[call]), ModelRequest(parts=[result])]
 
 
 def build_history(messages: Sequence[StoredMessage]) -> list[ModelMessage]:
     """`messages` are ordered from the oldest."""
-    turns: list[tuple[str, str]] = []
+    turns: list[tuple[str, StoredMessage]] = []
     question: str | None = None
     for message in messages:
         if message.role == MessageRole.USER:
             question = message.content
         elif question is not None:
-            turns.append((question, message.content))
+            turns.append((question, message))
             question = None
 
     history: list[ModelMessage] = []
-    for asked, answered in turns[-HISTORY_TURNS:]:
+    for number, (asked, answer) in enumerate(turns[-HISTORY_TURNS:]):
         history.append(ModelRequest(parts=[UserPromptPart(asked)]))
-        history.append(ModelResponse(parts=[TextPart(answered)]))
+        history.extend(_answer(answer, f"call_{number}"))
     return history

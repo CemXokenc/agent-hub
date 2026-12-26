@@ -27,16 +27,16 @@ class Turn:
 
     role: str
     content: str
+    tool_name: str | None = None
+    tool_args: dict[str, object] | None = None
 
 
 def _history(case: EvalCase) -> list[ModelMessage]:
-    return build_history(
-        [
-            Turn(role, content)
-            for question, answer in case.history
-            for role, content in ((MessageRole.USER, question), (MessageRole.ASSISTANT, answer))
-        ]
-    )
+    stored: list[Turn] = []
+    for earlier in case.history:
+        stored.append(Turn(MessageRole.USER, earlier.question))
+        stored.append(Turn(MessageRole.ASSISTANT, earlier.answer, earlier.tool, earlier.args))
+    return build_history(stored)
 
 
 async def evaluate(limit: int, delay: float, only: str, cloudflare: bool = False) -> int:
