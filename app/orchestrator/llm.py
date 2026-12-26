@@ -87,6 +87,18 @@ def _should_fall_back(error: Exception) -> bool:
     return isinstance(error, ModelAPIError) and not is_bad_tool_call(error)
 
 
+def build_cloudflare_model(settings: OrchestratorSettings) -> OpenAIChatModel | None:
+    """The fallback on Workers AI; None without both of its settings."""
+    if not (settings.cloudflare_account_id and settings.cloudflare_api_token):
+        return None
+    return _openai_model(
+        CLOUDFLARE_MODEL,
+        CLOUDFLARE_BASE_URL.format(account_id=settings.cloudflare_account_id),
+        settings.cloudflare_api_token.get_secret_value(),
+        retries=0,
+    )
+
+
 def build_model_chain(settings: OrchestratorSettings) -> Model:
     """The configured model and, for the default provider only, its fallbacks.
 
@@ -98,15 +110,8 @@ def build_model_chain(settings: OrchestratorSettings) -> Model:
     # With a fallback at hand the next model is better than a retry of the same one.
     primary = build_model(settings, retries=0)
     fallbacks: list[Model] = []
-    if settings.cloudflare_account_id and settings.cloudflare_api_token:
-        fallbacks.append(
-            _openai_model(
-                CLOUDFLARE_MODEL,
-                CLOUDFLARE_BASE_URL.format(account_id=settings.cloudflare_account_id),
-                settings.cloudflare_api_token.get_secret_value(),
-                retries=0,
-            )
-        )
+    if cloudflare := build_cloudflare_model(settings):
+        fallbacks.append(cloudflare)
     fallbacks.append(
         _openai_model(
             settings.llm_backup_model,

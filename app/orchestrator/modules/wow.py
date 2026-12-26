@@ -255,7 +255,10 @@ def wow_rank(
         specs=tuple(f"{owner}{SPEC_SEPARATOR}{spec}" for owner, spec in chosen.specs),
         roles=tuple(role.value for role in chosen.roles),
         character_names=_names(character_names)[:RANKING_MAX_NAMES],
-        limit=_limit(limit, RANKING_DEFAULT_LIMIT),
+        # One row per class is everything there is: asking for that many is no limit.
+        limit=None
+        if best_per_class and (limit or 0) >= len(CLASS_NAMES)
+        else _limit(limit, RANKING_DEFAULT_LIMIT),
         best_per_class=bool(best_per_class),
     )
 

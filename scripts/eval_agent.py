@@ -17,7 +17,7 @@ from app.orchestrator.agent import TextReply, build_agent, run_turn
 from app.orchestrator.config import OrchestratorSettings
 from app.orchestrator.constants import EVAL_DELAY_SECONDS
 from app.orchestrator.history import build_history
-from app.orchestrator.llm import build_model
+from app.orchestrator.llm import build_cloudflare_model, build_model
 from scripts.eval_cases import CASES, EvalCase, passed, silently_wrong
 
 
@@ -39,18 +39,22 @@ def _history(case: EvalCase) -> list[ModelMessage]:
     )
 
 
-async def evaluate(limit: int, delay: float, only: str) -> int:
+async def evaluate(limit: int, delay: float, only: str, cloudflare: bool = False) -> int:
     try:
         settings = OrchestratorSettings()
     except ValidationError:
         print("Set ORCHESTRATOR_LLM_API_KEY in .env")
         return 1
-    agent = build_agent(build_model(settings))
+    model = build_cloudflare_model(settings) if cloudflare else build_model(settings)
+    if model is None:
+        print("Set ORCHESTRATOR_CLOUDFLARE_ACCOUNT_ID and ORCHESTRATOR_CLOUDFLARE_API_TOKEN")
+        return 1
+    agent = build_agent(model)
     cases = [case for case in CASES if only.casefold() in case.phrase.casefold()][:limit]
     if not cases:
         print(f"No phrase contains {only!r}")
         return 1
-    print(f"Model: {settings.llm_model} at {settings.llm_base_url}")
+    print(f"Model: {model.model_name} at {model.base_url}")
 
     good = wrong = 0
     for number, case in enumerate(cases, start=1):
@@ -80,8 +84,11 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=len(CASES), help="only the first N phrases")
     parser.add_argument("--delay", type=float, default=EVAL_DELAY_SECONDS, help="seconds between")
     parser.add_argument("--only", default="", help="only the phrases that contain this text")
+    parser.add_argument(
+        "--cloudflare", action="store_true", help="ask the Cloudflare fallback, not the main model"
+    )
     args = parser.parse_args()
-    sys.exit(asyncio.run(evaluate(args.limit, args.delay, args.only)))
+    sys.exit(asyncio.run(evaluate(args.limit, args.delay, args.only, args.cloudflare)))
 
 
 if __name__ == "__main__":

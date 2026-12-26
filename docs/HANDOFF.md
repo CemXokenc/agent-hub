@@ -777,6 +777,8 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   of a spec is found by the tool; hints for "прот", "ріо" and the world rank (the model took it
   for a row count and asked how many); an example of a refinement in the instructions; new tool
   `wow_cutoffs` (катоф, "0.1"); `best_per_class` in wow_rank and `/characters/ranking`.
+- `scripts.eval_agent --cloudflare` asks the Cloudflare fallback (not run yet). Acceptance stays
+  on Groq, the main model.
 - Rejected.detail keeps what the provider said; the eval prints it (one "покажи прогрес гільдій"
   after a ranking turn was refused, cause unknown).
 - Still doubtful: "скільки ріо у Скемі" (went to wow_guilds; the Latin spelling is a guess, the

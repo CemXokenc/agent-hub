@@ -98,3 +98,9 @@ def test_the_default_number_said_aloud_is_no_limit() -> None:
     assert wow_rank(limit=20) == RankRequest()
     assert wow_guilds(limit=20) == GuildsRequest()
     assert wow_tournament(limit=20).limit is None
+
+
+def test_as_many_rows_as_classes_is_no_limit_for_the_best_of_every_class() -> None:
+    assert wow_rank(best_per_class=True, limit=13).limit is None
+    assert wow_rank(best_per_class=True, limit=5).limit == 5
+    assert wow_rank(limit=13).limit == 13
