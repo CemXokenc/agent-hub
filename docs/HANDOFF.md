@@ -740,7 +740,7 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
 - `SameSite=Strict`: after a link from another site the first page looks logged out.
 - A POST body is at most 8 KiB. `/login` has no rate limit (codes are 128 random bits).
 - The chat shows at most 20 rows of the guild ranking, character ranking, medal table and
-  statistics, with a link to the full page. The tournament (20 per role) and the UWF results are
+  statistics, with a link to the full page (guilds filtered by Cutting Edge or world rank: 50). The tournament (20 per role) and the UWF results are
   not cut.
 - The site waits 120 s for the service.
 - Verified in the sandbox: ruff, mypy, 662 tests on a real Postgres 16 (one goes site -> real
@@ -799,8 +799,11 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
 - Rejected.detail keeps what the provider said; the eval prints it.
 - Left as is: a text answer that once invented a raid name.
 - 2026-12-27, `--skip 14` on Groq: 28 of 30 passed, then the daily quota ran out; 2 phrases left
-  (`--skip 43`). The eval case "прот паліки" is removed: nobody says that word. Open: "хто взяв
-  кромку в Андермайні" sometimes gets `limit=50` (the maximum, meant as "all of them").
+  (`--skip 43`). The eval case "прот паліки" is removed: nobody says that word.
+- "хто взяв кромку в Андермайні" sometimes got `limit=50` (the maximum, meant as "all of them").
+  Fixed in code, the prompt is unchanged: a guild list filtered by Cutting Edge or world rank
+  shows up to 50 rows by default (the unfiltered one 20), and `wow_guilds` treats 50 there as no
+  limit. The eval was not run after this.
 - The assistant was switched on before these checks were finished.
 
 ### Step 5: deploy (DONE, switched on on the VM 2026-12-27)
@@ -819,7 +822,9 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   few questions on the site answered. `docker stats` soon after the start: orchestrator 119.6 MiB of
   256 (47%), web 46.7, api 66.8, telegram 159.9 of 384. VM: 1.4 of 5.8 GiB used, 4.4 available,
   swap unused. `mem_limit` stays.
-- Not checked yet: memory after a day of use.
+- Not checked yet: memory after a day of use. `docker stats` of 2026-12-27 was taken 3 minutes
+  after the app containers were recreated: orchestrator 119.4 MiB of 256, telegram 159.7 of 384,
+  swap unused. Check `docker ps` uptime before the next measurement.
 - shellcheck of the sandbox (newer) warns SC2337 about `grep -q` in a pipe in setup-vm.sh: old
   code, not changed.
 
@@ -994,7 +999,7 @@ before the API is hosted.
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
-16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. NEXT: the 2 eval phrases left (`--skip 43`), decide on
-    `limit=50` for the Undermine phrase, `docker stats` after a day; then 16b.
+16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. NEXT: the 2 eval phrases left (`--skip 43`),
+    `docker stats` after a day; then 16b.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.
