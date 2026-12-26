@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from dataclasses import fields
 from inspect import signature
-from typing import get_args
+from typing import Any, get_args
 
 import pytest
 
@@ -69,6 +69,23 @@ def test_a_number_that_makes_no_sense_is_no_filter(number: int) -> None:
     assert wow_guilds(max_world_rank=number, limit=number) == GuildsRequest()
     assert wow_rank(limit=number) == RankRequest()
     assert wow_tournament(limit=number).limit is None
+
+
+@pytest.mark.parametrize(
+    ("filters", "limit", "expected"),
+    [
+        ({"cutting_edge": True}, 50, None),
+        ({"max_world_rank": 1000}, 50, None),
+        ({"cutting_edge": True}, 20, 20),
+        ({"cutting_edge": True}, 5, 5),
+        ({}, 50, 50),
+        ({}, 20, None),
+    ],
+)
+def test_guild_limit_that_equals_the_default_is_no_limit(
+    filters: dict[str, Any], limit: int, expected: int | None
+) -> None:
+    assert wow_guilds(**filters, limit=limit).limit == expected
 
 
 def test_rank_character_spellings_are_cleaned_and_capped() -> None:

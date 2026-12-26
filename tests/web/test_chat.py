@@ -432,6 +432,31 @@ async def test_no_guild_with_cutting_edge_is_said(
     assert "No guild matches." in page
 
 
+@pytest.mark.parametrize(
+    ("filters", "shown"),
+    [({}, 20), ({"cutting_edge": True}, 50), ({"max_world_rank": 1000}, 50)],
+)
+async def test_a_filtered_guild_list_is_longer_than_the_ranking(
+    site: httpx.AsyncClient, assistant: Assistant, filters: dict[str, object], shown: int
+) -> None:
+    rows = [
+        progress_row(
+            guild_name=f"Guild{number}",
+            difficulty="mythic",
+            bosses_killed=8,
+            bosses_total=8,
+            world_rank=number,
+        )
+        for number in range(1, 56)
+    ]
+    assistant.tool("wow_guilds", {"raid": None, **filters}, progress(*rows))
+
+    page = (await ask(site)).text
+
+    assert f"Guild{shown}<" in page
+    assert f"Guild{shown + 1}<" not in page
+
+
 @pytest.mark.parametrize(("limit", "shown", "capped"), [(2, 2, False), (100, 50, True)])
 async def test_rank_shows_as_many_rows_as_asked_up_to_the_maximum(
     site: httpx.AsyncClient, assistant: Assistant, limit: int, shown: int, capped: bool

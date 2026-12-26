@@ -76,7 +76,9 @@ def _guilds(args: Mapping[str, Any], data: Any) -> Answer:
     names = tuple(args.get("guilds") or ())
     cutting_edge = bool(args.get("cutting_edge"))
     max_world_rank: int | None = args.get("max_world_rank")
-    limit, capped = _shown(args.get("limit"), CHAT_MAX_ROWS, RANKING_MAX_LIMIT)
+    # "Who has Cutting Edge" asks for all of them, not for the head of a ranking.
+    default = RANKING_MAX_LIMIT if cutting_edge or max_world_rank is not None else CHAT_MAX_ROWS
+    limit, capped = _shown(args.get("limit"), default, RANKING_MAX_LIMIT)
     found = filter_guilds(
         progress.entries,
         names=names,

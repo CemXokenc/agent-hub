@@ -178,12 +178,15 @@ def wow_guilds(
     ] = None,
 ) -> GuildsRequest:
     """Raid progress ranking of guilds: bosses killed, world rank, pulls."""
+    max_world_rank = _positive(max_world_rank)
+    # A filtered list is shown up to the maximum, so the maximum said by the model is no limit.
+    filtered = bool(cutting_edge) or max_world_rank is not None
     return GuildsRequest(
         raid=_raid_slug(raid) if raid else None,
         guilds=_names(guilds),
         cutting_edge=bool(cutting_edge),
-        max_world_rank=_positive(max_world_rank),
-        limit=_limit(limit, RANKING_DEFAULT_LIMIT),
+        max_world_rank=max_world_rank,
+        limit=_limit(limit, RANKING_MAX_LIMIT if filtered else RANKING_DEFAULT_LIMIT),
     )
 
 
