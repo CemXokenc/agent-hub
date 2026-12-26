@@ -494,3 +494,25 @@ async def test_how_to_use_lists_the_limits(site: httpx.AsyncClient) -> None:
 
     assert "How to use" in page
     assert "5 messages a minute and 10 in 24 hours" in " ".join(page.split())
+
+
+async def test_cutoffs_are_a_sentence(site: httpx.AsyncClient, assistant: Assistant) -> None:
+    data = {"season": "Season 1", "total": 0, "cutoffs": {"eu": 3450}, "entries": []}
+    assistant.tool("wow_cutoffs", {}, data)
+
+    page = (await ask(site)).text
+
+    assert "Top 0.1%: EU 3450." in page
+    assert "Season 1" in page
+
+
+async def test_the_best_of_every_class_has_no_full_page(
+    site: httpx.AsyncClient, assistant: Assistant
+) -> None:
+    data = {"season": "Season 1", "total": 1, "entries": [ranked("Frosty")]}
+    assistant.tool("wow_rank", {"best_per_class": True}, data)
+
+    page = (await ask(site)).text
+
+    assert "the best of every class" in page
+    assert "Open the full page" not in page

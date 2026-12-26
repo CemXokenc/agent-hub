@@ -18,7 +18,13 @@ from app.modules.wow.guild_filters import filter_guilds
 from app.modules.wow.rank_filters import parse_rank_filter
 from app.modules.wow.schemas import RaidProgressRead, RankingRead, TournamentRead, UwfKillRead
 from app.modules.wow.uwf_views import MedalRow, StatsRow, medal_table, statistics
-from app.orchestrator.constants import TOOL_GUILDS, TOOL_RANK, TOOL_TOURNAMENT, TOOL_UWF
+from app.orchestrator.constants import (
+    TOOL_CUTOFFS,
+    TOOL_GUILDS,
+    TOOL_RANK,
+    TOOL_TOURNAMENT,
+    TOOL_UWF,
+)
 from app.orchestrator.schemas import ChatResponse
 from app.web import uwf
 from app.web.constants import (
@@ -119,6 +125,7 @@ def _rank(args: Mapping[str, Any], data: Any) -> Answer:
     names = tuple(args.get("guilds") or ())
     guildless = bool(args.get("guildless"))
     character_names = tuple(args.get("character_names") or ())
+    best_per_class = bool(args.get("best_per_class"))
     limit, capped = _shown(args.get("limit"), CHAT_MAX_ROWS, RANKING_MAX_LIMIT)
     query = RankQuery(
         page=1,
@@ -139,6 +146,8 @@ def _rank(args: Mapping[str, Any], data: Any) -> Answer:
         chosen.append("guilds: " + ", ".join([*names, *(["no guild"] if guildless else [])]))
     if character_names:
         chosen.append("character: " + " / ".join(character_names))
+    if best_per_class:
+        chosen.append("the best of every class")
     if args.get("limit") is not None:
         chosen.append(f"top {limit}")
     entries = result.entries[:limit]
@@ -163,13 +172,26 @@ def _rank(args: Mapping[str, Any], data: Any) -> Answer:
         table="rank" if entries else "",
         understood="Mythic+ ranking, " + ("; ".join(chosen) or "all characters"),
         # The /wow/rank page cannot search by name, and a row number there is not a place here.
-        url="" if character_names else rank_url(query, 1),
+        url="" if character_names or best_per_class else rank_url(query, 1),
         note=note,
         context={
             "entries": entries,
             "score_label": score_label_of(filters),
             "first_number": None if character_names else 1,
         },
+    )
+
+
+def _cutoffs(args: Mapping[str, Any], data: Any) -> Answer:
+    result = RankingRead.model_validate(data)
+    lines = [
+        f"Top {share}: {cutoff_text(cutoffs)}."
+        for share, cutoffs in (("0.1%", result.cutoffs), ("1%", result.silver_cutoffs))
+        if cutoffs
+    ]
+    return Answer(
+        understood=f"Mythic+ score cutoffs, {result.season or 'no season yet'}",
+        text=" ".join(lines) or "The cutoffs are not known yet.",
     )
 
 
@@ -243,6 +265,7 @@ def _uwf(args: Mapping[str, Any], data: Any) -> Answer:
 _BUILDERS: dict[str, Callable[[Mapping[str, Any], Any], Answer]] = {
     TOOL_GUILDS: _guilds,
     TOOL_RANK: _rank,
+    TOOL_CUTOFFS: _cutoffs,
     TOOL_TOURNAMENT: _tournament,
     TOOL_UWF: _uwf,
 }
