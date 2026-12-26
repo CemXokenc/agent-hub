@@ -723,7 +723,7 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   `tool_use_failed`. No imitation of the history summary was seen in the short live check. The eval
   runs without history; to run it on Cloudflare set `ORCHESTRATOR_LLM_*` to Cloudflare for that run.
 
-### Step 4: web (BUILT, waiting for the owner's check in a browser)
+### Step 4: web (BUILT; login, reuse of a code and logout checked by the owner in a browser)
 - New setting of the site: `ORCHESTRATOR_URL` (empty: no login, no chat, the site looks as before).
   No new dependency, no migration.
 - Files: `app/clients/orchestrator.py` (OrchestratorClient, OrchestratorError; reuses the schemas
@@ -748,6 +748,19 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   conversation id, the disabled field, 429, the redirect of a dead session).
 - NOT verified: a real browser, the look (also on a phone), a real model, Caddy in front.
 - For step 5: `web` needs `ORCHESTRATOR_URL` in compose and in `deploy/env.prod.example`.
+
+### Quality of the answers: first live test (the NEXT task, before step 5; nothing agreed yet)
+- No argument for "top N": "топ 50 дк" and "топ 10 анхолі дк" both gave 20 rows, silently.
+- Ukrainian slang is unknown: "анхоліків" became the guild "Ankholek"; "топ 10 анхолі дк" lost
+  the spec.
+- No way to ask for one character ("скільки ріо у Скемі"; Skemy was in the table above).
+- wow_guilds has no filters: Cutting Edge ("з кромкой") and "top 1000 by world rank" cannot be
+  asked. "чому?" after such a refusal showed the unfiltered table.
+- Text answers say "I do not understand" instead of what the assistant cannot do.
+- A spec filter lists a character under its ACTIVE spec (Blood in the Unholy ranking): the score
+  is right, the column is confusing.
+- Which model answered was not checked (`messages.model`): gpt-oss-20b is known to err silently.
+- Start with these phrases in `scripts/eval_cases.py`, so that a change can be measured.
 
 ### Steps of 16a (one chat each)
 1. Agent + 4 tools, no database, no HTTP: fake-model tests, manual eval script (~20 phrases).
@@ -906,6 +919,7 @@ before the API is hosted.
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
-16. Assistant platform (plan above): 16a steps 1-4 done, NEXT is step 5 (deploy); then 16b.
+16. Assistant platform (plan above): 16a steps 1-4 done, NEXT is the quality of the answers (see above), then step 5 (deploy);
+    then 16b.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.
