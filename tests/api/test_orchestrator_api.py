@@ -139,7 +139,7 @@ async def test_a_tool_turn_returns_data_and_stores_only_the_call(
     body = (await ask(http, headers)).json()
 
     assert (body["kind"], body["tool"], body["data"]) == ("tool", "wow_uwf", [])
-    assert body["args"] == {"view": "stats", "expansion": None, "season": None}
+    assert body["args"] == {"view": "stats", "expansion": None, "season": None, "guild": None}
     answer = (await stored(session))[1]
     assert answer.tool_name == "wow_uwf"
     assert answer.tool_args == body["args"]

@@ -14,7 +14,14 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from app.modules.wow.constants import RANKING_MAX_FILTER_VALUES, UWF_MAX_SEASON
+from app.modules.wow.constants import (
+    RANKING_DEFAULT_LIMIT,
+    RANKING_MAX_FILTER_VALUES,
+    RANKING_MAX_LIMIT,
+    RANKING_MAX_NAMES,
+    TOURNAMENT_DEFAULT_TOP,
+    UWF_MAX_SEASON,
+)
 from app.modules.wow.raids import RAIDS
 from app.modules.wow.rank_filters import SPEC_SEPARATOR, parse_rank_filter
 from app.modules.wow.specs import CLASS_NAMES
@@ -28,6 +35,10 @@ RoleChoice = Literal["tank", "healer", "dps"]
 @dataclass(frozen=True)
 class GuildsRequest:
     raid: str | None = None  # a slug; None is the current raid
+    guilds: tuple[str, ...] = ()  # empty: all guilds
+    cutting_edge: bool = False
+    max_world_rank: int | None = None
+    limit: int | None = None  # as asked (may exceed what is shown); None: the default
 
 
 @dataclass(frozen=True)
@@ -37,11 +48,14 @@ class RankRequest:
     class_names: tuple[str, ...] = ()
     specs: tuple[str, ...] = ()  # "Class:Spec"
     roles: tuple[str, ...] = ()
+    character_names: tuple[str, ...] = ()  # spellings of the asked player
+    limit: int | None = None
 
 
 @dataclass(frozen=True)
 class TournamentRequest:
     tournament_format: TournamentFormatChoice = "three_roles"
+    limit: int | None = None  # players of every role
 
 
 @dataclass(frozen=True)
@@ -49,6 +63,7 @@ class UwfRequest:
     view: UwfView = "results"
     expansion: str | None = None
     season: int | None = None
+    guild: str | None = None
 
 
 WowRequest = GuildsRequest | RankRequest | TournamentRequest | UwfRequest
@@ -57,6 +72,21 @@ _RAID_LIST = "; ".join(f"{raid.slug} = {raid.name}" for raid in RAIDS)
 _CLASS_LIST = ", ".join(CLASS_NAMES)
 # How users write raids in Ukrainian: without a hint the model may invent an English name.
 _RAID_SPELLINGS = "Неруб-ар = nerubar-palace; Андермайн = liberation-of-undermine"
+
+
+# How users call classes and specs: without the list the model takes slang for a guild name or
+# loses the spec.
+_CLASS_SLANG = (
+    "дк=Death Knight, дх=Demon Hunter, друїд/дру=Druid, евокер=Evoker, хант=Hunter, "
+    "монк=Monk, пал=Paladin, прист=Priest, рога=Rogue, шам=Shaman, лок=Warlock, вар=Warrior"
+)
+_SPEC_SLANG = (
+    "анхолі=Unholy, ретрі/ретрик=Retribution, прот=Protection, холі=Holy, дц=Discipline, "
+    "шп=Shadow, рестор=Restoration, баланс/сова=Balance, ферал=Feral, ведмідь=Guardian, "
+    "мм=Marksmanship, бм=Beast Mastery"
+)
+# Numbers have no bounds in the schema: Groq would reject the whole call. Our code caps them.
+_LIMIT_HINT = "Only if the user says how many"
 
 
 # An enum in the schema restricts the model more than a list in prose does. The Python type stays a
@@ -73,6 +103,14 @@ def _raid_slug(text: str) -> str:
     raise ToolArgumentError(f"Unknown raid '{text}'. Raids: {known}.")
 
 
+def _positive(number: int | None) -> int | None:
+    return number if number is not None and number > 0 else None
+
+
+def _names(values: list[str] | None) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(value.strip() for value in values or () if value.strip()))
+
+
 def wow_guilds(
     raid: Annotated[
         RaidSlug | None,
@@ -81,15 +119,39 @@ def wow_guilds(
             f"In Ukrainian: {_RAID_SPELLINGS}"
         ),
     ] = None,
+    guilds: Annotated[
+        list[str] | None,
+        Field(description="Only when asked about particular guilds; names in the nominative"),
+    ] = None,
+    cutting_edge: Annotated[
+        bool | None,
+        Field(description="Only guilds with Cutting Edge (CE, кромка): every mythic boss killed"),
+    ] = None,
+    max_world_rank: Annotated[
+        int | None, Field(description="Only guilds in the top N of the WORLD (топ 1000 світу)")
+    ] = None,
+    limit: Annotated[
+        int | None,
+        Field(description=f"{_LIMIT_HINT} guilds of our ranking; at most {RANKING_MAX_LIMIT}"),
+    ] = None,
 ) -> GuildsRequest:
     """Raid progress ranking of guilds: bosses killed, world rank, pulls."""
-    return GuildsRequest(raid=_raid_slug(raid) if raid else None)
+    return GuildsRequest(
+        raid=_raid_slug(raid) if raid else None,
+        guilds=_names(guilds),
+        cutting_edge=bool(cutting_edge),
+        max_world_rank=_positive(max_world_rank),
+        limit=_positive(limit),
+    )
 
 
 def wow_rank(
     guilds: Annotated[
         list[str] | None,
-        Field(description="Guild names exactly as the user wrote them; omit for all guilds"),
+        Field(
+            description="Only guilds the user names (proper names, in the nominative). Class or "
+            "spec slang is never a guild"
+        ),
     ] = None,
     include_guildless: Annotated[
         bool | None,
@@ -97,19 +159,41 @@ def wow_rank(
     ] = None,
     class_names: Annotated[
         list[str] | None,
-        Field(description=f"Classes: {_CLASS_LIST}", max_length=RANKING_MAX_FILTER_VALUES),
+        Field(
+            description=f"Classes: {_CLASS_LIST}. In Ukrainian: {_CLASS_SLANG}",
+            max_length=RANKING_MAX_FILTER_VALUES,
+        ),
     ] = None,
     specs: Annotated[
         list[str] | None,
         Field(
             description=f"Specs as Class{SPEC_SEPARATOR}Spec, e.g. Mage{SPEC_SEPARATOR}Frost; "
-            "their classes must be in class_names",
+            "their classes must be in class_names. A spec name without a class means every class "
+            f"that has it. In Ukrainian: {_SPEC_SLANG}",
             max_length=RANKING_MAX_FILTER_VALUES,
         ),
     ] = None,
     roles: Annotated[
         list[RoleChoice] | None,
-        Field(description="Only if the user names a role; a spec does not imply one"),
+        Field(
+            description="Only if the user names a role (танки, хіли, дд); a spec does not imply "
+            "one. There is no melee or ranged"
+        ),
+    ] = None,
+    character_names: Annotated[
+        list[str] | None,
+        Field(
+            description="Only when asked about one player (his rating). The name as written; if "
+            "written in Cyrillic, add likely Latin spellings (Сильвана: Сильвана, Sylvana, "
+            f"Silvana). At most {RANKING_MAX_NAMES}"
+        ),
+    ] = None,
+    limit: Annotated[
+        int | None,
+        Field(
+            description=f"{_LIMIT_HINT} characters (топ 10); default {RANKING_DEFAULT_LIMIT}, "
+            f"at most {RANKING_MAX_LIMIT}"
+        ),
     ] = None,
 ) -> RankRequest:
     """Mythic+ rating ranking of characters (players), with filters."""
@@ -118,11 +202,13 @@ def wow_rank(
     except ValueError as error:  # an unknown class or spec, or a spec without its class
         raise ToolArgumentError(str(error)) from error
     return RankRequest(
-        guilds=tuple(name.strip() for name in guilds or () if name.strip()),
+        guilds=_names(guilds),
         guildless=bool(include_guildless),
         class_names=chosen.class_names,
         specs=tuple(f"{owner}{SPEC_SEPARATOR}{spec}" for owner, spec in chosen.specs),
         roles=tuple(role.value for role in chosen.roles),
+        character_names=_names(character_names)[:RANKING_MAX_NAMES],
+        limit=_positive(limit),
     )
 
 
@@ -131,9 +217,15 @@ def wow_tournament(
         TournamentFormatChoice | None,
         Field(description="four_roles splits DPS into melee and ranged"),
     ] = None,
+    limit: Annotated[
+        int | None,
+        Field(description=f"{_LIMIT_HINT} players per role; at most {TOURNAMENT_DEFAULT_TOP}"),
+    ] = None,
 ) -> TournamentRequest:
     """The tournament of our guild: its best players of every role."""
-    return TournamentRequest(tournament_format=tournament_format or "three_roles")
+    return TournamentRequest(
+        tournament_format=tournament_format or "three_roles", limit=_positive(limit)
+    )
 
 
 def wow_uwf(
@@ -148,10 +240,18 @@ def wow_uwf(
         str | None, Field(description="English expansion name, e.g. Midnight")
     ] = None,
     season: Annotated[int | None, Field(ge=1, le=UWF_MAX_SEASON)] = None,
+    guild: Annotated[
+        str | None,
+        Field(description="One guild's record (how many Cutting Edges, best place)"),
+    ] = None,
 ) -> UwfRequest:
     """Ukrainian World First (UWF): the history of raid races of Ukrainian guilds."""
+    guild = (guild or "").strip() or None
+    view = view or "results"
+    if guild and view == "results":
+        view = "stats"  # a season table of one guild would lose everybody's places
     return UwfRequest(
-        view=view or "results", expansion=(expansion or "").strip() or None, season=season
+        view=view, expansion=(expansion or "").strip() or None, season=season, guild=guild
     )
 
 

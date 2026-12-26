@@ -4,7 +4,7 @@ Separate from wow.py on purpose: the tools only describe what is asked, this mod
 """
 
 from app.clients.api import ApiClient
-from app.modules.wow.constants import API_MAX_LIMIT, RANKING_DEFAULT_LIMIT
+from app.modules.wow.constants import API_MAX_LIMIT, RANKING_DEFAULT_LIMIT, RANKING_MAX_LIMIT
 from app.modules.wow.game_versions import DEFAULT_VERSION
 from app.modules.wow.schemas import (
     RaidProgressRead,
@@ -49,7 +49,8 @@ async def fetch(api: ApiClient, request: WowRequest) -> WowData:
                 class_names=request.class_names,
                 specs=request.specs,
                 roles=request.roles,
-                limit=RANKING_DEFAULT_LIMIT,
+                names=request.character_names,
+                limit=min(request.limit or RANKING_DEFAULT_LIMIT, RANKING_MAX_LIMIT),
             )
         case TournamentRequest():
             return await api.tournament(
@@ -59,5 +60,5 @@ async def fetch(api: ApiClient, request: WowRequest) -> WowData:
                 tournament_format=request.tournament_format,
             )
         case UwfRequest():
-            # The whole history: the view, expansion and season are applied by whoever renders.
+            # The whole history: the view, expansion, season and guild are applied by the renderer.
             return await api.uwf_kills(game_version=DEFAULT_VERSION.value)

@@ -59,3 +59,23 @@ def test_the_tournament_guild_is_the_one_of_the_bots() -> None:
     ours, theirs = TOURNAMENT_GUILD, bots.TOURNAMENT_GUILD
 
     assert (ours.region, ours.realm, ours.name) == (theirs.region, theirs.realm, theirs.name)
+
+
+@pytest.mark.parametrize(("asked", "sent"), [(None, "20"), (10, "10"), (500, "50")])
+async def test_the_rank_limit_is_capped_and_names_are_sent(asked: int | None, sent: str) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(500)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="http://api"
+    ) as client:
+        with pytest.raises(ApiError):
+            await wow_data.fetch(
+                ApiClient(client), RankRequest(character_names=("A", "B"), limit=asked)
+            )
+
+    assert seen[0].url.params["limit"] == sent
+    assert seen[0].url.params.get_list("name") == ["A", "B"]

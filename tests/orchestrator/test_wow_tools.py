@@ -11,6 +11,7 @@ from app.orchestrator.modules.wow import (
     UwfRequest,
     wow_guilds,
     wow_rank,
+    wow_tournament,
     wow_uwf,
 )
 
@@ -55,3 +56,21 @@ def test_uwf_blank_expansion_is_no_filter() -> None:
 
 def test_tournament_formats_match_the_api() -> None:
     assert set(get_args(TournamentFormatChoice)) == {item.value for item in TournamentFormat}
+
+
+@pytest.mark.parametrize("number", [0, -5])
+def test_a_number_that_makes_no_sense_is_no_filter(number: int) -> None:
+    assert wow_guilds(max_world_rank=number, limit=number) == GuildsRequest()
+    assert wow_rank(limit=number) == RankRequest()
+    assert wow_tournament(limit=number).limit is None
+
+
+def test_rank_character_spellings_are_cleaned_and_capped() -> None:
+    request = wow_rank(character_names=[" A ", "A", "", "B", "C", "D", "E", "F"])
+
+    assert request.character_names == ("A", "B", "C", "D", "E")
+
+
+def test_uwf_of_one_guild_is_never_the_season_table() -> None:
+    assert wow_uwf(guild="X") == UwfRequest(view="stats", guild="X")
+    assert wow_uwf(view="champions", guild=" X ") == UwfRequest(view="champions", guild="X")

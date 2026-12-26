@@ -4,8 +4,9 @@ Only finished turns (a question and its answer). The answer of a tool turn is st
 summary of the call, so the model never sees game data.
 """
 
+import json
 from collections.abc import Sequence
-from typing import Protocol
+from typing import Any, Protocol
 
 from pydantic_ai.messages import (
     ModelMessage,
@@ -24,6 +25,12 @@ class StoredMessage(Protocol):
     def role(self) -> str: ...
     @property
     def content(self) -> str: ...
+
+
+def tool_summary(tool_name: str, args: dict[str, Any]) -> str:
+    """What the model will read about a tool turn later: the call, without any data."""
+    given = {key: value for key, value in args.items() if value not in (None, False, (), [])}
+    return f"(Shown to the user: {tool_name} {json.dumps(given, ensure_ascii=False)})"
 
 
 def build_history(messages: Sequence[StoredMessage]) -> list[ModelMessage]:

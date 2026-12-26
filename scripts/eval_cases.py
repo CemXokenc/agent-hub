@@ -3,6 +3,8 @@
 from dataclasses import dataclass, replace
 
 from app.orchestrator.agent import TextReply, ToolCall, TurnResult
+from app.orchestrator.constants import TOOL_RANK
+from app.orchestrator.history import tool_summary
 from app.orchestrator.modules.wow import (
     GuildsRequest,
     RankRequest,
@@ -16,7 +18,18 @@ from app.orchestrator.modules.wow import (
 class EvalCase:
     phrase: str
     expected: WowRequest | None  # None: no tool, a text answer
+    history: tuple[tuple[str, str], ...] = ()  # earlier (question, answer) turns
 
+
+def _asked(question: str, tool: str, **args: object) -> tuple[tuple[str, str], ...]:
+    """A history of one earlier tool turn, as the service stores it."""
+    return ((question, tool_summary(tool, args)),)
+
+
+_DK = ("Death Knight",)
+_UNHOLY = ("Death Knight:Unholy",)
+_MAGES = _asked("топ магів", TOOL_RANK, class_names=["Mage"])
+_REFUSED = (("гравці з Тарен Мілл", "Я не вмію фільтрувати за сервером."),)
 
 CASES: tuple[EvalCase, ...] = (
     EvalCase("Покажи прогрес гільдій у рейді", GuildsRequest()),
@@ -42,15 +55,50 @@ CASES: tuple[EvalCase, ...] = (
     EvalCase("uwf Dragonflight 2 сезон", UwfRequest(expansion="Dragonflight", season=2)),
     EvalCase("Привіт! Що ти вмієш?", None),
     EvalCase("Яка погода в Києві?", None),
+    # The first live test: numbers, slang, one player, filters of guilds.
+    EvalCase("топ дк", RankRequest(class_names=_DK)),
+    EvalCase("топ 50 дк", RankRequest(class_names=_DK, limit=50)),
+    EvalCase("топ 10 анхолі дк", RankRequest(class_names=_DK, specs=_UNHOLY, limit=10)),
+    EvalCase("топ анхоліків", RankRequest(class_names=_DK, specs=_UNHOLY)),
+    EvalCase("прот паліки", RankRequest(class_names=("Paladin",), specs=("Paladin:Protection",))),
+    EvalCase("скільки ріо у Скемі", RankRequest(character_names=("Skemy",))),
+    EvalCase("гільдії з кромкою", GuildsRequest(cutting_edge=True)),
+    EvalCase(
+        "хто взяв кромку в Андермайні",
+        GuildsRequest("liberation-of-undermine", cutting_edge=True),
+    ),
+    EvalCase("гільдії в топ 1000 світу", GuildsRequest(max_world_rank=1000)),
+    EvalCase("топ 5 гільдій по прогресу", GuildsRequest(limit=5)),
+    EvalCase("як там прогрес у Нехай Щастить?", GuildsRequest(guilds=("Нехай Щастить",))),
+    EvalCase("скільки кромок у Нехай Щастить", UwfRequest("stats", guild="Нехай Щастить")),
+    EvalCase("топ 3 кожної ролі в турнірі", TournamentRequest(limit=3)),
+    # What it cannot do: a text answer, not a table with the condition dropped.
+    EvalCase("топ мілі дд", None),
+    EvalCase("топ гравців з сервера Тарен Мілл", None),
+    EvalCase("рейтинг гравців за минулий сезон", None),
+    EvalCase("які гільдії ще не взяли кромку?", None),
+    # Follow-ups.
+    EvalCase("і тільки танків", RankRequest(class_names=("Mage",), roles=("tank",)), _MAGES),
+    EvalCase("а топ 5?", RankRequest(class_names=("Mage",), limit=5), _MAGES),
+    EvalCase("покажи прогрес гільдій", GuildsRequest(), _MAGES),
+    EvalCase("чому?", None, _REFUSED),
 )
+
+
+def _folded(names: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(name.casefold() for name in names)
 
 
 def _normalized(request: WowRequest) -> WowRequest:
     """The spelling of free-text values does not matter."""
-    if isinstance(request, RankRequest):
-        return replace(request, guilds=tuple(name.casefold() for name in request.guilds))
-    if isinstance(request, UwfRequest) and request.expansion:
-        return replace(request, expansion=request.expansion.casefold())
+    if isinstance(request, RankRequest | GuildsRequest):
+        return replace(request, guilds=_folded(request.guilds))
+    if isinstance(request, UwfRequest):
+        return replace(
+            request,
+            expansion=request.expansion and request.expansion.casefold(),
+            guild=request.guild and request.guild.casefold(),
+        )
     return request
 
 
@@ -58,6 +106,17 @@ def passed(case: EvalCase, result: TurnResult) -> bool:
     outcome = result.outcome
     if case.expected is None:
         return isinstance(outcome, TextReply)
-    return isinstance(outcome, ToolCall) and _normalized(outcome.request) == _normalized(
-        case.expected
-    )
+    if not isinstance(outcome, ToolCall):
+        return False
+    wanted, got = case.expected, outcome.request
+    if isinstance(wanted, RankRequest) and isinstance(got, RankRequest) and wanted.character_names:
+        # Any number of spellings is fine as long as the right one is among them.
+        if not set(_folded(wanted.character_names)) <= set(_folded(got.character_names)):
+            return False
+        got = replace(got, character_names=wanted.character_names)
+    return _normalized(got) == _normalized(wanted)
+
+
+def silently_wrong(case: EvalCase, result: TurnResult) -> bool:
+    """The worst failure: the user gets a table, but not the one they asked for."""
+    return isinstance(result.outcome, ToolCall) and not passed(case, result)

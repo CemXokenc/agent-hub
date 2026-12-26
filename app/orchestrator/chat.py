@@ -1,7 +1,6 @@
 """Use cases of the orchestrator: log in, log out, one turn of the chat. They commit."""
 
 import dataclasses
-import json
 import logging
 from typing import Any
 
@@ -15,7 +14,7 @@ from app.modules.assistant.constants import Channel, MessageRole
 from app.modules.auth import service as auth
 from app.orchestrator.agent import TextReply, ToolCall, TurnResult, run_turn
 from app.orchestrator.constants import DAY_LIMIT, HISTORY_MESSAGES_FETCHED, MINUTE_LIMIT
-from app.orchestrator.history import build_history
+from app.orchestrator.history import build_history, tool_summary
 from app.orchestrator.modules import wow_data
 from app.orchestrator.schemas import ChatResponse
 
@@ -80,12 +79,6 @@ def _model_failure(error: ModelAPIError | FallbackExceptionGroup) -> ChatError:
     return UnavailableError(MODEL_UNAVAILABLE)
 
 
-def _summary(tool_name: str, args: dict[str, Any]) -> str:
-    """What the model will read about this turn later: the call, without any data."""
-    given = {key: value for key, value in args.items() if value not in (None, False, (), [])}
-    return f"(Shown to the user: {tool_name} {json.dumps(given, ensure_ascii=False)})"
-
-
 async def _reply(
     api: ApiClient, result: TurnResult, conversation_id: int
 ) -> tuple[ChatResponse, str]:
@@ -107,7 +100,7 @@ async def _reply(
         response = ChatResponse(
             conversation_id=conversation_id, kind="tool", tool=name, args=args, data=data
         )
-        return response, _summary(name, args)
+        return response, tool_summary(name, args)
     if isinstance(outcome, TextReply):
         text, kind = outcome.text, "text"
     else:

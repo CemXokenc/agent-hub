@@ -29,7 +29,7 @@ LLM_TIMEOUT_SECONDS = 30.0
 LLM_HTTP_RETRIES = 1  # transport-level retries of the OpenAI client (429, 5xx)
 
 # The manual eval: a pause between phrases so that the tokens-per-minute limit is not hit.
-EVAL_DELAY_SECONDS = 12.0
+EVAL_DELAY_SECONDS = 20.0
 
 # Limits of a user who is not an admin: (window in seconds, messages in it).
 MINUTE_LIMIT = (60, 5)

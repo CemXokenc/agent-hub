@@ -6,43 +6,72 @@ Every phrase is one request of the daily quota of the provider.
 import argparse
 import asyncio
 import sys
+from dataclasses import dataclass
 
 from pydantic import ValidationError
 from pydantic_ai.exceptions import ModelAPIError
+from pydantic_ai.messages import ModelMessage
 
-from app.orchestrator.agent import build_agent, run_turn
+from app.modules.assistant.constants import MessageRole
+from app.orchestrator.agent import TextReply, build_agent, run_turn
 from app.orchestrator.config import OrchestratorSettings
 from app.orchestrator.constants import EVAL_DELAY_SECONDS
+from app.orchestrator.history import build_history
 from app.orchestrator.llm import build_model
-from scripts.eval_cases import CASES, passed
+from scripts.eval_cases import CASES, EvalCase, passed, silently_wrong
 
 
-async def evaluate(limit: int, delay: float) -> int:
+@dataclass(frozen=True)
+class Turn:
+    """A message as build_history reads it."""
+
+    role: str
+    content: str
+
+
+def _history(case: EvalCase) -> list[ModelMessage]:
+    return build_history(
+        [
+            Turn(role, content)
+            for question, answer in case.history
+            for role, content in ((MessageRole.USER, question), (MessageRole.ASSISTANT, answer))
+        ]
+    )
+
+
+async def evaluate(limit: int, delay: float, only: str) -> int:
     try:
         settings = OrchestratorSettings()
     except ValidationError:
         print("Set ORCHESTRATOR_LLM_API_KEY in .env")
         return 1
     agent = build_agent(build_model(settings))
-    cases = CASES[:limit]
+    cases = [case for case in CASES if only.casefold() in case.phrase.casefold()][:limit]
+    if not cases:
+        print(f"No phrase contains {only!r}")
+        return 1
     print(f"Model: {settings.llm_model} at {settings.llm_base_url}")
 
-    good = 0
+    good = wrong = 0
     for number, case in enumerate(cases, start=1):
         if number > 1:
             await asyncio.sleep(delay)
         try:
-            result = await run_turn(agent, case.phrase)
+            result = await run_turn(agent, case.phrase, _history(case))
         except ModelAPIError as error:
             print(f"ERR  {case.phrase}\n     {error}")
             continue
         ok = passed(case, result)
         good += ok
+        wrong += silently_wrong(case, result)
         tokens = f"{result.input_tokens}+{result.output_tokens}"
         print(f"{'OK  ' if ok else 'FAIL'} [{tokens}] {case.phrase}")
         if not ok:
             print(f"     expected: {case.expected or 'a text answer'}\n     got: {result.outcome}")
-    print(f"Passed {good} of {len(cases)}")
+        elif isinstance(result.outcome, TextReply):
+            # Passing only means "text": read it, the text itself is not checked.
+            print(f"     text: {result.outcome.text}")
+    print(f"Passed {good} of {len(cases)}, silently wrong: {wrong}")
     return 0 if good == len(cases) else 1
 
 
@@ -50,8 +79,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--limit", type=int, default=len(CASES), help="only the first N phrases")
     parser.add_argument("--delay", type=float, default=EVAL_DELAY_SECONDS, help="seconds between")
+    parser.add_argument("--only", default="", help="only the phrases that contain this text")
     args = parser.parse_args()
-    sys.exit(asyncio.run(evaluate(args.limit, args.delay)))
+    sys.exit(asyncio.run(evaluate(args.limit, args.delay, args.only)))
 
 
 if __name__ == "__main__":
