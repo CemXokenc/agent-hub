@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Any
 
-from pydantic_ai.messages import ModelMessage, ToolCallPart, ToolReturnPart
+from pydantic_ai.messages import ModelMessage, TextPart, ToolCallPart, ToolReturnPart
 
 from app.orchestrator.constants import HISTORY_TURNS
 from app.orchestrator.history import TOOL_RESULT, build_history
@@ -49,7 +49,8 @@ def test_a_tool_turn_is_replayed_as_the_call_without_data() -> None:
 
     _, response, result = build_history(stored)
 
-    (call,), (returned,) = response.parts, result.parts
+    (text, call), (returned,) = response.parts, result.parts
+    assert isinstance(text, TextPart) and text.content == ""
     assert isinstance(call, ToolCallPart) and isinstance(returned, ToolReturnPart)
     assert call.args == {"class_names": ["Mage"], "include_guildless": True}
     assert (returned.content, returned.tool_call_id) == (TOOL_RESULT, call.tool_call_id)

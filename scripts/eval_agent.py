@@ -7,9 +7,10 @@ import argparse
 import asyncio
 import sys
 from dataclasses import dataclass
+from http import HTTPStatus
 
 from pydantic import ValidationError
-from pydantic_ai.exceptions import ModelAPIError
+from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
 from pydantic_ai.messages import ModelMessage
 
 from app.modules.assistant.constants import MessageRole
@@ -39,7 +40,9 @@ def _history(case: EvalCase) -> list[ModelMessage]:
     return build_history(stored)
 
 
-async def evaluate(limit: int, delay: float, only: str, cloudflare: bool = False) -> int:
+async def evaluate(
+    limit: int, delay: float, only: str, cloudflare: bool = False, skip: int = 0
+) -> int:
     try:
         settings = OrchestratorSettings()
     except ValidationError:
@@ -50,7 +53,8 @@ async def evaluate(limit: int, delay: float, only: str, cloudflare: bool = False
         print("Set ORCHESTRATOR_CLOUDFLARE_ACCOUNT_ID and ORCHESTRATOR_CLOUDFLARE_API_TOKEN")
         return 1
     agent = build_agent(model)
-    cases = [case for case in CASES if only.casefold() in case.phrase.casefold()][:limit]
+    found = [case for case in CASES if only.casefold() in case.phrase.casefold()]
+    cases = found[skip:][:limit]
     if not cases:
         print(f"No phrase contains {only!r}")
         return 1
@@ -64,6 +68,14 @@ async def evaluate(limit: int, delay: float, only: str, cloudflare: bool = False
             result = await run_turn(agent, case.phrase, _history(case))
         except ModelAPIError as error:
             print(f"ERR  {case.phrase}\n     {error}")
+            if (
+                isinstance(error, ModelHTTPError)
+                and error.status_code == HTTPStatus.TOO_MANY_REQUESTS
+            ):
+                done = number - 1
+                print(f"Out of quota: passed {good} of {done}, silently wrong: {wrong}")
+                print(f"Continue later with --skip {skip + done}")
+                return 1
             continue
         ok = passed(case, result)
         good += ok
@@ -83,12 +95,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--limit", type=int, default=len(CASES), help="only the first N phrases")
     parser.add_argument("--delay", type=float, default=EVAL_DELAY_SECONDS, help="seconds between")
+    parser.add_argument("--skip", type=int, default=0, help="leave out the first N phrases")
     parser.add_argument("--only", default="", help="only the phrases that contain this text")
     parser.add_argument(
         "--cloudflare", action="store_true", help="ask the Cloudflare fallback, not the main model"
     )
     args = parser.parse_args()
-    sys.exit(asyncio.run(evaluate(args.limit, args.delay, args.only, args.cloudflare)))
+    sys.exit(asyncio.run(evaluate(args.limit, args.delay, args.only, args.cloudflare, args.skip)))
 
 
 if __name__ == "__main__":

@@ -57,7 +57,9 @@ def _answer(message: StoredMessage, call_id: str) -> list[ModelMessage]:
         return [ModelResponse(parts=[TextPart(message.content)])]
     call = ToolCallPart(message.tool_name, tool_arguments(message.tool_args or {}), call_id)
     result = ToolReturnPart(message.tool_name, TOOL_RESULT, call_id)
-    return [ModelResponse(parts=[call]), ModelRequest(parts=[result])]
+    # The empty text makes the library send `content: ""`: Cloudflare refuses the whole request
+    # over `content: null`.
+    return [ModelResponse(parts=[TextPart(""), call]), ModelRequest(parts=[result])]
 
 
 def build_history(messages: Sequence[StoredMessage]) -> list[ModelMessage]:

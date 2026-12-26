@@ -787,6 +787,15 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
     only passes the name. A similar name is said to be one. Cost and request size are bounded.
   - A class without the asked role (a mage tank) gets a sentence. The eval case that asked for
     it was wrong and now uses a paladin.
+- 2026-12-26, later: Cloudflare refused every follow-up turn (400: it wants a string where the
+  library sends `content: null` next to a tool call). Fixed in history.py with an empty text;
+  checked on the wire only, not on Cloudflare yet. "скільки ріо у Скемі" passed there.
+- Groq's daily 100 requests ran out after 14 phrases (13 passed; "Покажи прогрес гільдій у
+  рейді" asked which raid, it passed in earlier runs). The quota refills gradually, about one
+  request in 14 minutes. The eval now stops there and `--skip N` continues.
+- Then the 4 phrases with a history passed 4 of 4 on both Groq and Cloudflare, "і тільки танків"
+  included. Still to do: the phrases from `--skip 14` on Groq, and the browser check of the chat
+  ("How to use", a Cyrillic name, a refinement, cutoffs, the best of every class).
 - Rejected.detail keeps what the provider said; the eval prints it.
 - Left as is: "прот паліки" (rare), a text answer that once invented a raid name.
 
