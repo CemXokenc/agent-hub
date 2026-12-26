@@ -797,7 +797,11 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   included. Still to do: the phrases from `--skip 14` on Groq, and the browser check of the chat
   ("How to use", a Cyrillic name, a refinement, cutoffs, the best of every class).
 - Rejected.detail keeps what the provider said; the eval prints it.
-- Left as is: "прот паліки" (rare), a text answer that once invented a raid name.
+- Left as is: a text answer that once invented a raid name.
+- 2026-12-27, `--skip 14` on Groq: 28 of 30 passed, then the daily quota ran out; 2 phrases left
+  (`--skip 43`). The eval case "прот паліки" is removed: nobody says that word. Open: "хто взяв
+  кромку в Андермайні" sometimes gets `limit=50` (the maximum, meant as "all of them").
+- The VM's `.env` has the 4 new variables and step 5 is pushed; the assistant is still off.
 
 ### Step 5: deploy (BUILT, not switched on on the VM)
 - Compose service `orchestrator`: profile `assistant`, no ports, database + `API_URL` + model

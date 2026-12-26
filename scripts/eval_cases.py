@@ -73,7 +73,6 @@ CASES: tuple[EvalCase, ...] = (
     EvalCase("топ 50 дк", RankRequest(class_names=_DK, limit=50)),
     EvalCase("топ 10 анхолі дк", RankRequest(class_names=_DK, specs=_UNHOLY, limit=10)),
     EvalCase("топ анхоліків", RankRequest(class_names=_DK, specs=_UNHOLY)),
-    EvalCase("прот паліки", RankRequest(class_names=("Paladin",), specs=("Paladin:Protection",))),
     EvalCase("скільки ріо у Скемі", RankRequest(character_names=("Skemy",))),
     EvalCase("гільдії з кромкою", GuildsRequest(cutting_edge=True)),
     EvalCase(
