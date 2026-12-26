@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Roll out a version on the VM: update the code, pull the image of THIS commit, back up the
-# database, restart the stack, wait until the API is healthy.
+# database, restart the stack, wait until the API (and the assistant, if it is on) is healthy.
 #
 #   deploy/deploy.sh              deploy the latest commit of main (wait for a green CI first:
 #                                 the image of a commit exists only after the `image` job)
@@ -77,13 +77,31 @@ only_no_deploy_changes() {
     done < <(git diff --name-only "$1" "$2")
 }
 
-api_status() {
-    local api_id status="none"
-    api_id="$("${COMPOSE[@]}" ps -q api)"
-    if [[ -n "${api_id}" ]]; then
-        status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${api_id}")"
+# service_status <service>: the health of its container, "none" without one.
+service_status() {
+    local id status="none"
+    id="$("${COMPOSE[@]}" ps -q "$1")"
+    if [[ -n "${id}" ]]; then
+        status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${id}")"
     fi
     echo "${status}"
+}
+
+# wait_healthy <service>: fails the deploy when it is not healthy in time.
+wait_healthy() {
+    local service="$1" status waited=0
+    echo "==> Waiting for ${service} (up to ${HEALTH_TIMEOUT_S} s)"
+    while true; do
+        status="$(service_status "${service}")"
+        [[ "${status}" == "healthy" ]] && return 0
+        if (( waited >= HEALTH_TIMEOUT_S )); then
+            echo "${service} is not healthy (status: ${status}). Last logs:" >&2
+            "${COMPOSE[@]}" logs --tail 30 migrate "${service}" >&2
+            exit 1
+        fi
+        sleep "${HEALTH_POLL_S}"
+        waited=$(( waited + HEALTH_POLL_S ))
+    done
 }
 
 take_lock() {
@@ -113,7 +131,7 @@ update_code() {
 
     # The check of the API keeps a failed earlier deploy from hiding behind a docs-only commit.
     if is_commit "${deployed}" && [[ "${target}" != "${deployed}" ]] \
-        && only_no_deploy_changes "${deployed}" "${target}" && [[ "$(api_status)" == "healthy" ]]; then
+        && only_no_deploy_changes "${deployed}" "${target}" && [[ "$(service_status api)" == "healthy" ]]; then
         git merge --ff-only --quiet "${target}"
         echo "==> No runtime changes since ${deployed:0:12}: the code is updated, nothing restarted"
         exit 0
@@ -182,19 +200,11 @@ if [[ -n "$("${COMPOSE[@]}" ps -q --status running caddy)" ]] \
     "${COMPOSE[@]}" up -d --force-recreate --no-deps caddy
 fi
 
-echo "==> Waiting for the API (up to ${HEALTH_TIMEOUT_S} s)"
-waited=0
-while true; do
-    status="$(api_status)"
-    [[ "${status}" == "healthy" ]] && break
-    if (( waited >= HEALTH_TIMEOUT_S )); then
-        echo "The API is not healthy (status: ${status}). Last logs:" >&2
-        "${COMPOSE[@]}" logs --tail 30 migrate api >&2
-        exit 1
-    fi
-    sleep "${HEALTH_POLL_S}"
-    waited=$(( waited + HEALTH_POLL_S ))
-done
+wait_healthy api
+# `config --services` lists only the services of the active profiles.
+if "${COMPOSE[@]}" config --services | grep -x orchestrator > /dev/null; then
+    wait_healthy orchestrator
+fi
 
 docker image prune --all --force --filter "until=${UNUSED_IMAGE_AGE}" > /dev/null
 echo "==> Done"

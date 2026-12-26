@@ -6,7 +6,8 @@
 # they need no inbound port. The ONLY published ports are 80 and 443 of `caddy` (the website),
 # and only when the profile `web` is on.
 #
-# What runs besides the core is chosen by COMPOSE_PROFILES in .env (telegram, discord, web).
+# What runs besides the core is chosen by COMPOSE_PROFILES in .env (telegram, discord, web,
+# assistant).
 # Use deploy/deploy.sh to roll out a new version; the full runbook is docs/DEPLOY.md.
 
 name: agent-hub
@@ -148,6 +149,40 @@ services:
         condition: service_healthy
     mem_limit: 384m  # 174 MiB used at rest on the VM, so 256m left too little room
 
+  # The assistant behind the chat of the website (app/orchestrator). Internal: no published port,
+  # Caddy does not route to it. It stores logins and conversations, so it needs the database.
+  orchestrator:
+    <<: *app
+    profiles: [assistant]
+    command: ["uvicorn", "app.orchestrator.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: [*common-env, *db-env]
+      API_URL: http://api:8000
+      # An empty value means "not set": the defaults are in app/orchestrator/constants.py.
+      ORCHESTRATOR_LLM_API_KEY: ${ORCHESTRATOR_LLM_API_KEY:-}
+      ORCHESTRATOR_LLM_BASE_URL: ${ORCHESTRATOR_LLM_BASE_URL:-}
+      ORCHESTRATOR_LLM_MODEL: ${ORCHESTRATOR_LLM_MODEL:-}
+      ORCHESTRATOR_LLM_BACKUP_MODEL: ${ORCHESTRATOR_LLM_BACKUP_MODEL:-}
+      ORCHESTRATOR_CLOUDFLARE_ACCOUNT_ID: ${ORCHESTRATOR_CLOUDFLARE_ACCOUNT_ID:-}
+      ORCHESTRATOR_CLOUDFLARE_API_TOKEN: ${ORCHESTRATOR_CLOUDFLARE_API_TOKEN:-}
+      PYDANTIC_AI_NO_VERSION_CHECK: "1"  # the library otherwise asks the internet for updates
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: 256m  # an estimate, not measured on the VM
+
   # The website: renders HTML from the data of the API (no database, no secrets).
   web:
     <<: *app
@@ -157,6 +192,8 @@ services:
       <<: *common-env
       API_URL: http://api:8000
       SITE_HOST: ${SITE_HOST:-}
+      # Empty: no login and no chat. The site does not depend on the assistant to start.
+      ORCHESTRATOR_URL: ${ORCHESTRATOR_URL:-}
     depends_on:
       api:
         condition: service_healthy
