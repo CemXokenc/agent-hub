@@ -8,14 +8,16 @@ import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlencode
 
 from pydantic import TypeAdapter
 
+from app.modules.wow.constants import RANKING_MAX_LIMIT, TOURNAMENT_DEFAULT_TOP
+from app.modules.wow.guild_filters import filter_guilds
 from app.modules.wow.rank_filters import parse_rank_filter
 from app.modules.wow.schemas import RaidProgressRead, RankingRead, TournamentRead, UwfKillRead
-from app.modules.wow.uwf_views import medal_table, statistics
+from app.modules.wow.uwf_views import MedalRow, StatsRow, medal_table, statistics
 from app.orchestrator.constants import TOOL_GUILDS, TOOL_RANK, TOOL_TOURNAMENT, TOOL_UWF
 from app.orchestrator.schemas import ChatResponse
 from app.web import uwf
@@ -53,22 +55,56 @@ class Answer:
     context: dict[str, Any] = field(default_factory=dict)
 
 
+def _shown(asked: int | None, default: int, maximum: int) -> tuple[int, str]:
+    """How many rows to show, and a sentence when the user asked for more than we can."""
+    if asked is None:
+        return default, ""
+    if asked > maximum:
+        return maximum, f"At most {maximum} can be shown here."
+    return asked, ""
+
+
 def _guilds(args: Mapping[str, Any], data: Any) -> Answer:
     progress = RaidProgressRead.model_validate(data)
-    rows = [
-        guild_row(number, entry)
-        for number, entry in enumerate(progress.entries[:CHAT_MAX_ROWS], start=1)
-    ]
-    notes = []
+    names = tuple(args.get("guilds") or ())
+    cutting_edge = bool(args.get("cutting_edge"))
+    max_world_rank: int | None = args.get("max_world_rank")
+    limit, capped = _shown(args.get("limit"), CHAT_MAX_ROWS, RANKING_MAX_LIMIT)
+    found = filter_guilds(
+        progress.entries,
+        names=names,
+        cutting_edge=cutting_edge,
+        max_world_rank=max_world_rank,
+    )
+    filtered = bool(names or cutting_edge or max_world_rank is not None)
+    rows = [guild_row(number, entry) for number, entry in found[:limit]]
+    chosen = []
+    if names:
+        chosen.append("guilds: " + ", ".join(names))
+    if cutting_edge:
+        chosen.append("with Cutting Edge")
+    if max_world_rank is not None:
+        chosen.append(f"world top {max_world_rank}")
+    if args.get("limit") is not None:
+        chosen.append(f"top {limit}")
+    notes = [capped] if capped else []
     if not rows:
-        notes.append("No guild has progress in this raid yet.")
+        notes.append(
+            "No guild matches. Check the guild names and the filters."
+            if filtered
+            else "No guild has progress in this raid yet."
+        )
+    elif filtered:
+        notes.append(f"{len(rows)} of {len(found)} matching guilds.")
     elif progress.total > len(rows):
         notes.append(f"The first {len(rows)} of {progress.total} guilds.")
+    if filtered and progress.total > len(progress.entries):
+        notes.append(f"Only the first {len(progress.entries)} guilds were checked.")
     if progress.updated_at is not None:
         notes.append(f"Updated {age_text(progress.updated_at, datetime.now(UTC))}.")
     return Answer(
         table="guilds" if rows else "",
-        understood=f"Guild raid progress: {progress.raid.name}",
+        understood="; ".join([f"Guild raid progress: {progress.raid.name}", *chosen]),
         url=guilds_url(progress.raid.slug),
         note=" ".join(notes),
         context={"rows": rows},
@@ -82,6 +118,8 @@ def _rank(args: Mapping[str, Any], data: Any) -> Answer:
     )
     names = tuple(args.get("guilds") or ())
     guildless = bool(args.get("guildless"))
+    character_names = tuple(args.get("character_names") or ())
+    limit, capped = _shown(args.get("limit"), CHAT_MAX_ROWS, RANKING_MAX_LIMIT)
     query = RankQuery(
         page=1,
         filters=filters,
@@ -99,8 +137,17 @@ def _rank(args: Mapping[str, Any], data: Any) -> Answer:
         chosen.append("roles: " + ", ".join(role.value for role in filters.roles))
     if names or guildless:
         chosen.append("guilds: " + ", ".join([*names, *(["no guild"] if guildless else [])]))
-    entries = result.entries[:CHAT_MAX_ROWS]
-    if not entries:
+    if character_names:
+        chosen.append("character: " + " / ".join(character_names))
+    if args.get("limit") is not None:
+        chosen.append(f"top {limit}")
+    entries = result.entries[:limit]
+    if not entries and character_names:
+        note = (
+            "No such character in the ranking. Write the name exactly as in the game: "
+            "Latin and Cyrillic letters differ."
+        )
+    elif not entries:
         note = "Nothing found. Check the guild names and the filters."
     else:
         note = f"{len(entries)} of {result.total} characters, {result.season}."
@@ -110,24 +157,37 @@ def _rank(args: Mapping[str, Any], data: Any) -> Answer:
         ):
             if cutoffs:
                 note += f" Cutoff of the {marker_note}: {cutoff_text(cutoffs)}."
+    if capped:
+        note = f"{capped} {note}"
     return Answer(
         table="rank" if entries else "",
         understood="Mythic+ ranking, " + ("; ".join(chosen) or "all characters"),
-        url=rank_url(query, 1),
+        # The /wow/rank page cannot search by name, and a row number there is not a place here.
+        url="" if character_names else rank_url(query, 1),
         note=note,
-        context={"entries": entries, "score_label": score_label_of(filters)},
+        context={
+            "entries": entries,
+            "score_label": score_label_of(filters),
+            "first_number": None if character_names else 1,
+        },
     )
 
 
 def _tournament(args: Mapping[str, Any], data: Any) -> Answer:
     result = TournamentRead.model_validate(data)
     chosen = args.get("tournament_format") or TOURNAMENT_DEFAULT_FORMAT
-    categories = [category for category in result.categories if category.entries]
+    limit, capped = _shown(args.get("limit"), TOURNAMENT_DEFAULT_TOP, TOURNAMENT_DEFAULT_TOP)
+    categories = [
+        category.model_copy(update={"entries": category.entries[:limit]})
+        for category in result.categories
+        if category.entries
+    ]
+    top = f", top {limit}" if args.get("limit") is not None else ""
     return Answer(
         table="tournament" if categories else "",
-        understood=f"Tournament of {TOURNAMENT_GUILD.name}: {TOURNAMENT_FORMATS[chosen]}",
+        understood=f"Tournament of {TOURNAMENT_GUILD.name}: {TOURNAMENT_FORMATS[chosen]}{top}",
         url=f"/wow/tournament?{urlencode({'format': chosen})}",
-        note=(result.season or "") if categories else "Nothing found.",
+        note=" ".join(filter(None, [capped, result.season])) if categories else "Nothing found.",
         context={"categories": categories, "labels": TOURNAMENT_CATEGORY_LABELS},
     )
 
@@ -136,6 +196,7 @@ def _uwf(args: Mapping[str, Any], data: Any) -> Answer:
     view = args.get("view") or UWF_DEFAULT_VIEW
     expansion: str | None = args.get("expansion")
     season: int | None = args.get("season")
+    guild: str | None = args.get("guild")
     kills = uwf.filter_kills(_kills.validate_python(data), expansion=expansion, season=season)
     seasons = uwf.group_seasons(kills)
     parts = [UWF_VIEWS[view].lower()]
@@ -146,17 +207,32 @@ def _uwf(args: Mapping[str, Any], data: Any) -> Answer:
     if season is not None:
         parts.append(f"season {season}")
         params["season"] = season
+    if guild:
+        parts.append(guild)
     context: dict[str, Any]
     note = "" if kills else "Nothing found."
     if view == "results":
         context = {"season_views": uwf.season_views(seasons, one_expansion=expansion is not None)}
     else:
+        rows: list[MedalRow] | list[StatsRow]
         rows = medal_table(seasons) if view == "champions" else statistics(seasons)
+        if guild:  # after the tables are built: the places are among all guilds
+            rows = cast(
+                "list[MedalRow] | list[StatsRow]",
+                [row for row in rows if row.guild_name.casefold() == guild.casefold()],
+            )
+            if not rows:
+                note = (
+                    "This guild is not in the medal table."
+                    if view == "champions"
+                    else "This guild has no UWF results. Check the name."
+                )
         if len(rows) > CHAT_MAX_ROWS:
             note = f"The first {CHAT_MAX_ROWS} of {len(rows)} guilds."
         context = {"rows": rows[:CHAT_MAX_ROWS]}
+    has_table = bool(kills) and bool(context.get("rows", True))
     return Answer(
-        table=view if kills else "",
+        table=view if has_table else "",
         understood="Ukrainian World First: " + ", ".join(parts),
         url=f"/wow/uwf?{urlencode(params)}",
         note=note,

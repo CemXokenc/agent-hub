@@ -27,13 +27,13 @@
 <div class="table-wrap">
   <table>
     <thead>
-      <tr><th class="num">#</th><th>Character</th><th>Class</th><th>Guild</th><th>Realm</th>
+      <tr>{% if first_number is not none %}<th class="num">#</th>{% endif %}<th>Character</th><th>Active spec</th><th>Guild</th><th>Realm</th>
           <th class="num">RIO {{ score_label }}</th></tr>
     </thead>
     <tbody>
       {% for entry in entries %}
       <tr class="{{ entry.class_name | class_css }}">
-        <td class="num">{{ first_number + loop.index0 }}</td>
+        {% if first_number is not none %}<td class="num">{{ first_number + loop.index0 }}</td>{% endif %}
         <td class="who"><a class="raider-io" href="{{ character_url(entry.region, entry.realm_slug, entry.name) }}"><strong>{{ entry.name }}</strong></a></td>
         <td class="who">{{ [entry.active_spec, entry.class_name] | select | join(" ") }}</td>
         <td>{{ entry.guild_name if entry.guild_name else "no guild" }}</td>

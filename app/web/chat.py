@@ -9,11 +9,18 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.clients.orchestrator import OrchestratorClient, OrchestratorError
-from app.orchestrator.constants import LOGIN_CODE_MAX_LENGTH, MAX_PROMPT_CHARS
+from app.modules.wow.constants import RANKING_MAX_LIMIT, TOURNAMENT_DEFAULT_TOP
+from app.orchestrator.constants import (
+    DAY_LIMIT,
+    HISTORY_TURNS,
+    LOGIN_CODE_MAX_LENGTH,
+    MAX_PROMPT_CHARS,
+    MINUTE_LIMIT,
+)
 from app.web.answers import Answer, build_answer
 from app.web.config import WebSettings
 from app.web.constants import (
-    EXAMPLE_PHRASES,
+    CHAT_MAX_ROWS,
     FORM_MAX_BYTES,
     MAX_CONVERSATION_ID,
     SESSION_COOKIE,
@@ -107,7 +114,12 @@ def _chat_page(
             "message": message,
             "conversation_id": conversation_id,
             "turn": turn,
-            "examples": EXAMPLE_PHRASES,
+            "default_rows": CHAT_MAX_ROWS,
+            "max_rows": RANKING_MAX_LIMIT,
+            "tournament_rows": TOURNAMENT_DEFAULT_TOP,
+            "history_turns": HISTORY_TURNS,
+            "minute_limit": MINUTE_LIMIT[1],
+            "day_limit": DAY_LIMIT[1],
             "max_chars": MAX_PROMPT_CHARS,
         },
     )

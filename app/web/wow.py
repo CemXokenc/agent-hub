@@ -13,9 +13,9 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.clients.api import ApiError
 from app.modules.wow.game_versions import DEFAULT_VERSION
+from app.modules.wow.guild_filters import is_cleared
 from app.modules.wow.guild_options import GuildOption, guild_options, progress_text
 from app.modules.wow.raider_io_links import guild_url
-from app.modules.wow.raids import RaidDifficulty
 from app.modules.wow.rank_filters import SPEC_SEPARATOR, RankFilter
 from app.modules.wow.schemas import RaidProgressEntryRead, RankingRead
 from app.modules.wow.specs import CLASS_NAMES, CLASS_SPECS
@@ -95,8 +95,7 @@ def guild_row(number: int, entry: RaidProgressEntryRead) -> GuildRow:
         world_rank=entry.world_rank or None,
         pulls=entry.pulls or None,
         best_percent=None if entry.best_percent is None else f"{entry.best_percent:g}%",
-        cleared=entry.difficulty == RaidDifficulty.MYTHIC
-        and entry.bosses_killed == entry.bosses_total,
+        cleared=is_cleared(entry),
     )
 
 

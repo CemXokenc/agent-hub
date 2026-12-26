@@ -153,3 +153,4 @@ button.plain { padding: 0; border: 0; background: none; color: var(--accent); te
 .htmx-request.htmx-indicator { display: block; }
 .examples summary { cursor: pointer; color: var(--accent); }
 .examples li { padding: .15rem 0; }
+.examples h2 { font-size: 1rem; margin: 1rem 0 .25rem; }

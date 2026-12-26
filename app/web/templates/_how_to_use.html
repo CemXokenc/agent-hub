@@ -1,0 +1,47 @@
+{# The /help of the chat. A click on an example only fills the field. #}
+{% macro example(phrase) %}<a lang="uk" href="/?q={{ phrase | urlencode }}" data-example>{{ phrase }}</a>{% endmacro %}
+<details class="examples">
+  <summary>How to use</summary>
+  <p>Write in Ukrainian or English, in your own words. The assistant picks a table and its
+  filters; the line above the table shows how it understood you. It does not read the data, so it
+  cannot explain or comment on it.</p>
+
+  <h2>Mythic+ ranking of characters</h2>
+  <ul>
+    <li>Class, spec, role (tank, healer, DPS), also in slang: {{ example("топ 10 анхолі дк") }}</li>
+    <li>Guilds, or players without a guild: {{ example("танки гільдії Нехай Щастить") }}</li>
+    <li>One character, by the exact name in the game: {{ example("скільки ріо у Skemy") }}</li>
+    <li>Only the current season. No filter by realm, region, melee or ranged.</li>
+  </ul>
+
+  <h2>Raid progress of guilds</h2>
+  <ul>
+    <li>A raid (the current one by default): {{ example("прогрес по Андермайну") }}</li>
+    <li>Cutting Edge or a world rank: {{ example("гільдії з кромкою") }},
+      {{ example("гільдії в топ 1000 світу") }}</li>
+    <li>Particular guilds: {{ example("який прогрес у Нехай Щастить?") }}</li>
+  </ul>
+
+  <h2>Tournament of our guild</h2>
+  <ul>
+    <li>By role, or with melee and ranged apart: {{ example("топ 3 кожної ролі в турнірі") }}</li>
+  </ul>
+
+  <h2>Ukrainian World First history</h2>
+  <ul>
+    <li>Results by expansion and season: {{ example("uwf Dragonflight 2 сезон") }}</li>
+    <li>Who won the most: {{ example("хто найчастіше вигравав UWF?") }}</li>
+    <li>The record of one guild: {{ example("скільки кромок у Нехай Щастить") }}</li>
+  </ul>
+
+  <h2>Rules</h2>
+  <ul>
+    <li>A table shows {{ default_rows }} rows; ask for a number to see up to {{ max_rows }}
+      ({{ tournament_rows }} per role in the tournament).</li>
+    <li>You can refine the last answer: {{ example("а тільки танки?") }} The last
+      {{ history_turns }} turns are remembered. Reloading the page starts a new conversation.</li>
+    <li>A message is at most {{ max_chars }} characters.</li>
+    <li>Limits: {{ minute_limit }} messages a minute and {{ day_limit }} in 24 hours. The free
+      models have a daily quota shared by everybody.</li>
+  </ul>
+</details>

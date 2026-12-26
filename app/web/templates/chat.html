@@ -14,7 +14,7 @@
       {% if answer.understood %}<p class="understood">{{ answer.understood }}</p>{% endif %}
       {% if answer.text %}<p class="{{ 'errors-line' if answer.failed else 'reply' }}">{{ answer.text }}</p>{% endif %}
       {% if answer.table == "guilds" %}{{ guilds_table(answer.context.rows) }}
-      {% elif answer.table == "rank" %}{{ rank_table(answer.context.entries, 1, answer.context.score_label) }}
+      {% elif answer.table == "rank" %}{{ rank_table(answer.context.entries, answer.context.first_number, answer.context.score_label) }}
       {% elif answer.table == "tournament" %}{{ tournament_cards(answer.context.categories, answer.context.labels) }}
       {% elif answer.table == "results" %}{{ uwf_results(answer.context.season_views) }}
       {% elif answer.table == "champions" %}{{ uwf_medals(answer.context.rows) }}
@@ -39,14 +39,6 @@
   <button type="submit">Send</button>
 </form>
 
-<details class="examples">
-  <summary>What I can do</summary>
-  <p>Raid progress of guilds, the Mythic+ ranking, the tournament and the Ukrainian World First history. Choose an example to put it in the field.</p>
-  <ul lang="uk">
-    {% for phrase in examples %}
-    <li><a href="/?q={{ phrase | urlencode }}" data-example>{{ phrase }}</a></li>
-    {% endfor %}
-  </ul>
-</details>
+{% include "_how_to_use.html" %}
 <p class="note">Your messages are sent to cloud AI models and stored. Reloading the page starts a new conversation.</p>
 {% endblock %}

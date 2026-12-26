@@ -404,3 +404,93 @@ async def test_login_chat_and_logout_over_the_real_service(
     assert logged_in.status_code == 303
     assert "Real" in turn.text
     assert after.headers["location"] == "/login"
+
+
+async def test_guild_filters_keep_the_place_in_the_ranking(
+    site: httpx.AsyncClient, assistant: Assistant
+) -> None:
+    rows = [progress_row(guild_name="Grim"), progress_row(guild_name="Dusk")]
+    assistant.tool("wow_guilds", {"raid": None, "guilds": ["dusk"]}, progress(*rows))
+
+    page = (await ask(site)).text
+
+    assert "guilds: dusk" in page
+    assert "Dusk<" in page and "Grim<" not in page
+    assert '<td class="num">2</td>' in page
+    assert "1 of 1 matching guilds." in page
+
+
+async def test_no_guild_with_cutting_edge_is_said(
+    site: httpx.AsyncClient, assistant: Assistant
+) -> None:
+    args = {"raid": None, "cutting_edge": True}
+    assistant.tool("wow_guilds", args, progress(progress_row()))
+
+    page = (await ask(site)).text
+
+    assert "with Cutting Edge" in page
+    assert "No guild matches." in page
+
+
+@pytest.mark.parametrize(("limit", "shown", "capped"), [(2, 2, False), (100, 50, True)])
+async def test_rank_shows_as_many_rows_as_asked_up_to_the_maximum(
+    site: httpx.AsyncClient, assistant: Assistant, limit: int, shown: int, capped: bool
+) -> None:
+    entries = [ranked(f"Player{number}") for number in range(1, 51)]
+    data = {"season": "Season 1", "total": 80, "entries": entries}
+    assistant.tool("wow_rank", {"limit": limit}, data)
+
+    page = (await ask(site)).text
+
+    assert f"Player{shown}<" in page
+    assert f"Player{shown + 1}<" not in page
+    assert f"{shown} of 80 characters" in page
+    assert ("At most 50 can be shown here." in page) is capped
+
+
+async def test_one_character_has_no_row_number_and_no_full_page(
+    site: httpx.AsyncClient, assistant: Assistant
+) -> None:
+    data = {"season": "Season 1", "total": 1, "entries": [ranked("Skemy")]}
+    assistant.tool("wow_rank", {"character_names": ["Скемі", "Skemy"]}, data)
+
+    page = (await ask(site)).text
+
+    assert "character: Скемі / Skemy" in page
+    assert "Skemy<" in page
+    assert '<th class="num">#</th>' not in page
+    assert "Open the full page" not in page
+
+
+async def test_the_tournament_is_cut_to_the_asked_number(
+    site: httpx.AsyncClient, assistant: Assistant
+) -> None:
+    category = {"key": "tank", "entries": [ranked("One"), ranked("Two")]}
+    data = {"season": "Season 1", "guild_name": "Фортеця", "categories": [category]}
+    assistant.tool("wow_tournament", {"limit": 1}, data)
+
+    page = (await ask(site)).text
+
+    assert "One" in page and "Two<" not in page
+    assert "top 1" in page
+
+
+async def test_uwf_of_one_guild_keeps_its_place_among_all(
+    site: httpx.AsyncClient, assistant: Assistant
+) -> None:
+    kills = [kill("Alpha", 1), kill("Beta", 2)]
+    assistant.tool("wow_uwf", {"view": "stats", "guild": "beta"}, kills)
+
+    page = (await ask(site)).text
+
+    assert "Beta" in page and "Alpha" not in page
+    assert '<td class="num">2</td>' in page
+
+
+async def test_how_to_use_lists_the_limits(site: httpx.AsyncClient) -> None:
+    site.cookies.set(SESSION_COOKIE, "session-token")
+
+    page = (await site.get("/")).text
+
+    assert "How to use" in page
+    assert "5 messages a minute and 10 in 24 hours" in " ".join(page.split())
