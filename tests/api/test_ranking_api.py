@@ -286,3 +286,25 @@ async def test_too_many_names_are_refused(client: AsyncClient) -> None:
     response = await client.get("/characters/ranking", params={"name": ["a"] * 6})
 
     assert response.status_code == 422
+
+
+async def test_the_best_of_every_class(client: AsyncClient, session: AsyncSession) -> None:
+    await seed(session)
+
+    body = await ranking(client, best_per_class=True)
+
+    # Usa (3500) beats Aaa among the mages; every other class has one player.
+    assert names(body) == ["Usa", "Hybrid", "Bbb", "Ccc", "Ddd", "Low"]
+    assert body["total"] == 6
+
+
+async def test_the_best_of_every_class_follows_the_other_filters(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    await seed(session)
+
+    in_guild = await ranking(client, best_per_class=True, guild="Fortress")
+    tanks = await ranking(client, best_per_class=True, role="tank")
+
+    assert names(in_guild) == ["Aaa", "Hybrid", "Bbb", "Low"]
+    assert names(tanks) == ["Ccc"]

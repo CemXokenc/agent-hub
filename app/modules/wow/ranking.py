@@ -12,6 +12,7 @@ from enum import StrEnum
 from sqlalchemy import (
     ColumnElement,
     Float,
+    Select,
     SQLColumnExpression,
     and_,
     case,
@@ -130,6 +131,33 @@ def _score_of(
             for class_name, names in columns.items()
             if class_name is not None
         ]
+    )
+
+
+def _best_of_every_class(
+    season: Season,
+    score: SQLColumnExpression[float],
+    conditions: Sequence[ColumnElement[bool]],
+) -> Select[int]:
+    """The id of the best character of every class, among the ones _ranked() would list."""
+    class_key = func.lower(Character.class_name)
+    return (
+        select(Character.id)
+        .select_from(CharacterScore)
+        .join(Character, Character.id == CharacterScore.character_id)
+        .outerjoin(Guild, Guild.id == Character.guild_id)
+        .where(
+            CharacterScore.season_id == season.id,
+            Character.game_version == season.game_version,
+            Character.missing_since.is_(None),
+            NOT_RENAMED,
+            Character.class_name.is_not(None),
+            score > 0,
+            *conditions,
+        )
+        .ext(distinct_on(class_key))  # DISTINCT ON keeps the first row of each class
+        .order_by(class_key, score.desc(), Character.id)
+        .correlate(None)  # its own FROM, not the tables of the query around it
     )
 
 
@@ -282,6 +310,7 @@ async def rank_characters(
     specs: Sequence[str] = (),
     roles: Sequence[str] = (),
     names: Sequence[str] = (),
+    best_per_class: bool = False,
     limit: int,
     offset: int = 0,
     now: datetime | None = None,
@@ -292,6 +321,7 @@ async def rank_characters(
     the best of the scores that match them (the overall score when no spec or role is chosen).
     No guild names and no `include_guildless` = everyone. `weekly_gain` is about the score that
     is sorted by. `names` keeps only the characters called so (exactly, without regard to case).
+    `best_per_class` keeps the best matching character of every class.
     """
     wanted_filter = parse_rank_filter(class_names, specs, roles)
     columns = wanted_filter.score_columns()
@@ -315,6 +345,8 @@ async def rank_characters(
     found = await _find_season(session, game_version, season)
     if found is None:
         return Ranking(season=None, total=0, entries=[], cutoffs={}, silver_cutoffs={})
+    if best_per_class:
+        conditions.append(Character.id.in_(_best_of_every_class(found, score, conditions)))
     total, entries = await _ranked(
         session,
         season=found,

@@ -174,6 +174,7 @@ async def character_ranking(
     ] = None,
     # Repeatable: only these characters (the exact name, any case).
     name: Annotated[list[str] | None, Query(max_length=RANKING_MAX_NAMES)] = None,
+    best_per_class: bool = False,  # only the best matching character of every class
     limit: Annotated[int, Query(ge=1, le=RANKING_MAX_LIMIT)] = RANKING_DEFAULT_LIMIT,
     offset: Annotated[int, Query(ge=0, le=RANKING_MAX_OFFSET)] = 0,
 ) -> RankingRead:
@@ -200,6 +201,7 @@ async def character_ranking(
             specs=spec or [],
             roles=role or [],
             names=name or [],
+            best_per_class=best_per_class,
             limit=limit,
             offset=offset,
         )
