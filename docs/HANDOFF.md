@@ -1,4 +1,4 @@
-# Handoff (stage 16a, steps 1-4 done, step 5 built, not switched on; the site is public since 2026-12-22)
+# Handoff (stage 16a, steps 1-4 done, step 5 done, the assistant is on; the site is public since 2026-12-22)
 
 ## Goal
 1. UA WoW community platform: guilds and characters from raider.io (M+ scores, raid progress, UWF
@@ -801,9 +801,9 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
 - 2026-12-27, `--skip 14` on Groq: 28 of 30 passed, then the daily quota ran out; 2 phrases left
   (`--skip 43`). The eval case "прот паліки" is removed: nobody says that word. Open: "хто взяв
   кромку в Андермайні" sometimes gets `limit=50` (the maximum, meant as "all of them").
-- The VM's `.env` has the 4 new variables and step 5 is pushed; the assistant is still off.
+- The assistant was switched on before these checks were finished.
 
-### Step 5: deploy (BUILT, not switched on on the VM)
+### Step 5: deploy (DONE, switched on on the VM 2026-12-27)
 - Compose service `orchestrator`: profile `assistant`, no ports, database + `API_URL` + model
   settings, `PYDANTIC_AI_NO_VERSION_CHECK=1`, healthcheck, `mem_limit` 256m. `web` gets
   `ORCHESTRATOR_URL` and does not depend on the service.
@@ -811,16 +811,17 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   `ORCHESTRATOR_CLOUDFLARE_ACCOUNT_ID`, `ORCHESTRATOR_CLOUDFLARE_API_TOKEN`, `ORCHESTRATOR_URL`.
 - `deploy.sh` waits for the orchestrator too when the profile is on. A docs-only deploy still
   checks the API only. Runbook: docs/DEPLOY.md, section 10.
-- Before switching it on: the phrases from `--skip 14` on Groq and the browser check of the chat
-  (see "Quality of the answers").
 - Verified in the sandbox: ruff, mypy, 743 tests on a real Postgres 16, `alembic check`,
   shellcheck of deploy.sh, `docker compose config`, deploy.sh with a fake `docker`, the service
   started with the empty values compose passes. RSS on x86_64: about 137 MiB after start, 146 MiB
   after a failed turn.
-- NOT verified: a real container start, arm64, memory on the VM.
+- On the VM (image b692535): all services up, orchestrator healthy, login with an invite code and a
+  few questions on the site answered. `docker stats` soon after the start: orchestrator 119.6 MiB of
+  256 (47%), web 46.7, api 66.8, telegram 159.9 of 384. VM: 1.4 of 5.8 GiB used, 4.4 available,
+  swap unused. `mem_limit` stays.
+- Not checked yet: memory after a day of use.
 - shellcheck of the sandbox (newer) warns SC2337 about `grep -q` in a pipe in setup-vm.sh: old
   code, not changed.
-- After switching on: write `docker stats` here and adjust `mem_limit` if needed.
 
 ### Ideas from the second live test (not built)
 - Character search on the site (/wow/rank) and in the bots.
@@ -993,7 +994,7 @@ before the API is hosted.
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
-16. Assistant platform (plan above): 16a steps 1-4 done, step 5 built. NEXT: finish the answer quality
-    checks (see above), switch the assistant on (DEPLOY.md, section 10), measure memory; then 16b.
+16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. NEXT: the 2 eval phrases left (`--skip 43`), decide on
+    `limit=50` for the Undermine phrase, `docker stats` after a day; then 16b.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.
