@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Guilds · {{ raid.name }} · {{ site_name }}{% endblock %}
+{% from "wow/_tables.html" import guilds_table with context %}
 {% block content %}
 <h1>Guilds</h1>
 <div id="content" hx-target="#content" hx-select="#content" hx-swap="outerHTML" hx-push-url="true">
@@ -21,27 +22,7 @@
   <div id="table" hx-get="{{ poll_url }}" hx-trigger="every {{ poll_seconds }}s" hx-target="this"
        hx-select="#table" hx-swap="outerHTML" hx-push-url="false">
     {% if rows %}
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr><th class="num">#</th><th>Guild</th><th>Realm</th><th>Progress</th>
-              <th class="num">World rank</th><th class="num">Pulls</th><th class="num">Best</th></tr>
-        </thead>
-        <tbody>
-          {% for row in rows %}
-          <tr>
-            <td class="num">{{ row.number }}</td>
-            <td><a class="raider-io" href="{{ row.url }}"><strong>{{ row.name }}</strong></a></td>
-            <td>{{ row.realm_name }} <span class="muted">{{ row.region }}</span></td>
-            <td>{{ row.progress }}{% if row.cleared %} {{ top_marker }}{% endif %}</td>
-            <td class="num">{{ row.world_rank if row.world_rank else "" }}</td>
-            <td class="num">{{ row.pulls if row.pulls else "" }}</td>
-            <td class="num">{{ row.best_percent if row.best_percent else "" }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    {{ guilds_table(rows) }}
     {% elif search %}
     <p class="empty">No guild matches “{{ search }}”.</p>
     {% else %}

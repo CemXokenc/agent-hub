@@ -14,6 +14,12 @@ DEFAULT_LLM_BACKUP_MODEL = "openai/gpt-oss-20b"
 # The error code of a model that called a tool with arguments outside the schema.
 BAD_TOOL_CALL_CODE = "tool_use_failed"
 
+# The names of the tools, as the model, the history and the website see them.
+TOOL_GUILDS = "wow_guilds"
+TOOL_RANK = "wow_rank"
+TOOL_TOURNAMENT = "wow_tournament"
+TOOL_UWF = "wow_uwf"
+
 # Limits of one turn. The free tier counts tokens per minute, so both sides are capped.
 MAX_PROMPT_CHARS = 500
 MAX_OUTPUT_TOKENS = 1024  # reasoning models spend a part of it before the answer

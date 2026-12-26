@@ -12,7 +12,13 @@ from app.modules.wow.schemas import (
     TournamentRead,
     UwfKillRead,
 )
-from app.orchestrator.constants import TOURNAMENT_GUILD
+from app.orchestrator.constants import (
+    TOOL_GUILDS,
+    TOOL_RANK,
+    TOOL_TOURNAMENT,
+    TOOL_UWF,
+    TOURNAMENT_GUILD,
+)
 from app.orchestrator.modules.wow import (
     GuildsRequest,
     RankRequest,
@@ -24,10 +30,10 @@ from app.orchestrator.modules.wow import (
 WowData = RaidProgressRead | RankingRead | TournamentRead | list[UwfKillRead]
 
 TOOL_NAMES: dict[type[WowRequest], str] = {
-    GuildsRequest: "wow_guilds",
-    RankRequest: "wow_rank",
-    TournamentRequest: "wow_tournament",
-    UwfRequest: "wow_uwf",
+    GuildsRequest: TOOL_GUILDS,
+    RankRequest: TOOL_RANK,
+    TournamentRequest: TOOL_TOURNAMENT,
+    UwfRequest: TOOL_UWF,
 }
 
 

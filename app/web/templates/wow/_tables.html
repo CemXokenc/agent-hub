@@ -1,0 +1,139 @@
+{# The tables of the /wow/ pages, shared with the answers of the chat. #}
+{% macro guilds_table(rows) %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr><th class="num">#</th><th>Guild</th><th>Realm</th><th>Progress</th>
+          <th class="num">World rank</th><th class="num">Pulls</th><th class="num">Best</th></tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td class="num">{{ row.number }}</td>
+        <td><a class="raider-io" href="{{ row.url }}"><strong>{{ row.name }}</strong></a></td>
+        <td>{{ row.realm_name }} <span class="muted">{{ row.region }}</span></td>
+        <td>{{ row.progress }}{% if row.cleared %} {{ top_marker }}{% endif %}</td>
+        <td class="num">{{ row.world_rank if row.world_rank else "" }}</td>
+        <td class="num">{{ row.pulls if row.pulls else "" }}</td>
+        <td class="num">{{ row.best_percent if row.best_percent else "" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endmacro %}
+
+{% macro rank_table(entries, first_number, score_label) %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr><th class="num">#</th><th>Character</th><th>Class</th><th>Guild</th><th>Realm</th>
+          <th class="num">RIO {{ score_label }}</th></tr>
+    </thead>
+    <tbody>
+      {% for entry in entries %}
+      <tr class="{{ entry.class_name | class_css }}">
+        <td class="num">{{ first_number + loop.index0 }}</td>
+        <td class="who"><a class="raider-io" href="{{ character_url(entry.region, entry.realm_slug, entry.name) }}"><strong>{{ entry.name }}</strong></a></td>
+        <td class="who">{{ [entry.active_spec, entry.class_name] | select | join(" ") }}</td>
+        <td>{{ entry.guild_name if entry.guild_name else "no guild" }}</td>
+        <td>{{ entry.realm_name }} <span class="muted">{{ entry.region | upper }}</span></td>
+        <td class="num">{{ "%.1f" | format(entry.score) }}{% if entry.weekly_gain %} <span class="muted">({{ "%+.1f" | format(entry.weekly_gain) }})</span>{% endif %}{% if entry.in_top_cutoff %} {{ top_marker }}{% elif entry.in_silver_cutoff %} {{ silver_marker }}{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endmacro %}
+
+{% macro tournament_cards(categories, labels) %}
+<div class="cards cards-{{ categories | length }}">
+  {% for category in categories %}
+  <section class="card">
+    <h2>{{ labels[category.key] }}</h2>
+    <table>
+      <tbody>
+        {% for entry in category.entries %}
+        <tr class="{{ entry.class_name | class_css }}">
+          <td class="num">{{ loop.index }}</td>
+          <td class="who"><strong>{{ entry.name }}</strong><br>
+              <span>{{ [entry.active_spec, entry.class_name] | select | join(" ") }}</span></td>
+          <td class="num">{{ "%.1f" | format(entry.score) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endfor %}
+</div>
+{% endmacro %}
+
+{% macro uwf_results(season_views) %}
+<div class="table-wrap">
+  <table class="uwf">
+    <thead>
+      <tr><th class="num">#</th><th>Guild</th><th>Realm</th><th>Progress</th>
+          <th class="num">World rank</th><th class="num">Pulls</th></tr>
+    </thead>
+    {% for item in season_views %}
+    <tbody>
+      <tr class="season-row">
+        <th colspan="6">{{ item.expansion }} · Season {{ item.season }} <span class="muted">{{ item.boss }}</span></th>
+      </tr>
+      {% for row in item.rows %}
+      <tr>
+        <td class="num">{{ row.place }}</td>
+        {% if row.renamed_to %}
+        <td><strong>{{ row.guild_name }}</strong> <span class="muted">→ <a class="raider-io" href="{{ row.url }}">{{ row.renamed_to }}</a>{% if row.renamed_to_realm %}, {{ row.renamed_to_realm }}{% endif %}</span></td>
+        {% else %}
+        <td><a class="raider-io" href="{{ row.url }}"><strong>{{ row.guild_name }}</strong></a></td>
+        {% endif %}
+        <td>{{ row.realm_name }}</td>
+        <td>{{ row.progress or "–" }}</td>
+        <td class="num">{{ row.world_rank }}</td>
+        <td class="num">{{ row.pulls if row.pulls else "–" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% endfor %}
+  </table>
+</div>
+{% endmacro %}
+
+{% macro uwf_medals(medals) %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr><th class="num">#</th><th>Guild</th>
+          <th class="num medal" title="1st place">{{ medals_icons[0] }} 1st</th>
+          <th class="num medal" title="2nd place">{{ medals_icons[1] }} 2nd</th>
+          <th class="num medal" title="3rd place">{{ medals_icons[2] }} 3rd</th></tr>
+    </thead>
+    <tbody>
+      {% for row in medals %}
+      <tr>
+        <td class="num">{{ row.number }}</td>
+        <td><a class="raider-io" href="{{ row.url }}"><strong>{{ row.guild_name }}</strong></a></td>
+        <td class="num">{{ row.gold or "–" }}</td>
+        <td class="num">{{ row.silver or "–" }}</td>
+        <td class="num">{{ row.bronze or "–" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endmacro %}
+
+{% macro uwf_stats(stats) %}
+<div class="table-wrap">
+  <table>
+    <thead><tr><th class="num">#</th><th>Guild</th><th class="num">Best place</th><th class="num">Cutting Edges</th></tr></thead>
+    <tbody>
+      {% for row in stats %}
+      <tr><td class="num">{{ row.number }}</td><td><a class="raider-io" href="{{ row.url }}"><strong>{{ row.guild_name }}</strong></a></td>
+          <td class="num">{{ row.best_place }}</td><td class="num">{{ row.entries }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endmacro %}

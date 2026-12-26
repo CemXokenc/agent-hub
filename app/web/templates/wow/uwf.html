@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Ukrainian World First · {{ site_name }}{% endblock %}
+{% from "wow/_tables.html" import uwf_medals, uwf_results, uwf_stats with context %}
 {% block content %}
 <h1>Ukrainian World First</h1>
 <div id="content" hx-target="#content" hx-select="#content" hx-swap="outerHTML" hx-push-url="true">
@@ -21,69 +22,11 @@
   {% if empty %}
   <p class="empty">Nothing found.</p>
   {% elif view == "results" %}
-  <div class="table-wrap">
-    <table class="uwf">
-      <thead>
-        <tr><th class="num">#</th><th>Guild</th><th>Realm</th><th>Progress</th>
-            <th class="num">World rank</th><th class="num">Pulls</th></tr>
-      </thead>
-      {% for item in season_views %}
-      <tbody>
-        <tr class="season-row">
-          <th colspan="6">{{ item.expansion }} · Season {{ item.season }} <span class="muted">{{ item.boss }}</span></th>
-        </tr>
-        {% for row in item.rows %}
-        <tr>
-          <td class="num">{{ row.place }}</td>
-          {% if row.renamed_to %}
-          <td><strong>{{ row.guild_name }}</strong> <span class="muted">→ <a class="raider-io" href="{{ row.url }}">{{ row.renamed_to }}</a>{% if row.renamed_to_realm %}, {{ row.renamed_to_realm }}{% endif %}</span></td>
-          {% else %}
-          <td><a class="raider-io" href="{{ row.url }}"><strong>{{ row.guild_name }}</strong></a></td>
-          {% endif %}
-          <td>{{ row.realm_name }}</td>
-          <td>{{ row.progress or "–" }}</td>
-          <td class="num">{{ row.world_rank }}</td>
-          <td class="num">{{ row.pulls if row.pulls else "–" }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-      {% endfor %}
-    </table>
-  </div>
+  {{ uwf_results(season_views) }}
   {% elif view == "champions" %}
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr><th class="num">#</th><th>Guild</th>
-            <th class="num medal" title="1st place">{{ medals_icons[0] }} 1st</th>
-            <th class="num medal" title="2nd place">{{ medals_icons[1] }} 2nd</th>
-            <th class="num medal" title="3rd place">{{ medals_icons[2] }} 3rd</th></tr>
-      </thead>
-      <tbody>
-        {% for row in medals %}
-        <tr>
-          <td class="num">{{ row.number }}</td>
-          <td><a class="raider-io" href="{{ row.url }}"><strong>{{ row.guild_name }}</strong></a></td>
-          <td class="num">{{ row.gold or "–" }}</td>
-          <td class="num">{{ row.silver or "–" }}</td>
-          <td class="num">{{ row.bronze or "–" }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  {{ uwf_medals(medals) }}
   {% else %}
-  <div class="table-wrap">
-    <table>
-      <thead><tr><th class="num">#</th><th>Guild</th><th class="num">Best place</th><th class="num">Cutting Edges</th></tr></thead>
-      <tbody>
-        {% for row in stats %}
-        <tr><td class="num">{{ row.number }}</td><td><a class="raider-io" href="{{ row.url }}"><strong>{{ row.guild_name }}</strong></a></td>
-            <td class="num">{{ row.best_place }}</td><td class="num">{{ row.entries }}</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  {{ uwf_stats(stats) }}
   {% endif %}
 </div>
 {% endblock %}

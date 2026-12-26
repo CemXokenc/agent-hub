@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Mythic+ ranking · {{ site_name }}{% endblock %}
 {% block head_extra %}<script src="/static/rank.js" defer></script>{% endblock %}
+{% from "wow/_tables.html" import rank_table with context %}
 {% block content %}
 <h1>Mythic+ ranking</h1>
 <form id="rank-form" class="filters" method="get" action="/wow/rank" hx-get="/wow/rank"
@@ -57,26 +58,7 @@
   {% elif result is none or not result.entries %}
   <p class="empty">Nothing found. Check the guild names and the filters.</p>
   {% else %}
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr><th class="num">#</th><th>Character</th><th>Class</th><th>Guild</th><th>Realm</th>
-            <th class="num">RIO {{ score_label }}</th></tr>
-      </thead>
-      <tbody>
-        {% for entry in result.entries %}
-        <tr class="{{ entry.class_name | class_css }}">
-          <td class="num">{{ first_number + loop.index0 }}</td>
-          <td class="who"><a class="raider-io" href="{{ character_url(entry.region, entry.realm_slug, entry.name) }}"><strong>{{ entry.name }}</strong></a></td>
-          <td class="who">{{ [entry.active_spec, entry.class_name] | select | join(" ") }}</td>
-          <td>{{ entry.guild_name if entry.guild_name else "no guild" }}</td>
-          <td>{{ entry.realm_name }} <span class="muted">{{ entry.region | upper }}</span></td>
-          <td class="num">{{ "%.1f" | format(entry.score) }}{% if entry.weekly_gain %} <span class="muted">({{ "%+.1f" | format(entry.weekly_gain) }})</span>{% endif %}{% if entry.in_top_cutoff %} {{ top_marker }}{% elif entry.in_silver_cutoff %} {{ silver_marker }}{% endif %}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  {{ rank_table(result.entries, first_number, score_label) }}
   {% if pages > 1 %}
   <nav class="pager" aria-label="Pages">
     {% for label, url in [("⇤ First", first_url), ("← Previous", prev_url)] %}

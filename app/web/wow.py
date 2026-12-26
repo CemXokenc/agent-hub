@@ -1,6 +1,7 @@
 """The pages of the WoW module. Every page is plain HTML that works without JavaScript; htmx only
 swaps the part of the page that changed (the server always answers with the whole page)."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from math import ceil
@@ -83,7 +84,7 @@ class GuildRow:
     cleared: bool  # a mythic full clear
 
 
-def _guild_row(number: int, entry: RaidProgressEntryRead) -> GuildRow:
+def guild_row(number: int, entry: RaidProgressEntryRead) -> GuildRow:
     return GuildRow(
         number=number,
         name=entry.guild_name,
@@ -128,7 +129,7 @@ async def guilds_page(request: Request, api: Api) -> HTMLResponse:
     search = parse_guild_search(params)
     needle = search.casefold()
     rows = [
-        _guild_row(number, entry)
+        guild_row(number, entry)
         for number, entry in enumerate(progress.entries, start=1)
         if needle in entry.guild_name.casefold()
     ]
@@ -220,7 +221,7 @@ async def _ranking_page(api: CachedApi, query: RankQuery) -> tuple[RankingRead, 
     return result, page, pages
 
 
-def _score_label(filters: RankFilter) -> str:
+def score_label_of(filters: RankFilter) -> str:
     """What the score column of the table holds."""
     columns = {name for names in filters.score_columns().values() for name in names}
     if columns <= {"score_all"}:
@@ -231,6 +232,11 @@ def _score_label(filters: RankFilter) -> str:
         if not filters.specs and len(filters.roles) == 1:
             return filters.roles[0].value
     return "best of selected"
+
+
+def cutoff_text(cutoffs: Mapping[str, float]) -> str:
+    """For example "EU 3450, US 3400"; empty without cutoffs."""
+    return ", ".join(f"{region.upper()} {score:g}" for region, score in sorted(cutoffs.items()))
 
 
 async def _guild_choices(api: CachedApi) -> list[GuildOption]:
@@ -256,10 +262,8 @@ async def rank_page(request: Request, api: Api) -> HTMLResponse:
             errors.append(sentence)
     cutoffs = silver_cutoffs = ""
     if result is not None:
-        cutoffs = ", ".join(f"{r.upper()} {s:g}" for r, s in sorted(result.cutoffs.items()))
-        silver_cutoffs = ", ".join(
-            f"{r.upper()} {s:g}" for r, s in sorted(result.silver_cutoffs.items())
-        )
+        cutoffs = cutoff_text(result.cutoffs)
+        silver_cutoffs = cutoff_text(result.silver_cutoffs)
     return render(
         request,
         "wow/rank.html",
@@ -276,7 +280,7 @@ async def rank_page(request: Request, api: Api) -> HTMLResponse:
             "last_url": rank_url(query, pages) if page < pages else None,
             "cutoffs": cutoffs,
             "silver_cutoffs": silver_cutoffs,
-            "score_label": _score_label(query.filters),
+            "score_label": score_label_of(query.filters),
             "class_names": CLASS_NAMES,
             # Every spec is in the form; only those of the chosen classes are shown (rank.js).
             "class_specs": CLASS_SPECS,
