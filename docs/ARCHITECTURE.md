@@ -14,6 +14,7 @@ with the code, the code wins (and this file gets fixed).
                                                                         \-> website (app/web, behind Caddy)
 The worker and the scripts call the same use cases in sync.py. A bot or the website never touches
 the database: both talk to the REST API through app/clients/.
+The website also talks to the orchestrator (login and chat), through app/clients/orchestrator.py.
 
 ## Where things are
 | Area | Files |
@@ -40,11 +41,11 @@ the database: both talk to the REST API through app/clients/.
 | Assistant: agent, models with fallback, tools (not deployed yet) | app/orchestrator/: agent.py (run_turn), llm.py, config.py, constants.py, modules/ (wow.py: tools; wow_data.py: request -> API); manual eval scripts/eval_agent.py + eval_cases.py |
 | Assistant service: login, chat turn, limits, history | app/orchestrator/: main.py, router.py, schemas.py, chat.py (use cases, commit), history.py |
 | Schedule, job ids | app/worker.py, app/worker_constants.py |
-| Client of our REST API (bots and website) | app/clients/: api.py (ApiClient, ApiError with status and detail), constants.py (paths, timeout), config.py (BaseClientSettings: API_URL) |
+| Client of our REST API (bots and website) | app/clients/: api.py (ApiClient, ApiError with status and detail), orchestrator.py (OrchestratorClient, website only), constants.py (paths, timeout), config.py (BaseClientSettings: API_URL) |
 | Code shared by the bots | app/bots/common/: config.py (BaseBotSettings), constants.py (shared decisions, project links), helpers.py (age_text, parse_guilds, check_class_and_spec, project_links) |
 | Discord bot | app/bots/discord_bot/: bot.py (commands), replies.py (texts), pagination.py, roles.py (role request), guild_suggestions.py (/rank guild autocomplete) |
 | Telegram bot | app/bots/telegram_bot/: bot.py (start, polling, command menu), handlers.py (commands, page buttons, free-text seam, error handler), args.py (`key=value` arguments), replies.py (HTML pages), pagination.py (reply store + buttons) |
-| Website | app/web/: main.py (create_app, error pages, security headers, /health), wow.py (the four pages), forms.py (query strings), uwf.py (the UWF results view), cache.py (CachedApi: TTL cache of API answers), config.py (SITE_HOST), constants.py, templating.py, templates/, static/ (site.css, htmx.min.js, rank.js) |
+| Website | app/web/: main.py (create_app, error pages, security headers, /health), wow.py (the four pages), chat.py (login, logout, chat turn), answers.py (a reply of the assistant -> a table), forms.py (query strings), uwf.py (the UWF results view), cache.py (CachedApi: TTL cache of API answers), config.py (SITE_HOST, ORCHESTRATOR_URL), constants.py, templating.py, templates/, static/ (site.css, htmx.min.js, rank.js, chat.js); table macros in templates/wow/_tables.html |
 | CLI tools and one-off imports | scripts/ (find_gaps.py: read-only report of characters without fresh data) |
 | Deploy: image, prod compose, VM scripts, runbook | Dockerfile, docker-compose.prod.yml (the dev one is docker-compose.yml), deploy/ (deploy.sh, ssh-entry.sh, backup.sh, restore.sh, restore-check.sh, setup-vm.sh, env.prod.example, Caddyfile), docs/DEPLOY.md, jobs `image` and `deploy` in .github/workflows/ci.yml |
 | Migrations | migrations/ |
@@ -73,6 +74,9 @@ the database: both talk to the REST API through app/clients/.
   improves one form: spec and role boxes that follow the chosen classes, the guild
   autocomplete). Every query string
   is checked in forms.py before it reaches the API and the cache (the cache is bounded).
+- Website chat: the site keeps the session token in a cookie and passes it on; it checks and
+  stores nothing. Every POST checks `Origin`. Without `ORCHESTRATOR_URL` the login and the chat
+  do not exist.
 - Long lists: the API pages them (`limit`/`offset`). The bots fetch a `/rank` page on each click
   (`Reply.load_page`); the page size (`RANKING_DEFAULT_LIMIT`) must not exceed the bots' MAX_LINES.
 - Orchestrator: one model call per turn (tools are output functions and only return a request, no

@@ -1,4 +1,4 @@
-# Handoff (stage 16a, steps 1-3 done; the site is public since 2026-12-22)
+# Handoff (stage 16a, steps 1-4 done; the site is public since 2026-12-22)
 
 ## Goal
 1. UA WoW community platform: guilds and characters from raider.io (M+ scores, raid progress, UWF
@@ -723,6 +723,32 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   `tool_use_failed`. No imitation of the history summary was seen in the short live check. The eval
   runs without history; to run it on Cloudflare set `ORCHESTRATOR_LLM_*` to Cloudflare for that run.
 
+### Step 4: web (BUILT, waiting for the owner's check in a browser)
+- New setting of the site: `ORCHESTRATOR_URL` (empty: no login, no chat, the site looks as before).
+  No new dependency, no migration.
+- Files: `app/clients/orchestrator.py` (OrchestratorClient, OrchestratorError; reuses the schemas
+  of the service), `app/web/chat.py` (routes `GET/POST /login`, `POST /logout`, `POST /chat`),
+  `app/web/answers.py` (a reply -> table + "what was understood"), `templates/chat.html`,
+  `login.html`, `wow/_tables.html` (macros shared with the `/wow/` pages), `static/chat.js`.
+- The tool names moved to `orchestrator/constants.py` (`TOOL_*`), the site uses them.
+- A failed turn (429, 503, 502, timeout) is a page with status 200 and a sentence: htmx does not
+  swap error statuses. A 401 deletes the cookie and leads to `/login` (`HX-Redirect` for htmx).
+- The site does not check the cookie on `GET /`: a dead session shows the chat until the first
+  message. No endpoint was added for it.
+- Cookie `agent_hub_session`, 30 days. With `SITE_HOST` set it is `Secure` and `Origin` must be
+  exactly `https://SITE_HOST`; without it `Origin` must match `Host`. No `Origin` = 403.
+- `SameSite=Strict`: after a link from another site the first page looks logged out.
+- A POST body is at most 8 KiB. `/login` has no rate limit (codes are 128 random bits).
+- The chat shows at most 20 rows of the guild ranking, character ranking, medal table and
+  statistics, with a link to the full page. The tournament (20 per role) and the UWF results are
+  not cut.
+- The site waits 120 s for the service.
+- Verified in the sandbox: ruff, mypy, 662 tests on a real Postgres 16 (one goes site -> real
+  orchestrator -> database, with a fake model and API); htmx + chat.js in jsdom (append, the
+  conversation id, the disabled field, 429, the redirect of a dead session).
+- NOT verified: a real browser, the look (also on a phone), a real model, Caddy in front.
+- For step 5: `web` needs `ORCHESTRATOR_URL` in compose and in `deploy/env.prod.example`.
+
 ### Steps of 16a (one chat each)
 1. Agent + 4 tools, no database, no HTTP: fake-model tests, manual eval script (~20 phrases).
 2. Database: login codes, sessions, conversations, messages, migration, invite script.
@@ -880,6 +906,6 @@ before the API is hosted.
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
-16. Assistant platform (plan above): 16a steps 1-3 done, NEXT is step 4 (web); then 16b.
+16. Assistant platform (plan above): 16a steps 1-4 done, NEXT is step 5 (deploy); then 16b.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.
