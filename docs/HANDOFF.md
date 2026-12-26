@@ -777,13 +777,18 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   of a spec is found by the tool; hints for "прот", "ріо" and the world rank (the model took it
   for a row count and asked how many); an example of a refinement in the instructions; new tool
   `wow_cutoffs` (катоф, "0.1"); `best_per_class` in wow_rank and `/characters/ranking`.
-- `scripts.eval_agent --cloudflare` asks the Cloudflare fallback (not run yet). Acceptance stays
-  on Groq, the main model.
-- Rejected.detail keeps what the provider said; the eval prints it (one "покажи прогрес гільдій"
-  after a ranking turn was refused, cause unknown).
-- Still doubtful: "скільки ріо у Скемі" (went to wow_guilds; the Latin spelling is a guess, the
-  next step would be `pg_trgm`); "і тільки танків" lost the class (history is a text summary; the
-  next step would be real tool-call messages). A text answer once invented a raid name.
+- `scripts.eval_agent --cloudflare` on 2026-12-26: 42 of 46, 2 silently wrong, one timeout. The
+  first real check of the fallback: its tool calls work. Acceptance stays on Groq.
+- After that run, NOT yet run on a real model:
+  - History replays a tool turn as the model's own tool call with the result "Shown to the
+    user." (history.py), no longer as a text note. The stored text is unchanged; no migration.
+  - Names are matched in code (modules/wow/name_search.py, used by `/characters/ranking?name=`):
+    as written, else transliterated, else similar (difflib ratio 0.8, the owner's rule). The model
+    only passes the name. A similar name is said to be one. Cost and request size are bounded.
+  - A class without the asked role (a mage tank) gets a sentence. The eval case that asked for
+    it was wrong and now uses a paladin.
+- Rejected.detail keeps what the provider said; the eval prints it.
+- Left as is: "прот паліки" (rare), a text answer that once invented a raid name.
 
 ### Ideas from the second live test (not built)
 - Character search on the site (/wow/rank) and in the bots.

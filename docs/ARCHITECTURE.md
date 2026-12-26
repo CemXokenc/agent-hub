@@ -35,6 +35,7 @@ The website also talks to the orchestrator (login and chat), through app/clients
 | UWF history (entered by hand) | app/modules/wow/uwf.py; the guild tables built from it (placements, medal table, statistics: pure, shared by the site and both bots) app/modules/wow/uwf_views.py |
 | Guild list of the /rank filter (pure: order by raid progress, one option per name) | app/modules/wow/guild_options.py |
 | Filters of the guild ranking: names, Cutting Edge, world rank (pure; used by the chat) | app/modules/wow/guild_filters.py |
+| Search of a character by a Cyrillic or slightly wrong name (pure) | app/modules/wow/name_search.py |
 | Links to raider.io pages (pure) | app/modules/wow/raider_io_links.py |
 | Realm slugs and display names | app/modules/wow/utils.py, realms.py |
 | Regions, game versions | app/modules/wow/regions.py, game_versions.py |
