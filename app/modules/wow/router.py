@@ -25,6 +25,7 @@ from app.modules.wow.constants import (
     RANKING_DEFAULT_LIMIT,
     RANKING_MAX_FILTER_VALUES,
     RANKING_MAX_LIMIT,
+    RANKING_MAX_NAMES,
     RANKING_MAX_OFFSET,
     SYNC_RUNS_DEFAULT_LIMIT,
     TOURNAMENT_DEFAULT_TOP,
@@ -171,6 +172,8 @@ async def character_ranking(
         list[Literal["all", "dps", "healer", "tank"]] | None,
         Query(max_length=RANKING_MAX_FILTER_VALUES),
     ] = None,
+    # Repeatable: only these characters (the exact name, any case).
+    name: Annotated[list[str] | None, Query(max_length=RANKING_MAX_NAMES)] = None,
     limit: Annotated[int, Query(ge=1, le=RANKING_MAX_LIMIT)] = RANKING_DEFAULT_LIMIT,
     offset: Annotated[int, Query(ge=0, le=RANKING_MAX_OFFSET)] = 0,
 ) -> RankingRead:
@@ -196,6 +199,7 @@ async def character_ranking(
             class_names=class_name or [],
             specs=spec or [],
             roles=role or [],
+            names=name or [],
             limit=limit,
             offset=offset,
         )

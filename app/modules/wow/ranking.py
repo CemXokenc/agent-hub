@@ -281,6 +281,7 @@ async def rank_characters(
     class_names: Sequence[str] = (),
     specs: Sequence[str] = (),
     roles: Sequence[str] = (),
+    names: Sequence[str] = (),
     limit: int,
     offset: int = 0,
     now: datetime | None = None,
@@ -290,7 +291,7 @@ async def rank_characters(
     The class, spec and role filters are described in rank_filters.py. A character is sorted by
     the best of the scores that match them (the overall score when no spec or role is chosen).
     No guild names and no `include_guildless` = everyone. `weekly_gain` is about the score that
-    is sorted by.
+    is sorted by. `names` keeps only the characters called so (exactly, without regard to case).
     """
     wanted_filter = parse_rank_filter(class_names, specs, roles)
     columns = wanted_filter.score_columns()
@@ -307,6 +308,9 @@ async def rank_characters(
         if include_guildless:
             wanted.append(Character.guild_id.is_(None))
         conditions.append(or_(*wanted))
+
+    if names:
+        conditions.append(func.lower(Character.name).in_([name.lower() for name in names]))
 
     found = await _find_season(session, game_version, season)
     if found is None:

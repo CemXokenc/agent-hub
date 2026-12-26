@@ -270,3 +270,19 @@ async def test_impossible_filters_are_refused(client: AsyncClient, params: dict[
     response = await client.get("/characters/ranking", params=params)
 
     assert response.status_code == 422, response.text
+
+
+async def test_characters_can_be_asked_by_name(client: AsyncClient, session: AsyncSession) -> None:
+    await seed(session)
+
+    body = await ranking(client, name=["aaa", "DDD", "Nobody"])
+
+    assert names(body) == ["Aaa", "Ddd"]
+    assert body["total"] == 2
+    assert names(await ranking(client, name="Aa")) == []  # the whole name, not a part of it
+
+
+async def test_too_many_names_are_refused(client: AsyncClient) -> None:
+    response = await client.get("/characters/ranking", params={"name": ["a"] * 6})
+
+    assert response.status_code == 422
