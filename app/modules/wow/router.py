@@ -172,7 +172,7 @@ async def character_ranking(
         list[Literal["all", "dps", "healer", "tank"]] | None,
         Query(max_length=RANKING_MAX_FILTER_VALUES),
     ] = None,
-    # Repeatable: only these characters (the exact name, any case).
+    # Repeatable: only these characters; a similar name when nobody is called exactly so.
     name: Annotated[list[str] | None, Query(max_length=RANKING_MAX_NAMES)] = None,
     best_per_class: bool = False,  # only the best matching character of every class
     limit: Annotated[int, Query(ge=1, le=RANKING_MAX_LIMIT)] = RANKING_DEFAULT_LIMIT,

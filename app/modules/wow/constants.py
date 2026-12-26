@@ -13,6 +13,13 @@ RANKING_MAX_LIMIT = 50
 RANKING_MAX_OFFSET = 1_000_000  # a sanity check on input, far beyond the number of characters
 RANKING_MAX_FILTER_VALUES = 50  # of one repeatable filter; there are 40 specs
 RANKING_MAX_NAMES = 5  # character names (or spellings of one name) in one request
+# The search by name when nobody is spelled exactly so (name_search.py).
+NAME_SIMILARITY = 0.8  # difflib's ratio, 0..1
+SIMILAR_NAMES_LIMIT = 5  # similar names taken for one spelling
+NAME_MAX_SPELLINGS = 8  # Latin spellings tried for one Cyrillic name
+# A search for similar names compares with every name; the endpoint is public, so it is bounded.
+SIMILAR_MAX_SEARCHES = 6  # spellings compared in one request
+SIMILAR_MAX_LENGTH = 24  # a character name has at most 12 letters; transliteration may double it
 
 # The weekly reset of each region in UTC (weekday: Monday is 0; hour). The weekly score gain of a
 # ranking is counted from it. UTC does not move with daylight saving time.

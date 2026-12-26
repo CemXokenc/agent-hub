@@ -1,3 +1,4 @@
+# ruff: noqa: RUF001  (Cyrillic names)
 """GET /characters/ranking: filters, the score that is sorted by, the top 0.1% marker."""
 
 from typing import Any
@@ -279,7 +280,17 @@ async def test_characters_can_be_asked_by_name(client: AsyncClient, session: Asy
 
     assert names(body) == ["Aaa", "Ddd"]
     assert body["total"] == 2
-    assert names(await ranking(client, name="Aa")) == []  # the whole name, not a part of it
+    assert names(await ranking(client, name="Zzz")) == []
+
+
+async def test_a_similar_or_cyrillic_name_is_found(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    await seed(session)
+
+    assert names(await ranking(client, name="Hybryd")) == ["Hybrid"]
+    assert names(await ranking(client, name="Гібрід")) == ["Hybrid"]  # "gybrid": one letter differs
+    assert names(await ranking(client, name="Уса")) == ["Usa"]
 
 
 async def test_too_many_names_are_refused(client: AsyncClient) -> None:

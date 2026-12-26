@@ -4,6 +4,7 @@ Service layer: reads the database, never commits. Both features share one query
 (`_ranked`), they differ only in the filters and in the score column that is sorted by.
 """
 
+import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -40,6 +41,7 @@ from app.modules.wow.models import (
     Season,
     SeasonCutoff,
 )
+from app.modules.wow.name_search import matching_names
 from app.modules.wow.rank_filters import RankFilterError, parse_rank_filter
 from app.modules.wow.regions import Region
 from app.modules.wow.service import NOT_RENAMED, get_current_season, get_season
@@ -132,6 +134,23 @@ def _score_of(
             if class_name is not None
         ]
     )
+
+
+async def _ranked_names(session: AsyncSession, season: Season) -> list[str]:
+    """The names (lower case) of everybody who has a score in the season."""
+    statement = (
+        select(func.lower(Character.name))
+        .distinct()
+        .select_from(CharacterScore)
+        .join(Character, Character.id == CharacterScore.character_id)
+        .where(
+            CharacterScore.season_id == season.id,
+            Character.game_version == season.game_version,
+            Character.missing_since.is_(None),
+            NOT_RENAMED,
+        )
+    )
+    return list(await session.scalars(statement))
 
 
 def _best_of_every_class(
@@ -320,7 +339,7 @@ async def rank_characters(
     The class, spec and role filters are described in rank_filters.py. A character is sorted by
     the best of the scores that match them (the overall score when no spec or role is chosen).
     No guild names and no `include_guildless` = everyone. `weekly_gain` is about the score that
-    is sorted by. `names` keeps only the characters called so (exactly, without regard to case).
+    is sorted by. `names` keeps only the characters called so; see name_search.matching_names().
     `best_per_class` keeps the best matching character of every class.
     """
     wanted_filter = parse_rank_filter(class_names, specs, roles)
@@ -339,12 +358,14 @@ async def rank_characters(
             wanted.append(Character.guild_id.is_(None))
         conditions.append(or_(*wanted))
 
-    if names:
-        conditions.append(func.lower(Character.name).in_([name.lower() for name in names]))
-
     found = await _find_season(session, game_version, season)
     if found is None:
         return Ranking(season=None, total=0, entries=[], cutoffs={}, silver_cutoffs={})
+    if names:
+        known = await _ranked_names(session, found)
+        # Comparing with every name takes a while: not on the event loop.
+        matched = await asyncio.to_thread(matching_names, names, known)
+        conditions.append(func.lower(Character.name).in_(matched))
     if best_per_class:
         conditions.append(Character.id.in_(_best_of_every_class(found, score, conditions)))
     total, entries = await _ranked(
