@@ -770,8 +770,28 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   text answers (read them); 20 s between phrases. Goal: the old 21 not below 19, no silently wrong
   answer on 120b. No baseline was run for the new phrases: the live test above is the baseline.
   The prompt grew (about 6200 characters of instructions and schemas); watch the printed tokens.
-- Verified in the sandbox: ruff, mypy, 706 tests on a real Postgres 16, the eval script with a
-  fake model. NOT verified: any real model, the look of the page.
+- Evals on gpt-oss-120b: 24 of 42 (14 silently wrong), then 36 of 43 (5 silently wrong) after
+  llm.FlatOptionalSchema. Pydantic writes `X | None` as `anyOf`, which the Harmony format renders
+  poorly; input tokens went from about 770 to 1350-2400, so the descriptions now arrive.
+- After that eval, NOT yet run on a real model: a default number said aloud is no limit; the class
+  of a spec is found by the tool; hints for "прот", "ріо" and the world rank (the model took it
+  for a row count and asked how many); an example of a refinement in the instructions; new tool
+  `wow_cutoffs` (катоф, "0.1"); `best_per_class` in wow_rank and `/characters/ranking`.
+- Rejected.detail keeps what the provider said; the eval prints it (one "покажи прогрес гільдій"
+  after a ranking turn was refused, cause unknown).
+- Still doubtful: "скільки ріо у Скемі" (went to wow_guilds; the Latin spelling is a guess, the
+  next step would be `pg_trgm`); "і тільки танків" lost the class (history is a text summary; the
+  next step would be real tool-call messages). A text answer once invented a raid name.
+
+### Ideas from the second live test (not built)
+- Character search on the site (/wow/rank) and in the bots.
+- A favourites list of characters per user (`/rank favorite`), shared by site, Telegram and
+  Discord: needs one account over several identities. Its own design chat.
+
+### Backlog: WoW Forever (the owner's wish, not designed)
+- Add Forever guilds, then collect their characters and raid progress, with UWF for Forever too.
+- Today `forever` can only be stored and tracked: there is no data source (game_versions.py).
+  The first step is to find one.
 
 ### Backlog: the new filters in the bots (not agreed; a separate chat)
 - Candidates: a character lookup in /rank (`name`), Cutting Edge and world rank in /guilds.
