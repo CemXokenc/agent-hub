@@ -803,7 +803,13 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
 - "хто взяв кромку в Андермайні" sometimes got `limit=50` (the maximum, meant as "all of them").
   Fixed in code, the prompt is unchanged: a guild list filtered by Cutting Edge or world rank
   shows up to 50 rows by default (the unfiltered one 20), and `wow_guilds` treats 50 there as no
-  limit. The eval was not run after this.
+  limit. Eval of 2026-12-27 after this: the Undermine phrase passed, a full run passed 42 of 45
+  with 0 silently wrong and stopped on the daily quota (Groq: 100 requests a day); the last 3
+  were not run (`--skip 42`).
+- Open: some text refusals state wrong facts, and the eval does not see it (it only checks that
+  the answer is text): "no data about players' realms" (the database has `realm_slug`, the tool
+  has no filter), "the database cannot tell melee from ranged DPS" (the tournament splits them),
+  "players of the whole world" (only Ukrainian ones are tracked).
 - The assistant was switched on before these checks were finished.
 
 ### Step 5: deploy (DONE, switched on on the VM 2026-12-27)
@@ -999,7 +1005,7 @@ before the API is hosted.
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
-16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. NEXT: the 2 eval phrases left (`--skip 43`),
+16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. NEXT: the 3 eval phrases left (`--skip 42`),
     `docker stats` after a day; then 16b.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.
