@@ -16,7 +16,19 @@ class MessageRole(StrEnum):
     ASSISTANT = "assistant"
 
 
+class AnswerKind(StrEnum):
+    """How a turn was answered: the `kind` of the chat response."""
+
+    TOOL = "tool"
+    TEXT = "text"  # the model's own words
+    REJECTED = "rejected"  # our sentence: the call could not be used
+
+
+# Turns printed by scripts/review_chats.py.
+REVIEW_DEFAULT_LIMIT = 30
+
 # Lengths of the columns.
+KIND_MAX_LENGTH = 16
 CHANNEL_MAX_LENGTH = 16
 ROLE_MAX_LENGTH = 16
 TOOL_NAME_MAX_LENGTH = 64

@@ -9,9 +9,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base, TimestampMixin, allowed_values
 from app.modules.assistant.constants import (
     CHANNEL_MAX_LENGTH,
+    KIND_MAX_LENGTH,
     MODEL_NAME_MAX_LENGTH,
     ROLE_MAX_LENGTH,
     TOOL_NAME_MAX_LENGTH,
+    AnswerKind,
     Channel,
     MessageRole,
 )
@@ -34,6 +36,8 @@ class Message(TimestampMixin, Base):
         allowed_values("role", MessageRole),
         CheckConstraint("tool_args IS NULL OR tool_name IS NOT NULL", name="tool_args_have_tool"),
         CheckConstraint("tokens >= 0", name="tokens_not_negative"),
+        allowed_values("kind", AnswerKind),
+        CheckConstraint("kind IS NULL OR role = 'assistant'", name="kind_on_answers"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -47,3 +51,6 @@ class Message(TimestampMixin, Base):
     tool_args: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     model: Mapped[str | None] = mapped_column(String(MODEL_NAME_MAX_LENGTH))
     tokens: Mapped[int | None]
+    # Of an answer, for reviewing the quality; NULL in rows stored before these columns.
+    kind: Mapped[str | None] = mapped_column(String(KIND_MAX_LENGTH))
+    detail: Mapped[str | None] = mapped_column(Text)  # why it was rejected, as we were told

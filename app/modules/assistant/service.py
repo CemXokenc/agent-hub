@@ -1,13 +1,17 @@
 """Stored conversations and messages. Does not commit (the caller owns the transaction)."""
 
-from datetime import timedelta
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
-from app.modules.assistant.constants import Channel, MessageRole
+from app.modules.assistant.constants import AnswerKind, Channel, MessageRole
 from app.modules.assistant.models import Conversation, Message
+from app.modules.auth.models import User
 
 
 async def create_conversation(session: AsyncSession, user_id: int, channel: Channel) -> int:
@@ -40,6 +44,8 @@ async def add_message(
     tool_args: dict[str, Any] | None = None,
     model: str | None = None,
     tokens: int | None = None,
+    kind: AnswerKind | None = None,
+    detail: str | None = None,
 ) -> None:
     session.add(
         Message(
@@ -50,6 +56,8 @@ async def add_message(
             tool_args=tool_args,
             model=model,
             tokens=tokens,
+            kind=kind,
+            detail=detail,
         )
     )
     await session.flush()
@@ -78,3 +86,77 @@ async def count_questions(session: AsyncSession, user_id: int, seconds: int) -> 
         )
     )
     return count or 0
+
+
+@dataclass(frozen=True)
+class Turn:
+    """A question and what came of it, for reviewing."""
+
+    asked_at: datetime
+    user: str
+    channel: str
+    question: str
+    answer: str | None  # None: the turn failed (no model, no data)
+    kind: str | None  # None: failed, or a text or rejected answer stored without a kind
+    tool_name: str | None
+    tool_args: dict[str, Any] | None
+    model: str | None
+    detail: str | None
+
+
+async def recent_turns(
+    session: AsyncSession,
+    limit: int,
+    kinds: Sequence[AnswerKind] = (),
+    failed: bool = False,
+) -> list[Turn]:
+    """The newest `limit` turns of all users, oldest first.
+
+    With `kinds` or `failed`, only the turns that match any of them. The answer of a question is
+    the message that follows it in its conversation, if that is an assistant's.
+    """
+    ordered = select(
+        Message.id,
+        func.lead(Message.id)
+        .over(partition_by=Message.conversation_id, order_by=Message.id)
+        .label("next_id"),
+    ).subquery()
+    question = aliased(Message)
+    answer = aliased(Message)
+    query = (
+        select(question, answer, User.name, Conversation.channel)
+        .join(ordered, ordered.c.id == question.id)
+        .join(Conversation, Conversation.id == question.conversation_id)
+        .join(User, User.id == Conversation.user_id)
+        .outerjoin(
+            answer, and_(answer.id == ordered.c.next_id, answer.role == MessageRole.ASSISTANT)
+        )
+        .where(question.role == MessageRole.USER)
+        .order_by(question.id.desc())
+        .limit(limit)
+    )
+    wanted = [answer.kind.in_(kinds)] if kinds else []
+    if failed:
+        wanted.append(answer.id.is_(None))
+    if wanted:
+        query = query.where(or_(*wanted))
+
+    turns = []
+    for asked, answered, user, channel in (await session.execute(query)).all():
+        turn = Turn(
+            asked_at=asked.created_at,
+            user=user,
+            channel=channel,
+            question=asked.content,
+            answer=answered.content if answered else None,
+            # Tool answers stored before the column are still known by their tool.
+            kind=(answered.kind or (AnswerKind.TOOL if answered.tool_name else None))
+            if answered
+            else None,
+            tool_name=answered.tool_name if answered else None,
+            tool_args=answered.tool_args if answered else None,
+            model=answered.model if answered else None,
+            detail=answered.detail if answered else None,
+        )
+        turns.append(turn)
+    return turns[::-1]

@@ -126,6 +126,7 @@ async def test_a_text_answer_is_stored_and_remembered(
 
     assert (first["kind"], first["text"]) == ("text", "hello")
     assert [m.role for m in await stored(session)] == ["user", "assistant"] * 2
+    assert [(m.kind, m.detail) for m in await stored(session)][:2] == [(None, None), ("text", None)]
     history = [str(part.content) for m in fakes.seen[1] for part in m.parts]  # type: ignore[union-attr]
     assert history == ["first", "hello", "second"]
 
@@ -146,6 +147,7 @@ async def test_a_tool_turn_returns_data_and_stores_only_the_call(
     assert answer.content == '(Shown to the user: wow_uwf {"view": "stats"})'
     assert answer.tokens
     assert answer.model
+    assert (answer.kind, answer.detail) == ("tool", None)
 
 
 @pytest.mark.parametrize(
@@ -171,6 +173,24 @@ async def test_errors_of_the_api(
 
     assert response.status_code == status
     assert response.json().get("kind") == kind
+    if kind:
+        answer = (await stored(session))[1]
+        assert (answer.kind, answer.tool_name) == (kind, None)
+        assert answer.detail is not None
+        assert answer.detail.startswith("(Shown to the user: wow_tournament ")
+
+
+async def test_a_rejected_call_keeps_what_was_wrong(
+    http: httpx.AsyncClient, session: AsyncSession, fakes: Fakes
+) -> None:
+    fakes.part = ToolCallPart("wow_unknown", {})
+    headers = await log_in(http, session)
+
+    assert (await ask(http, headers)).json()["kind"] == "rejected"
+
+    answer = (await stored(session))[1]
+    assert answer.kind == "rejected"
+    assert answer.detail
 
 
 @pytest.mark.parametrize(

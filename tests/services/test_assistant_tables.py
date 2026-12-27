@@ -29,7 +29,13 @@ async def test_an_unknown_channel_is_refused(session: AsyncSession) -> None:
 
 @pytest.mark.parametrize(
     "values",
-    [{"role": "system"}, {"tool_args": {"top": 1}}, {"tokens": -1}],
+    [
+        {"role": "system"},
+        {"tool_args": {"top": 1}},
+        {"tokens": -1},
+        {"kind": "other"},
+        {"role": MessageRole.USER, "kind": "text"},
+    ],
 )
 async def test_the_database_rejects_a_wrong_message(
     session: AsyncSession, values: dict[str, Any]

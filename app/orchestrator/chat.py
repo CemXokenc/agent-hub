@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.api import ApiClient, ApiError
 from app.modules.assistant import service as messages
-from app.modules.assistant.constants import Channel, MessageRole
+from app.modules.assistant.constants import AnswerKind, Channel, MessageRole
 from app.modules.auth import service as auth
 from app.orchestrator.agent import TextReply, ToolCall, TurnResult, run_turn
 from app.orchestrator.constants import DAY_LIMIT, HISTORY_MESSAGES_FETCHED, MINUTE_LIMIT
@@ -81,8 +81,8 @@ def _model_failure(error: ModelAPIError | FallbackExceptionGroup) -> ChatError:
 
 async def _reply(
     api: ApiClient, result: TurnResult, conversation_id: int
-) -> tuple[ChatResponse, str]:
-    """The response and the text of the answer to store."""
+) -> tuple[ChatResponse, str, str | None]:
+    """The response, and the text and the detail of the answer to store."""
     outcome = result.outcome
     if isinstance(outcome, ToolCall):
         name = wow_data.TOOL_NAMES[type(outcome.request)]
@@ -96,16 +96,17 @@ async def _reply(
             response = ChatResponse(
                 conversation_id=conversation_id, kind="rejected", text=error.detail
             )
-            return response, error.detail
+            # Not in tool_name: the history would replay it as a call that was shown.
+            return response, error.detail, tool_summary(name, args)
         response = ChatResponse(
             conversation_id=conversation_id, kind="tool", tool=name, args=args, data=data
         )
-        return response, tool_summary(name, args)
+        return response, tool_summary(name, args), None
     if isinstance(outcome, TextReply):
-        text, kind = outcome.text, "text"
+        text, kind, detail = outcome.text, "text", None
     else:
-        text, kind = outcome.reason, "rejected"
-    return ChatResponse(conversation_id=conversation_id, kind=kind, text=text), text
+        text, kind, detail = outcome.reason, "rejected", outcome.detail or None
+    return ChatResponse(conversation_id=conversation_id, kind=kind, text=text), text, detail
 
 
 async def take_turn(
@@ -144,7 +145,7 @@ async def take_turn(
         logger.warning("No model answered: %r", error)
         raise _model_failure(error) from error
 
-    response, answer = await _reply(api, result, conversation_id)
+    response, answer, detail = await _reply(api, result, conversation_id)
     await messages.add_message(
         session,
         conversation_id,
@@ -154,6 +155,8 @@ async def take_turn(
         tool_args=response.args,
         model=result.model,
         tokens=result.input_tokens + result.output_tokens,
+        kind=AnswerKind(response.kind),
+        detail=detail,
     )
     await session.commit()
     return response
