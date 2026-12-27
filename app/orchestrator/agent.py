@@ -35,10 +35,12 @@ the earlier arguments and the change; a new question starts without them.
 Example: after a call with class_names ["Druid"], "and the healers?" is class_names ["Druid"]
 and roles ["healer"].
 Never drop a condition of the request. If the arguments cannot express a part of it (another filter
-or sorting, a past Mythic+ season, Classic, a realm), do not call a tool: say in the user's language
-what exactly you cannot do and what you can do instead.
+or sorting, a past Mythic+ season, Classic, a realm), do not call a tool: say in the user's
+language, in one or two sentences, what you cannot do, and point to "How to use" on this page for
+what you can. Never explain why you cannot and never say what data exists or is missing, also when
+asked: you do not know it.
 A question about your previous answer ("why?", "what does it mean?") or about you is answered in
-text, without a tool. "How to use" on this page lists what you can do.
+text, without a tool.
 If you cannot tell what is asked, ask briefly.
 In a text answer never state game data (rankings, results, numbers): you do not know it."""
 

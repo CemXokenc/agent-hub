@@ -222,7 +222,8 @@ def wow_rank(
         list[RoleChoice] | None,
         Field(
             description="Only if the user names a role (танки, хіли, дд); a spec does not imply "
-            "one. There is no melee or ranged"
+            "one. This filter has no melee or ranged; "
+            "wow_tournament four_roles splits them"
         ),
     ] = None,
     character_names: Annotated[
@@ -316,6 +317,6 @@ def wow_cutoffs() -> CutoffsRequest:
 
 WOW_MODULE = AssistantModule(
     name="World of Warcraft",
-    description="Data about Ukrainian WoW guilds and their characters.",
+    description="Data about Ukrainian WoW guilds and their characters, not the whole world.",
     tools=(wow_guilds, wow_rank, wow_tournament, wow_uwf, wow_cutoffs),
 )
