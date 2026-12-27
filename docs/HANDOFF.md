@@ -805,10 +805,24 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   shows up to 50 rows by default (the unfiltered one 20), and `wow_guilds` treats 50 there as no
   limit. Eval of 2026-12-27 after this: the Undermine phrase passed, all 45 phrases passed across
   several runs, 0 silently wrong (Groq allows 100 requests a day).
-- Open: some text refusals state wrong facts, and the eval does not see it (it only checks that
-  the answer is text): "no data about players' realms" (the database has `realm_slug`, the tool
-  has no filter), "the database cannot tell melee from ranged DPS" (the tournament splits them),
-  "players of the whole world" (only Ukrainian ones are tracked).
+- Wrong facts in text refusals (realms, melee / ranged, "the whole world"): the prompt was
+  changed (BUILT, NOT run on a real model): a refusal says what cannot be done and points to
+  "How to use", with no reasons and no claims about the data; the roles description and the module
+  description state the two facts. Decided by the owner: remove only the false statements, tune
+  the rest on real requests. Check: `scripts.eval_agent --only сервера`, `--only мілі`,
+  `--only чому` and READ the texts (the eval checks only that there is text). Watch "топ мілі дд":
+  the description now names `wow_tournament`, the model may call it instead of refusing. If
+  refusals stay wrong: a refusal tool with a `reason` enum and our own sentences (not built).
+
+### Reviewing real requests (BUILT, waiting for the owner's check)
+- Migration `c8cc0d933bc9`: `messages.kind` (`tool`, `text`, `rejected`; only on answers) and
+  `messages.detail` (why a call was rejected: the provider's words, or the call our API refused).
+  Old rows keep NULL. A refused call is in `detail`, not in `tool_name`: the history would replay
+  it to the model as shown.
+- `scripts.review_chats [--limit N] [--kind text rejected failed]`: newest turns of all users.
+  `failed` = a question without an answer. On the VM, from `/opt/agent-hub`:
+  `docker compose run --rm --no-deps api python -m scripts.review_chats`.
+- The chat page says that the owner may read the messages.
 - The assistant was switched on before these checks were finished.
 
 ### Step 5: deploy (DONE, switched on on the VM 2026-12-27)
@@ -1005,7 +1019,7 @@ before the API is hosted.
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
-16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. NEXT: the wrong refusal texts, the
-    orchestrator memory, then 16b.
+16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. NEXT: check the refusal texts on a
+    real model, the orchestrator memory, then 16b.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.

@@ -48,7 +48,7 @@ The website also talks to the orchestrator (login and chat), through app/clients
 | Discord bot | app/bots/discord_bot/: bot.py (commands), replies.py (texts), pagination.py, roles.py (role request), guild_suggestions.py (/rank guild autocomplete) |
 | Telegram bot | app/bots/telegram_bot/: bot.py (start, polling, command menu), handlers.py (commands, page buttons, free-text seam, error handler), args.py (`key=value` arguments), replies.py (HTML pages), pagination.py (reply store + buttons) |
 | Website | app/web/: main.py (create_app, error pages, security headers, /health), wow.py (the four pages), chat.py (login, logout, chat turn; "How to use" is templates/_how_to_use.html), answers.py (a reply of the assistant -> a table), forms.py (query strings), uwf.py (the UWF results view), cache.py (CachedApi: TTL cache of API answers), config.py (SITE_HOST, ORCHESTRATOR_URL), constants.py, templating.py, templates/, static/ (site.css, htmx.min.js, rank.js, chat.js); table macros in templates/wow/_tables.html |
-| CLI tools and one-off imports | scripts/ (find_gaps.py: read-only report of characters without fresh data) |
+| CLI tools and one-off imports | scripts/ (find_gaps.py: read-only report of characters without fresh data; review_chats.py: recent turns of the assistant) |
 | Deploy: image, prod compose, VM scripts, runbook | Dockerfile, docker-compose.prod.yml (the dev one is docker-compose.yml), deploy/ (deploy.sh, ssh-entry.sh, backup.sh, restore.sh, restore-check.sh, setup-vm.sh, env.prod.example, Caddyfile), docs/DEPLOY.md, jobs `image` and `deploy` in .github/workflows/ci.yml |
 | Migrations | migrations/ |
 | Tests | tests/{api,bots,clients,orchestrator,services,sync,unit,web}/, fixtures in tests/conftest.py |
