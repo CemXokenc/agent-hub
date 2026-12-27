@@ -803,9 +803,8 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
 - "хто взяв кромку в Андермайні" sometimes got `limit=50` (the maximum, meant as "all of them").
   Fixed in code, the prompt is unchanged: a guild list filtered by Cutting Edge or world rank
   shows up to 50 rows by default (the unfiltered one 20), and `wow_guilds` treats 50 there as no
-  limit. Eval of 2026-12-27 after this: the Undermine phrase passed, a full run passed 42 of 45
-  with 0 silently wrong and stopped on the daily quota (Groq: 100 requests a day); the last 3
-  were not run (`--skip 42`).
+  limit. Eval of 2026-12-27 after this: the Undermine phrase passed, all 45 phrases passed across
+  several runs, 0 silently wrong (Groq allows 100 requests a day).
 - Open: some text refusals state wrong facts, and the eval does not see it (it only checks that
   the answer is text): "no data about players' realms" (the database has `realm_slug`, the tool
   has no filter), "the database cannot tell melee from ranged DPS" (the tournament splits them),
@@ -828,9 +827,10 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   few questions on the site answered. `docker stats` soon after the start: orchestrator 119.6 MiB of
   256 (47%), web 46.7, api 66.8, telegram 159.9 of 384. VM: 1.4 of 5.8 GiB used, 4.4 available,
   swap unused. `mem_limit` stays.
-- Not checked yet: memory after a day of use. `docker stats` of 2026-12-27 was taken 3 minutes
-  after the app containers were recreated: orchestrator 119.4 MiB of 256, telegram 159.7 of 384,
-  swap unused. Check `docker ps` uptime before the next measurement.
+- `docker stats` after 12 hours of uptime: orchestrator 204 MiB of 256 (80%; 119.4 three
+  minutes after a start), web 146.9 of 256, telegram 159.6 of 384, api 159 of 512, swap 532 KiB,
+  no restart. Open: two points do not tell a plateau from a leak; measure the orchestrator again
+  after more than a day of uptime, then decide on its `mem_limit`.
 - shellcheck of the sandbox (newer) warns SC2337 about `grep -q` in a pipe in setup-vm.sh: old
   code, not changed.
 
@@ -1005,7 +1005,7 @@ before the API is hosted.
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
-16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. NEXT: the 3 eval phrases left (`--skip 42`),
-    `docker stats` after a day; then 16b.
+16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. NEXT: the wrong refusal texts, the
+    orchestrator memory, then 16b.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.
