@@ -945,6 +945,10 @@ Audit of models.py: target level 3NF, the schema already meets it. Deliberate ex
 rejected tables (`realms`, `classes`, `specs`) are listed in docs/ARCHITECTURE.md, "Normalization".
 Revisit only if a raid reference or realm data has to be stored in the database.
 
+## Review of the chats (scripts/review_chats.py)
+- Prints recent turns of the assistant: the question and what came of it (`--kind`, `--limit`).
+- VERIFIED by the owner on the VM too (reported 2026-12-27).
+
 ## Not verified / known gaps
 - The Telegram bot in a group (privacy mode on, `/cmd@bot`) is covered by tests only.
 - The per-guild queue is tested against Postgres in tests only, not yet on the real database.
