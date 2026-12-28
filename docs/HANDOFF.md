@@ -848,6 +848,22 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
 - Candidates: a character lookup in /rank (`name`), Cutting Edge and world rank in /guilds.
   "top N" is not needed there: the bots page through the lists.
 
+### 16b access and limits (agreed with the owner 2026-12-27, not built)
+These REPLACE the allowlist of free text in the plan above.
+- Free text in a Telegram private chat and in Discord DMs is open to everybody. Up to 15 different
+  people use the bot today.
+- Discord servers: only an @mention from a member with one of the listed roles (proposed, not yet
+  discussed: role IDs per server, not names).
+- Every user, friends included: 5 requests a minute and 10 a day. Admin: none of our limits. No
+  separate global limit (15 x 10 = 150 fits the estimated 200-300 a day of the free tiers).
+- When every model answers 429: say that the shared limit is used up, try later, the request was
+  not counted, commands still work. Such a turn must NOT count against the user (today every
+  failed turn counts). Other failures still count.
+- Web chat: login by invite code, unchanged.
+- To settle in the design: user identities for Discord / Telegram, blocking, a notice that the
+  texts go to cloud models and are stored (/help), only WoW tools for public users once private
+  modules exist.
+
 ### Steps of 16a (one chat each)
 1. Agent + 4 tools, no database, no HTTP: fake-model tests, manual eval script (~20 phrases).
 2. Database: login codes, sessions, conversations, messages, migration, invite script.
