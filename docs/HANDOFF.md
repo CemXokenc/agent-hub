@@ -828,9 +828,15 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   few questions on the site answered. `docker stats` soon after the start: orchestrator 119.6 MiB of
   256 (47%), web 46.7, api 66.8, telegram 159.9 of 384. VM: 1.4 of 5.8 GiB used, 4.4 available,
   swap unused. `mem_limit` stays.
-- Not checked yet: memory after a day of use. `docker stats` of 2026-12-27 was taken 3 minutes
-  after the app containers were recreated: orchestrator 119.4 MiB of 256, telegram 159.7 of 384,
-  swap unused. Check `docker ps` uptime before the next measurement.
+- Memory after a day (VM, 2026-12-28, 26 h up, kernel 7.0.0-1020-oracle), `docker stats`:
+  orchestrator 240 of 256 MiB, web 230-234 of 256, api 251-255 of 512, telegram 159.7 of 384. No
+  restarts, no OOM kills. NOT a leak: `memory.stat` shows 144-188 MiB of `slab_reclaimable`
+  (kernel cache the kernel can free) in those three, under 0.4 MiB unreclaimable, and process
+  memory (`anon`) of 95 / 45 / 65 MiB. Orchestrator hit its limit 79 times (`memory.events` max)
+  and the kernel freed room each time. `mem_limit` stays.
+- Guess, NOT proved: the cache comes from the healthcheck that starts a Python every 10 s (the
+  worker has ~2 MiB of slab). To judge memory, look at `anon` and `oom_kill`, not `docker stats`
+  alone. The orchestrator got no questions during that day.
 - shellcheck of the sandbox (newer) warns SC2337 about `grep -q` in a pipe in setup-vm.sh: old
   code, not changed.
 
@@ -1025,7 +1031,9 @@ before the API is hosted.
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
-16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. NEXT: the 3 eval phrases left (`--skip 42`),
-    `docker stats` after a day; then 16b.
+16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. NEXT: fix the 3
+    failed eval phrases, then 16b. Full eval on Groq gpt-oss-120b, 2026-12-28: 42 of 45, 2 silently
+    wrong ("Топ гравців по рейтингу м+" got limit=10; "покажи турнір" got four_roles), "історія
+    UWF" asked back instead of showing results.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.
