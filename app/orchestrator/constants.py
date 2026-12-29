@@ -11,6 +11,10 @@ DEFAULT_LLM_MODEL = "openai/gpt-oss-120b"
 CLOUDFLARE_BASE_URL = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1"
 CLOUDFLARE_MODEL = "@cf/openai/gpt-oss-120b"
 DEFAULT_LLM_BACKUP_MODEL = "openai/gpt-oss-20b"
+# The third model of the chain, on the same provider and key as the first.
+QWEN_MODEL = "qwen/qwen3.8-27b"
+# Its free plan allows 1000 output tokens a minute and refuses a request that asks for more.
+QWEN_MAX_OUTPUT_TOKENS = 512
 
 # The error code of a model that called a tool with arguments outside the schema.
 BAD_TOOL_CALL_CODE = "tool_use_failed"

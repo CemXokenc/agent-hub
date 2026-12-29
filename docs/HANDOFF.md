@@ -905,7 +905,8 @@ These REPLACE the allowlist of free text in the plan above.
 - Order, one chat each: (1) server: migration, `/bot/chat`, limits, script; (2) Telegram: client
   and rendering; (3) Discord: DMs, mentions, roles, deploy of the new variables.
 
-#### 16b step 1: server (BUILT 2026-12-29, waiting for the owner's check)
+#### 16b step 1: server (BUILT 2026-12-29; ruff, mypy, 778 tests and the migration passed on
+the owner's machine)
 - Migration `413da9c65a3f`: `user_identities`, `conversations.external_chat_id` (CHECK: NULL only
   for `web`), `messages.counted`.
 - `POST /bot/chat` `{message, external_user_id, chat_id, display_name}`, secret of the bot in
@@ -921,14 +922,12 @@ These REPLACE the allowlist of free text in the plan above.
   upgrade, `alembic check`, the script and the started service (401; 503 without a model).
   NOT verified: a real bot, a real model through `/bot/chat`.
 
-#### Model candidates (being evaluated, the chain is unchanged)
-- `qwen/qwen3.8-27b` (Groq): 17 of 17, then 429 "Request too large": output tokens per minute
-  limit 1000 < `MAX_OUTPUT_TOKENS` 1024. Rest to run: `--model qwen/qwen3.8-27b --max-tokens 512
-  --skip 17`. Owner's rule: third in the chain (before 20b) if good enough, else fourth; either
-  way it needs its own output limit in `llm.py`.
-- Groq free plan (docs): every chat model 10 RPM, 100 RPD, 8K TPM, 200K TPD.
-- Cloudflare: all models share 10,000 neurons a day, so only a CHEAPER model adds requests
-  (to try: `@cf/zai-org/glm-4.7-flash`, `@cf/qwen/qwen3-30b-a3b-fp8`).
+#### Model chain (changed 2026-12-29, waiting for the owner's check)
+- Groq gpt-oss-120b -> Cloudflare gpt-oss-120b -> Groq `qwen/qwen3.8-27b` -> Groq gpt-oss-20b.
+- qwen: 42 of 45, 1 silently wrong (two runs: 17 + 28). It needs `OutputLimit` (512 tokens,
+  `llm.py`): the free plan allows 1000 output tokens a minute.
+- Not chosen: gpt-oss-20b stays last (41 of 45, 3 silent), Cloudflare glm-4.7-flash (40 of 45,
+  5 silent), qwen3-30b-a3b-fp8 is deprecated.
 
 ### Backlog: weekly audit of the assistant (the owner's wish, 2026-12-29; its own chat)
 - A worker job on Monday 06:00 writes a file for the past week, named by its first and last date:
@@ -936,8 +935,10 @@ These REPLACE the allowlist of free text in the plan above.
 - Already stored: question, answer, tool and args, model, tokens, kind, detail
   (`scripts/review_chats.py` prints them).
 - To settle: a failed turn stores no reason (needs a column); 06:00 is inside the characters pass
-  (03:30 to about 07:00) and the worker runs one job at a time; where the file lives (a volume);
-  silently wrong answers cannot be detected by code.
+  (03:30 to about 07:00) and the worker runs one job at a time, so take Monday 08:00
+  (`APP_TIMEZONE`, after the rosters, before the 09:00 pass); where the file lives (a volume);
+  the owner reviews the answers himself, the file
+  is the material for that.
 
 ### Steps of 16a (one chat each)
 1. Agent + 4 tools, no database, no HTTP: fake-model tests, manual eval script (~20 phrases).

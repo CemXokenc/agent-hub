@@ -13,7 +13,13 @@ from pydantic_ai.exceptions import FallbackExceptionGroup
 from app.orchestrator import llm
 from app.orchestrator.agent import NOT_UNDERSTOOD, Rejected, TextReply, build_agent, run_turn
 from app.orchestrator.config import OrchestratorSettings
-from app.orchestrator.constants import CLOUDFLARE_MODEL, DEFAULT_LLM_BASE_URL
+from app.orchestrator.constants import (
+    CLOUDFLARE_MODEL,
+    DEFAULT_LLM_BASE_URL,
+    MAX_OUTPUT_TOKENS,
+    QWEN_MAX_OUTPUT_TOKENS,
+    QWEN_MODEL,
+)
 
 Handler = Callable[[httpx2.Request], httpx2.Response]
 
@@ -88,7 +94,7 @@ async def test_without_a_cloudflare_key_it_is_skipped_and_nothing_is_retried(
     with pytest.raises(FallbackExceptionGroup):
         await run_turn(build_agent(chain), "hello")
 
-    assert asked == ["main", "backup"]
+    assert asked == ["main", QWEN_MODEL, "backup"]
 
 
 async def test_a_bad_tool_call_does_not_fall_back(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -110,3 +116,23 @@ def test_another_base_url_has_no_cloud_fallback() -> None:
     model = llm.build_model_chain(settings(llm_base_url="http://127.0.0.1:11434/v1"))
 
     assert model.model_name == "main"
+
+
+async def test_only_qwen_is_asked_for_less_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    limits: dict[str, int] = {}
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        limits[model_of(request)] = json.loads(request.content)["max_completion_tokens"]
+        return httpx2.Response(429)
+
+    fake_providers(monkeypatch, handler)
+
+    with pytest.raises(FallbackExceptionGroup):
+        await run_turn(build_agent(llm.build_model_chain(settings())), "hello")
+
+    assert limits == {
+        "main": MAX_OUTPUT_TOKENS,
+        CLOUDFLARE_MODEL: MAX_OUTPUT_TOKENS,
+        QWEN_MODEL: QWEN_MAX_OUTPUT_TOKENS,
+        "backup": MAX_OUTPUT_TOKENS,
+    }

@@ -5,11 +5,14 @@ from typing import Any
 from openai import AsyncOpenAI
 from pydantic_ai import JsonSchemaTransformer
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
-from pydantic_ai.models import Model
+from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.models import Model, ModelRequestParameters
 from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.providers.openai import OpenAIProvider
+from pydantic_ai.settings import ModelSettings
 
 from app.orchestrator.config import OrchestratorSettings
 from app.orchestrator.constants import (
@@ -19,6 +22,8 @@ from app.orchestrator.constants import (
     DEFAULT_LLM_BASE_URL,
     LLM_HTTP_RETRIES,
     LLM_TIMEOUT_SECONDS,
+    QWEN_MAX_OUTPUT_TOKENS,
+    QWEN_MODEL,
 )
 
 
@@ -58,6 +63,26 @@ def _openai_model(
         provider=OpenAIProvider(openai_client=client),
         profile=ModelProfile(json_schema_transformer=FlatOptionalSchema),
     )
+
+
+class OutputLimit(WrapperModel):
+    """A model that accepts less output than the agent asks for.
+
+    The settings of the agent win over those of a model, so the limit is set on the request.
+    """
+
+    def __init__(self, wrapped: Model, max_tokens: int) -> None:
+        super().__init__(wrapped)
+        self._max_tokens = max_tokens
+
+    async def request(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+    ) -> ModelResponse:
+        limited: ModelSettings = {**(model_settings or {}), "max_tokens": self._max_tokens}
+        return await super().request(messages, limited, model_request_parameters)
 
 
 def build_model(
@@ -114,12 +139,10 @@ def build_model_chain(settings: OrchestratorSettings) -> Model:
     fallbacks: list[Model] = []
     if cloudflare := build_cloudflare_model(settings):
         fallbacks.append(cloudflare)
+    api_key = settings.llm_api_key.get_secret_value()
+    qwen = _openai_model(QWEN_MODEL, settings.llm_base_url, api_key, retries=0)
+    fallbacks.append(OutputLimit(qwen, QWEN_MAX_OUTPUT_TOKENS))
     fallbacks.append(
-        _openai_model(
-            settings.llm_backup_model,
-            settings.llm_base_url,
-            settings.llm_api_key.get_secret_value(),
-            retries=0,
-        )
+        _openai_model(settings.llm_backup_model, settings.llm_base_url, api_key, retries=0)
     )
     return FallbackModel(primary, *fallbacks, fallback_on=_should_fall_back)
