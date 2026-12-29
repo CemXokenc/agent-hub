@@ -367,3 +367,15 @@ nano .env      # ORCHESTRATOR_URL= (empty) and take assistant out of COMPOSE_PRO
 docker compose up -d web
 docker compose --profile assistant rm -sf orchestrator
 ```
+
+### Weekly audit of the assistant
+The worker writes the report of the previous week every Monday at 08:00 into the volume `reports`.
+The files hold users' texts.
+
+```
+cd /opt/agent-hub
+# write one now (--week 2026-12-30 = the week of that day; default: the previous week)
+docker compose -f docker-compose.prod.yml run --rm worker python -m scripts.weekly_audit
+# copy all reports out of the worker
+docker compose -f docker-compose.prod.yml cp worker:/app/reports ~/audit-reports
+```

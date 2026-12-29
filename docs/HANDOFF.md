@@ -929,16 +929,21 @@ the owner's machine)
 - Not chosen: gpt-oss-20b stays last (41 of 45, 3 silent), Cloudflare glm-4.7-flash (40 of 45,
   5 silent), qwen3-30b-a3b-fp8 is deprecated.
 
-### Backlog: weekly audit of the assistant (the owner's wish, 2026-12-29; its own chat)
-- A worker job on Monday 06:00 writes a file for the past week, named by its first and last date:
-  every question, answer, model, result, failures, inaccuracies.
-- Already stored: question, answer, tool and args, model, tokens, kind, detail
-  (`scripts/review_chats.py` prints them).
-- To settle: a failed turn stores no reason (needs a column); 06:00 is inside the characters pass
-  (03:30 to about 07:00) and the worker runs one job at a time, so take Monday 08:00
-  (`APP_TIMEZONE`, after the rosters, before the 09:00 pass); where the file lives (a volume);
-  the owner reviews the answers himself, the file
-  is the material for that.
+### Weekly audit of the assistant (BUILT 2026-12-29, waiting for the owner's check)
+- Worker job `weekly_audit_job`: Monday 08:00 (not 06:00: the characters pass runs then and the
+  worker does one job at a time). The previous Monday-Sunday in local time, file
+  `<first>_<last>.md`: summary, "Needs a look" (failed, rejected, text), then all turns.
+- `messages.failure` (migration `db42985f240a`): `quota` / `model` / `data`, only on questions.
+  NULL on a question without an answer = unknown (old rows, a bug, a killed process).
+- Directory: setting `REPORTS_DIR` (default `reports/`, ignored by git and the image: it holds
+  users' texts). Prod: volume `reports` of the worker. No backup (can be rebuilt from the DB),
+  no automatic deletion.
+- By hand: `python -m scripts.weekly_audit [--week YYYY-MM-DD]`.
+- Silently wrong answers are not detected: the owner reads the file. The data shown to the user
+  is not stored, only the tool call.
+- Verified in the sandbox: ruff, mypy, 785 tests on a real Postgres 16, upgrade / downgrade /
+  upgrade, `alembic check`, the script on an empty database. NOT verified: the image and the
+  volume (no Docker), the cron run in production.
 
 ### Steps of 16a (one chat each)
 1. Agent + 4 tools, no database, no HTTP: fake-model tests, manual eval script (~20 phrases).

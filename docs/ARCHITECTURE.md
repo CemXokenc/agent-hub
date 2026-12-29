@@ -24,7 +24,7 @@ The orchestrator accepts the bots on `/bot/chat` (the bot side is not built yet)
 | Rules of the public API (read-only, rate limit) | app/core/public_api.py, constants.py; deploy/Caddyfile |
 | raider.io client, rate limit, retries | app/integrations/ (raider_io.py, resilience.py) |
 | API keys for write endpoints; login codes and web sessions of the chat; messenger accounts of users (scripts/users.py) | app/modules/auth/ |
-| Stored conversations and messages of the assistant | app/modules/assistant/ (models.py, service.py) |
+| Stored conversations and messages of the assistant | app/modules/assistant/ (models.py, service.py); the weekly audit file (report.py; worker job, scripts/weekly_audit.py) |
 | Tables, DB trigger for realm slugs | app/modules/wow/models.py |
 | API shapes and input validation | app/modules/wow/schemas.py |
 | HTTP endpoints | app/modules/wow/router.py |
