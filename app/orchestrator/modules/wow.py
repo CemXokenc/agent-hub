@@ -236,8 +236,8 @@ def wow_rank(
     limit: Annotated[
         int | None,
         Field(
-            description=f"{_LIMIT_HINT} characters (топ 10); default {RANKING_DEFAULT_LIMIT}, "
-            f"at most {RANKING_MAX_LIMIT}"
+            description=f"{_LIMIT_HINT} characters (топ N); without a number omit it. "
+            f"At most {RANKING_MAX_LIMIT}"
         ),
     ] = None,
     best_per_class: Annotated[
@@ -269,7 +269,9 @@ def wow_rank(
 def wow_tournament(
     tournament_format: Annotated[
         TournamentFormatChoice | None,
-        Field(description="four_roles splits DPS into melee and ranged"),
+        Field(
+            description="Omit unless the user asks to split DPS into melee and ranged (four_roles)"
+        ),
     ] = None,
     limit: Annotated[
         int | None,
@@ -287,7 +289,8 @@ def wow_uwf(
     view: Annotated[
         UwfView | None,
         Field(
-            description="results: ranking by season; champions: medal table (who won most); "
+            description="results (default, also for історія): ranking by season; "
+            "champions: medal table (who won most); "
             "stats: best place and number of Cutting Edges of every guild"
         ),
     ] = None,
