@@ -922,6 +922,21 @@ the owner's machine)
   upgrade, `alembic check`, the script and the started service (401; 503 without a model).
   NOT verified: a real bot, a real model through `/bot/chat`.
 
+#### 16b step 2: Telegram (BUILT 2026-12-29, NOT yet tried live or committed by the owner)
+- Free text of a private chat -> `POST /bot/chat`. On only when the bot has both `ORCHESTRATOR_URL`
+  and `ORCHESTRATOR_TELEGRAM_BOT_SECRET` (no bot prefix: one value in `.env` for both sides);
+  otherwise the old hint.
+- `telegram_bot/answers.py`: tool + args + data -> `Reply`; the title says what was understood.
+  Line formatting is shared with the commands (`replies.py`), not with the website.
+- Page buttons turn only the rows that came with the answer; the ranking says "N of M" and points
+  to `/rank`. Loading more pages for free text was left out on purpose.
+- The privacy notice is a separate message after the first answer, and is in /help.
+- 403 / 429 / 502 / 503: the service's `detail` is shown. Everything else: a log and one sentence.
+- Compose passes the secret to `telegram` and `orchestrator`. It is in `env.prod.example`, so
+  **the line must be in `.env` on the VM BEFORE the push** (DEPLOY.md, 10.6). Discord: step 3.
+- Verified in the sandbox: ruff, mypy, 802 tests on a real Postgres 16. NOT verified: real
+  Telegram, a real model, the compose stack.
+
 #### Model chain (changed 2026-12-29, waiting for the owner's check)
 - Groq gpt-oss-120b -> Cloudflare gpt-oss-120b -> Groq `qwen/qwen3.8-27b` -> Groq gpt-oss-20b.
 - qwen: 42 of 45, 1 silently wrong (two runs: 17 + 28). It needs `OutputLimit` (512 tokens,
@@ -1111,7 +1126,7 @@ before the API is hosted.
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
 16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. The evals on Groq
-    are done (below). NEXT: 16b, discuss the approach first (see "16b access and limits"). Full eval on Groq gpt-oss-120b, 2026-12-28: 42 of 45, 2 silently
+    are done (below). NEXT: 16b step 3 (Discord), after step 2 is tried live. Full eval on Groq gpt-oss-120b, 2026-12-28: 42 of 45, 2 silently
     wrong ("Топ гравців по рейтингу м+" got limit=10; "покажи турнір" got four_roles), "історія
     UWF" asked back instead of showing results.
     Full eval on Groq, 2026-12-29: 44 of 45, 1 silently wrong; the 3 phrases above passed.

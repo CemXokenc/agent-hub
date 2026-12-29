@@ -368,6 +368,18 @@ docker compose up -d web
 docker compose --profile assistant rm -sf orchestrator
 ```
 
+### 10.6 Free text in the Telegram bot (stage 16b)
+Before the push of this version, on the VM (otherwise the deploy job is red):
+```bash
+cd /opt/agent-hub
+grep -q '^ORCHESTRATOR_TELEGRAM_BOT_SECRET=' .env || echo "ORCHESTRATOR_TELEGRAM_BOT_SECRET=$(openssl rand -hex 32)" >> .env
+```
+It needs the assistant switched on (10.2). An empty value switches free text off. A value shorter
+than 32 characters stops the orchestrator from starting.
+```bash
+docker compose logs telegram | grep "goes to the assistant"   # yes
+```
+
 ### Weekly audit of the assistant
 The worker writes the report of the previous week every Monday at 08:00 into the volume `reports`.
 The files hold users' texts.
