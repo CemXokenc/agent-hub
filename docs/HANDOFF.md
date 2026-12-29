@@ -880,90 +880,6 @@ These REPLACE the allowlist of free text in the plan above.
   texts go to cloud models and are stored (/help), only WoW tools for public users once private
   modules exist.
 
-#### 16b design (approved by the owner 2026-12-29; step 1 built, see below)
-- `POST /bot/chat` in the orchestrator, one secret per bot; the channel comes from the secret, never
-  from the body. The bot sends `external_user_id`, `chat_id`, display name, text; no database in
-  the bots. API keys (`api_keys`) are NOT used for this.
-- Table `user_identities` (user_id, provider, external_id, display_name; unique provider +
-  external_id). Created on the first free text with `users.name = "<provider>:<external_id>"`.
-  NEVER link by a messenger name (`_get_or_create_user` matches by name: admin takeover). The
-  owner links his accounts with a script.
-- A conversation per chat (`conversations.external_chat_id`), so DM context cannot reach a server
-  channel; a new one after a pause (about 30 minutes).
-- `messages.counted`: a turn where all models answered 429 does not count against the DAY limit;
-  the MINUTE limit counts everything.
-- Blocking: `users.is_active` + a script (list / block / unblock / link). A blocked user gets one
-  sentence, the text is not stored. Slash commands keep working.
-- Discord servers: a flat list of role IDs in env (empty = mentions off; a member without a role
-  gets silence). Answer to @bot and to a reply with a ping, not to @everyone. The role request
-  stays deterministic and is checked first. DMs are open (intent `dm_messages`).
-- Notice (cloud models, texts are stored) in /help, /start and once under the first answer.
-- No separate tool set for public users until private modules exist.
-- No global limit: accepted risk (new accounts can use up the shared quota).
-- No extra accounts or keys to get around provider limits (Groq AUP and Cloudflare terms forbid
-  it; checked 2026-12-29). More capacity = a paid plan or another provider.
-- Order, one chat each: (1) server: migration, `/bot/chat`, limits, script; (2) Telegram: client
-  and rendering; (3) Discord: DMs, mentions, roles, deploy of the new variables.
-
-#### 16b step 1: server (BUILT 2026-12-29; ruff, mypy, 778 tests and the migration passed on
-the owner's machine)
-- Migration `413da9c65a3f`: `user_identities`, `conversations.external_chat_id` (CHECK: NULL only
-  for `web`), `messages.counted`.
-- `POST /bot/chat` `{message, external_user_id, chat_id, display_name}`, secret of the bot in
-  `Authorization: Bearer`. Reply = the `/chat` reply + `show_notice` (no answer stored for this
-  user yet). Errors: 401, 403 (blocked), 422, 429, 502, 503.
-- `ORCHESTRATOR_TELEGRAM_BOT_SECRET`, `ORCHESTRATOR_DISCORD_BOT_SECRET` (32+, different; empty =
-  off). Only in `.env.example`: in production the endpoint refuses everybody until compose passes
-  them. Step 2 must settle this, since a push of the Telegram client deploys at once.
-- Names with `:` are reserved for bot users (`scripts.invite`, `scripts.api_keys` refuse them).
-- `scripts.users list | block | unblock | link <provider> <external_id> <name>`.
-- `scripts.eval_agent` got `--model` and `--max-tokens`.
-- Verified in the sandbox: ruff, mypy, 778 tests on a real Postgres 16, upgrade / downgrade /
-  upgrade, `alembic check`, the script and the started service (401; 503 without a model).
-  NOT verified: a real bot, a real model through `/bot/chat`.
-
-#### 16b step 2: Telegram (BUILT 2026-12-29, NOT yet tried live or committed by the owner)
-- Free text of a private chat -> `POST /bot/chat`. On only when the bot has both `ORCHESTRATOR_URL`
-  and `ORCHESTRATOR_TELEGRAM_BOT_SECRET` (no bot prefix: one value in `.env` for both sides);
-  otherwise the old hint.
-- `telegram_bot/answers.py`: tool + args + data -> `Reply`; the title says what was understood.
-  Line formatting is shared with the commands (`replies.py`), not with the website.
-- Page buttons turn only the rows that came with the answer; the ranking says "N of M" and points
-  to `/rank`. Loading more pages for free text was left out on purpose.
-- The privacy notice is a separate message after the first answer, and is in /help.
-- 403 / 429 / 502 / 503: the service's `detail` is shown. Everything else: a log and one sentence.
-- Compose passes the secret to `telegram` and `orchestrator`. It is in `env.prod.example`, so
-  **the line must be in `.env` on the VM BEFORE the push** (DEPLOY.md, 10.6). Discord: step 3.
-- Verified in the sandbox: ruff, mypy, 802 tests on a real Postgres 16. NOT verified: real
-  Telegram, a real model, the compose stack.
-
-#### Model chain (changed 2026-12-29, waiting for the owner's check)
-- Groq gpt-oss-120b -> Cloudflare gpt-oss-120b -> Groq `qwen/qwen3.8-27b` -> Groq gpt-oss-20b.
-- qwen: 42 of 45, 1 silently wrong (two runs: 17 + 28). It needs `OutputLimit` (512 tokens,
-  `llm.py`): the free plan allows 1000 output tokens a minute.
-- Not chosen: gpt-oss-20b stays last (41 of 45, 3 silent), Cloudflare glm-4.7-flash (40 of 45,
-  5 silent), qwen3-30b-a3b-fp8 is deprecated.
-
-### Weekly audit of the assistant (DONE, pushed and checked on the VM 2026-12-29)
-- Worker job `weekly_audit_job`: Monday 08:00 (not 06:00: the characters pass runs then and the
-  worker does one job at a time). The previous Monday-Sunday in local time, file
-  `<first>_<last>.md`: summary, "Needs a look" (failed, rejected, text), then all turns.
-- `messages.failure` (migration `db42985f240a`): `quota` / `model` / `data`, only on questions.
-  NULL on a question without an answer = unknown (old rows, a bug, a killed process).
-- Directory: setting `REPORTS_DIR` (default `reports/`, ignored by git and the image: it holds
-  users' texts). Prod: volume `reports` of the worker. No backup (can be rebuilt from the DB),
-  no automatic deletion.
-- By hand: `python -m scripts.weekly_audit [--week YYYY-MM-DD]`.
-- Silently wrong answers are not detected: the owner reads the file. The data shown to the user
-  is not stored, only the tool call.
-- Verified in the sandbox: ruff, mypy, 785 tests on a real Postgres 16, upgrade / downgrade /
-  upgrade, `alembic check`, the script on an empty database. NOT verified: the image and the
-  volume (no Docker), the cron run in production.
-- On the owner's machine: migration, ruff, mypy, 784 tests (1 skipped: the clock change test needs
-  `time.tzset`, not on Windows), the script wrote a file.
-- On the VM: a manual run wrote `2026-12-21_2026-12-27.md` into the volume (owner `app`).
-  Still to see: the first cron run, Monday 2027-01-04 08:00.
-
 ### Steps of 16a (one chat each)
 1. Agent + 4 tools, no database, no HTTP: fake-model tests, manual eval script (~20 phrases).
 2. Database: login codes, sessions, conversations, messages, migration, invite script.
@@ -1126,7 +1042,7 @@ before the API is hosted.
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
 16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. The evals on Groq
-    are done (below). NEXT: 16b step 3 (Discord), after step 2 is tried live. Full eval on Groq gpt-oss-120b, 2026-12-28: 42 of 45, 2 silently
+    are done (below). NEXT: 16b, discuss the approach first (see "16b access and limits"). Full eval on Groq gpt-oss-120b, 2026-12-28: 42 of 45, 2 silently
     wrong ("Топ гравців по рейтингу м+" got limit=10; "покажи турнір" got four_roles), "історія
     UWF" asked back instead of showing results.
     Full eval on Groq, 2026-12-29: 44 of 45, 1 silently wrong; the 3 phrases above passed.
