@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.api import ApiClient, ApiError
 from app.modules.assistant import service as messages
-from app.modules.assistant.constants import AnswerKind, Channel, MessageRole
+from app.modules.assistant.constants import AnswerKind, Channel, FailureReason, MessageRole
 from app.modules.auth import service as auth
 from app.modules.auth.constants import IdentityProvider
 from app.orchestrator.agent import TextReply, ToolCall, TurnResult, run_turn
@@ -161,12 +161,18 @@ async def _answer_turn(
     except (ModelAPIError, FallbackExceptionGroup) as error:
         logger.warning("No model answered: %r", error)
         failure = _model_failure(error)
-        if isinstance(failure, QuotaError):
-            await messages.mark_not_counted(session, question_id)
-            await session.commit()
+        quota = isinstance(failure, QuotaError)
+        reason = FailureReason.QUOTA if quota else FailureReason.MODEL
+        await messages.mark_failed(session, question_id, reason, counted=not quota)
+        await session.commit()
         raise failure from error
 
-    response, answer, detail = await _reply(api, result, conversation_id)
+    try:
+        response, answer, detail = await _reply(api, result, conversation_id)
+    except DataError:
+        await messages.mark_failed(session, question_id, FailureReason.DATA)
+        await session.commit()
+        raise
     await messages.add_message(
         session,
         conversation_id,

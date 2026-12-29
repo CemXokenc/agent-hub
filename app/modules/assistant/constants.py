@@ -24,11 +24,25 @@ class AnswerKind(StrEnum):
     REJECTED = "rejected"  # our sentence: the call could not be used
 
 
+class FailureReason(StrEnum):
+    """Why a question got no answer."""
+
+    QUOTA = "quota"  # every model answered 429
+    MODEL = "model"  # no model answered for another reason
+    DATA = "data"  # our REST API did not give the data
+
+
+FAILED = "failed"  # a question without an answer: it is not a stored kind
+
+# The weekly audit: the name of a report is its first and last day.
+REPORT_NAME = "{first:%Y-%m-%d}_{last:%Y-%m-%d}.md"
+
 # Turns printed by scripts/review_chats.py.
 REVIEW_DEFAULT_LIMIT = 30
 
 # Lengths of the columns.
 KIND_MAX_LENGTH = 16
+FAILURE_MAX_LENGTH = 16
 CHANNEL_MAX_LENGTH = 16
 ROLE_MAX_LENGTH = 16
 TOOL_NAME_MAX_LENGTH = 64

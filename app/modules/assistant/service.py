@@ -5,11 +5,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import Select, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.modules.assistant.constants import AnswerKind, Channel, MessageRole
+from app.modules.assistant.constants import AnswerKind, Channel, FailureReason, MessageRole
 from app.modules.assistant.models import Conversation, Message
 from app.modules.auth.models import User
 
@@ -99,8 +99,13 @@ async def add_message(
     return message.id
 
 
-async def mark_not_counted(session: AsyncSession, message_id: int) -> None:
-    await session.execute(update(Message).where(Message.id == message_id).values(counted=False))
+async def mark_failed(
+    session: AsyncSession, message_id: int, failure: FailureReason, *, counted: bool = True
+) -> None:
+    """Why the question got no answer, and whether it still counts against the day limit."""
+    await session.execute(
+        update(Message).where(Message.id == message_id).values(failure=failure, counted=counted)
+    )
 
 
 async def recent_messages(session: AsyncSession, conversation_id: int, limit: int) -> list[Message]:
@@ -146,18 +151,15 @@ class Turn:
     tool_args: dict[str, Any] | None
     model: str | None
     detail: str | None
+    failure: str | None = None  # of a failed turn; None: unknown
+    tokens: int | None = None
 
 
-async def recent_turns(
-    session: AsyncSession,
-    limit: int,
-    kinds: Sequence[AnswerKind] = (),
-    failed: bool = False,
-) -> list[Turn]:
-    """The newest `limit` turns of all users, oldest first.
+def _turns_query() -> tuple[Select[Message, Message, str, str], type[Message], type[Message]]:
+    """Every question of all users with its answer, and the two sides of the pair.
 
-    With `kinds` or `failed`, only the turns that match any of them. The answer of a question is
-    the message that follows it in its conversation, if that is an assistant's.
+    The answer of a question is the message that follows it in its conversation, if that is an
+    assistant's.
     """
     ordered = select(
         Message.id,
@@ -176,15 +178,13 @@ async def recent_turns(
             answer, and_(answer.id == ordered.c.next_id, answer.role == MessageRole.ASSISTANT)
         )
         .where(question.role == MessageRole.USER)
-        .order_by(question.id.desc())
-        .limit(limit)
     )
-    wanted = [answer.kind.in_(kinds)] if kinds else []
-    if failed:
-        wanted.append(answer.id.is_(None))
-    if wanted:
-        query = query.where(or_(*wanted))
+    return query, question, answer
 
+
+async def _load_turns(
+    session: AsyncSession, query: Select[Message, Message, str, str]
+) -> list[Turn]:
     turns = []
     for asked, answered, user, channel in (await session.execute(query)).all():
         turn = Turn(
@@ -201,6 +201,35 @@ async def recent_turns(
             tool_args=answered.tool_args if answered else None,
             model=answered.model if answered else None,
             detail=answered.detail if answered else None,
+            failure=asked.failure,
+            tokens=answered.tokens if answered else None,
         )
         turns.append(turn)
-    return turns[::-1]
+    return turns
+
+
+async def turns_between(session: AsyncSession, start: datetime, end: datetime) -> list[Turn]:
+    """The turns asked from `start` (included) to `end` (excluded), oldest first."""
+    query, question, _ = _turns_query()
+    query = query.where(question.created_at >= start, question.created_at < end)
+    return await _load_turns(session, query.order_by(question.id))
+
+
+async def recent_turns(
+    session: AsyncSession,
+    limit: int,
+    kinds: Sequence[AnswerKind] = (),
+    failed: bool = False,
+) -> list[Turn]:
+    """The newest `limit` turns of all users, oldest first.
+
+    With `kinds` or `failed`, only the turns that match any of them.
+    """
+    query, question, answer = _turns_query()
+    query = query.order_by(question.id.desc()).limit(limit)
+    wanted = [answer.kind.in_(kinds)] if kinds else []
+    if failed:
+        wanted.append(answer.id.is_(None))
+    if wanted:
+        query = query.where(or_(*wanted))
+    return (await _load_turns(session, query))[::-1]

@@ -12,14 +12,14 @@ import sys
 
 from app.core.database import SessionLocal, engine
 from app.modules.assistant import service
-from app.modules.assistant.constants import REVIEW_DEFAULT_LIMIT, AnswerKind
-
-FAILED = "failed"  # a question without an answer: it is not a stored kind
+from app.modules.assistant.constants import FAILED, REVIEW_DEFAULT_LIMIT, AnswerKind
 
 
 def render(turn: service.Turn) -> str:
     kind = turn.kind or (FAILED if turn.answer is None else "unknown")
     head = f"{turn.asked_at:%Y-%m-%d %H:%M} UTC | {turn.user} | {turn.channel} | {kind}"
+    if turn.failure:
+        head += f" ({turn.failure})"
     if turn.model:
         head += f" | {turn.model}"
     lines = [head, f"  Q: {turn.question}"]

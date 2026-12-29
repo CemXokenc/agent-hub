@@ -173,6 +173,7 @@ async def test_errors_of_the_api(
 
     assert response.status_code == status
     assert response.json().get("kind") == kind
+    assert (await stored(session))[0].failure == (None if kind else "data")
     if kind:
         answer = (await stored(session))[1]
         assert (answer.kind, answer.tool_name) == (kind, None)
@@ -194,11 +195,11 @@ async def test_a_rejected_call_keeps_what_was_wrong(
 
 
 @pytest.mark.parametrize(
-    ("error", "status", "detail"),
+    ("error", "status", "detail", "failure", "counted"),
     [
-        (ModelHTTPError(429, "m"), 429, chat.MODEL_QUOTA_USED_UP),
-        (ModelHTTPError(500, "m"), 503, chat.MODEL_UNAVAILABLE),
-        (ModelAPIError("m", "timeout"), 503, chat.MODEL_UNAVAILABLE),
+        (ModelHTTPError(429, "m"), 429, chat.MODEL_QUOTA_USED_UP, "quota", False),
+        (ModelHTTPError(500, "m"), 503, chat.MODEL_UNAVAILABLE, "model", True),
+        (ModelAPIError("m", "timeout"), 503, chat.MODEL_UNAVAILABLE, "model", True),
     ],
 )
 async def test_errors_of_the_model(
@@ -208,6 +209,8 @@ async def test_errors_of_the_model(
     error: Exception,
     status: int,
     detail: str,
+    failure: str,
+    counted: bool,
 ) -> None:
     fakes.model_error = error
     headers = await log_in(http, session)
@@ -215,7 +218,9 @@ async def test_errors_of_the_model(
     response = await ask(http, headers)
 
     assert (response.status_code, response.json()["detail"]) == (status, detail)
-    assert [m.role for m in await stored(session)] == ["user"]  # it still counts
+    assert [(m.role, m.failure, m.counted) for m in await stored(session)] == [
+        ("user", failure, counted)
+    ]
 
 
 async def test_the_limit_of_a_user_does_not_apply_to_an_admin(

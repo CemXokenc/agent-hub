@@ -5,6 +5,8 @@ Pydantic validates them at startup: if something is missing, the app fails immed
 with a clear error instead of crashing halfway through a request.
 """
 
+from pathlib import Path
+
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
@@ -37,6 +39,9 @@ class Settings(BaseSettings):
     # Background worker (app/worker.py).
     # An IP address, not "localhost": Windows tries IPv6 first, which outlasts arq's 1 s timeout.
     redis_url: str = "redis://127.0.0.1:6379/0"
+
+    # Weekly audit of the assistant: where the reports go (the worker writes them).
+    reports_dir: Path = BASE_DIR / "reports"
 
     def make_url(self, database: str | None = None) -> URL:
         """Build the Postgres connection URL.

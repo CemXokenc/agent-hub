@@ -29,3 +29,6 @@ Thumbs.db
 
 # Database dumps (they hold the whole database: never commit them)
 *.dump
+
+# Weekly audit reports hold users' texts
+reports/

@@ -10,12 +10,14 @@ from app.core.database import Base, TimestampMixin, allowed_values
 from app.modules.assistant.constants import (
     CHANNEL_MAX_LENGTH,
     EXTERNAL_CHAT_ID_MAX_LENGTH,
+    FAILURE_MAX_LENGTH,
     KIND_MAX_LENGTH,
     MODEL_NAME_MAX_LENGTH,
     ROLE_MAX_LENGTH,
     TOOL_NAME_MAX_LENGTH,
     AnswerKind,
     Channel,
+    FailureReason,
     MessageRole,
 )
 
@@ -52,6 +54,8 @@ class Message(TimestampMixin, Base):
         CheckConstraint("tokens >= 0", name="tokens_not_negative"),
         allowed_values("kind", AnswerKind),
         CheckConstraint("kind IS NULL OR role = 'assistant'", name="kind_on_answers"),
+        allowed_values("failure", FailureReason),
+        CheckConstraint("failure IS NULL OR role = 'user'", name="failure_on_questions"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -67,6 +71,8 @@ class Message(TimestampMixin, Base):
     tokens: Mapped[int | None]
     # False on a question that no model could take (quota): not counted against the day limit.
     counted: Mapped[bool] = mapped_column(default=True, server_default=true())
+    # Of a question without an answer; NULL there means the reason is unknown.
+    failure: Mapped[str | None] = mapped_column(String(FAILURE_MAX_LENGTH))
     # Of an answer, for reviewing the quality; NULL in rows stored before these columns.
     kind: Mapped[str | None] = mapped_column(String(KIND_MAX_LENGTH))
     detail: Mapped[str | None] = mapped_column(Text)  # why it was rejected, as we were told
