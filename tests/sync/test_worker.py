@@ -1,9 +1,15 @@
 """The worker jobs call the sync use cases (no Redis needed here)."""
 
+from datetime import date
+from pathlib import Path
+
 import httpx
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.config import settings
+from app.modules.assistant.report import previous_week
 from app.modules.wow.models import SyncRun
 from app.worker import (
     WorkerSettings,
@@ -11,6 +17,7 @@ from app.worker import (
     sync_cutoffs_job,
     sync_guilds_job,
     sync_raid_progress_job,
+    weekly_audit_job,
 )
 from app.worker_constants import CTX_CLIENT, CTX_SESSIONS
 
@@ -30,6 +37,20 @@ async def test_jobs_record_sync_runs(session_factory: async_sessionmaker[AsyncSe
         assert list(kinds) == ["guilds", "characters", "cutoffs", "raid_progress"]
 
 
+async def test_the_audit_job_writes_the_report_of_the_previous_week(
+    session_factory: async_sessionmaker[AsyncSession],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "reports_dir", tmp_path)
+    week = previous_week(date.today())
+
+    name = await weekly_audit_job({CTX_SESSIONS: session_factory})
+
+    assert name == f"{week.first}_{week.last}.md"
+    assert "Turns: 0" in (tmp_path / name).read_text(encoding="utf-8")
+
+
 def _at(value: set[int] | int | None) -> int:
     """A cron field that is one fixed number."""
     assert isinstance(value, int)
@@ -43,6 +64,8 @@ def test_the_schedule() -> None:
     guilds = jobs["cron:sync_guilds_job"]
     assert (_at(cutoffs.hour), _at(cutoffs.minute)) == (7, 0)
     assert (_at(guilds.hour), _at(guilds.minute)) == (7, 15)
+    audit = jobs["cron:weekly_audit_job"]
+    assert (audit.weekday, _at(audit.hour), _at(audit.minute)) == ("mon", 8, 0)
     passes = sorted(
         (_at(job.hour), _at(job.minute))
         for name, job in jobs.items()

@@ -1,4 +1,4 @@
-"""Background worker: runs the raider.io syncs on a schedule.
+"""Background worker: the raider.io syncs and the weekly audit of the assistant, on a schedule.
 
 Run from the project root (needs Redis, see docker-compose.yml):
     uv run arq app.worker.WorkerSettings
@@ -8,6 +8,7 @@ do not run scripts.sync_all / scripts.sync_characters while the worker is runnin
 """
 
 import logging
+from datetime import date
 from typing import Any
 
 from arq import cron
@@ -17,6 +18,7 @@ from arq.constants import in_progress_key_prefix
 from app.core.config import settings
 from app.core.database import SessionLocal, engine
 from app.integrations.raider_io import make_client
+from app.modules.assistant.report import previous_week, write_report
 from app.modules.wow.sync import (
     sync_characters,
     sync_raid_progress,
@@ -24,6 +26,9 @@ from app.modules.wow.sync import (
     sync_tracked_guilds,
 )
 from app.worker_constants import (
+    AUDIT_JOB_ID,
+    AUDIT_TIME,
+    AUDIT_WEEKDAY,
     CHARACTERS_JOB_ID,
     CHARACTERS_TIMEOUT_S,
     CHARACTERS_TIMES,
@@ -56,7 +61,13 @@ async def startup(ctx: Context) -> None:
     await ctx["redis"].delete(
         *(
             in_progress_key_prefix + job_id
-            for job_id in (GUILDS_JOB_ID, CHARACTERS_JOB_ID, CUTOFFS_JOB_ID, RAID_PROGRESS_JOB_ID)
+            for job_id in (
+                GUILDS_JOB_ID,
+                CHARACTERS_JOB_ID,
+                CUTOFFS_JOB_ID,
+                RAID_PROGRESS_JOB_ID,
+                AUDIT_JOB_ID,
+            )
         )
     )
     ctx[CTX_SESSIONS] = SessionLocal
@@ -89,13 +100,20 @@ async def sync_raid_progress_job(ctx: Context) -> str:
     return run.status
 
 
+async def weekly_audit_job(ctx: Context) -> str:
+    """The report of the week that has just ended."""
+    week = previous_week(date.today())
+    path = await write_report(ctx[CTX_SESSIONS], settings.reports_dir, week)
+    return path.name
+
+
 class WorkerSettings:
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
     on_startup = startup
     on_shutdown = shutdown
     # No `timezone`: schedules use the local time of the machine (its offset at worker start,
     # so restart the worker after a daylight saving change).
-    max_jobs = 1  # one sync at a time
+    max_jobs = 1  # one job at a time
     job_timeout = JOB_TIMEOUT_S
     # A fixed job_id means: do not queue a job again while the previous one is waiting or
     # running, so a slow raider.io cannot pile up a backlog.
@@ -108,6 +126,13 @@ class WorkerSettings:
             hour=RAID_HOURS,
             minute=RAID_MINUTES,
             job_id=RAID_PROGRESS_JOB_ID,
+        ),
+        cron(
+            weekly_audit_job,
+            weekday=AUDIT_WEEKDAY,
+            hour=AUDIT_TIME[0],
+            minute=AUDIT_TIME[1],
+            job_id=AUDIT_JOB_ID,
         ),
         # Three passes over all characters; one pass takes about 3.5 hours.
         *(
