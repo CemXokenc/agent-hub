@@ -1045,5 +1045,9 @@ before the API is hosted.
     eval on Groq when the quota allows (see "Quality of the answers"), then 16b. Full eval on Groq gpt-oss-120b, 2026-12-28: 42 of 45, 2 silently
     wrong ("Топ гравців по рейтингу м+" got limit=10; "покажи турнір" got four_roles), "історія
     UWF" asked back instead of showing results.
+    Full eval on Groq, 2026-12-29: 44 of 45, 1 silently wrong; the 3 phrases above passed.
+    "скільки кромок у Нехай Щастить" went to wow_guilds (0 of 6). Changed the descriptions of
+    `wow_guilds.cutting_edge` and `wow_uwf.guild`. NOT yet run on a real model: that phrase 5
+    times plus the three other phrases about кромка, then 16b.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.
