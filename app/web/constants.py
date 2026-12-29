@@ -83,8 +83,6 @@ UWF_DEFAULT_VIEW = "results"
 # The chat with the agent.
 SESSION_COOKIE = "agent_hub_session"
 SESSION_COOKIE_MAX_AGE = SESSION_TTL_DAYS * 24 * 60 * 60  # seconds; as long as the session
-# A turn may try three models (30 s each) and then our API: longer than a call of the REST API.
-ORCHESTRATOR_TIMEOUT_SECONDS = 120.0
 FORM_MAX_BYTES = 8 * 1024  # a POST body: a phrase of 500 characters, percent-encoded, fits
 CHAT_MAX_ROWS = 20  # guilds or characters in one answer; the rest is on the /wow/ page
 MAX_CONVERSATION_ID = 2**31 - 1

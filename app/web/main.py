@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.clients.api import ApiClient, ApiError
-from app.clients.constants import API_TIMEOUT_SECONDS
+from app.clients.constants import API_TIMEOUT_SECONDS, ORCHESTRATOR_TIMEOUT_SECONDS
 from app.clients.orchestrator import OrchestratorClient
 from app.web import chat, wow
 from app.web.cache import CachedApi
@@ -17,7 +17,6 @@ from app.web.config import WebSettings
 from app.web.constants import (
     CACHE_MAX_ENTRIES,
     CACHE_TTL_SECONDS,
-    ORCHESTRATOR_TIMEOUT_SECONDS,
     SECURITY_HEADERS,
     STATIC_DIR,
     WOW_NOT_REACHABLE,

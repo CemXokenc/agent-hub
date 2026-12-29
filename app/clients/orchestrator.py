@@ -1,12 +1,12 @@
-"""Client of the assistant service (app.orchestrator). Only the website uses it."""
+"""Client of the assistant service (app.orchestrator). Used by the website and the bots."""
 
 from typing import Any
 
 import httpx
 from pydantic import ValidationError
 
-from app.clients.constants import CHAT_PATH, LOGIN_PATH, LOGOUT_PATH
-from app.orchestrator.schemas import ChatResponse, LoginResponse
+from app.clients.constants import BOT_CHAT_PATH, CHAT_PATH, LOGIN_PATH, LOGOUT_PATH
+from app.orchestrator.schemas import BotChatResponse, ChatResponse, LoginResponse
 
 
 class OrchestratorError(Exception):
@@ -79,3 +79,25 @@ class OrchestratorClient:
             return ChatResponse.model_validate_json(response.content)
         except ValidationError as error:
             raise OrchestratorError(f"Unexpected response format of {CHAT_PATH}") from error
+
+    async def bot_chat(
+        self,
+        secret: str,
+        message: str,
+        *,
+        external_user_id: str,
+        chat_id: str,
+        display_name: str,
+    ) -> BotChatResponse:
+        """A turn of a messenger chat. `secret` is the bot's own: it tells the channel."""
+        body = {
+            "message": message,
+            "external_user_id": external_user_id,
+            "chat_id": chat_id,
+            "display_name": display_name,
+        }
+        response = await self._post(BOT_CHAT_PATH, body=body, token=secret)
+        try:
+            return BotChatResponse.model_validate_json(response.content)
+        except ValidationError as error:
+            raise OrchestratorError(f"Unexpected response format of {BOT_CHAT_PATH}") from error

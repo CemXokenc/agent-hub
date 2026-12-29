@@ -2,6 +2,8 @@
 
 # A client waits this long for the API.
 API_TIMEOUT_SECONDS = 10
+# A turn of the assistant may try several models (30 s each) and then our API: much longer.
+ORCHESTRATOR_TIMEOUT_SECONDS = 120.0
 
 # Endpoints of the API.
 GUILDS_PATH = "/guilds"
@@ -15,3 +17,4 @@ RAID_PROGRESS_PATH = "/raids/progress"
 LOGIN_PATH = "/login"
 LOGOUT_PATH = "/logout"
 CHAT_PATH = "/chat"
+BOT_CHAT_PATH = "/bot/chat"
