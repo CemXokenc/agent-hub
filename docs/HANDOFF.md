@@ -1041,13 +1041,13 @@ before the API is hosted.
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
-16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. NEXT: a full
-    eval on Groq when the quota allows (see "Quality of the answers"), then 16b. Full eval on Groq gpt-oss-120b, 2026-12-28: 42 of 45, 2 silently
+16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. The evals on Groq
+    are done (below). NEXT: 16b, discuss the approach first (see "16b access and limits"). Full eval on Groq gpt-oss-120b, 2026-12-28: 42 of 45, 2 silently
     wrong ("Топ гравців по рейтингу м+" got limit=10; "покажи турнір" got four_roles), "історія
     UWF" asked back instead of showing results.
     Full eval on Groq, 2026-12-29: 44 of 45, 1 silently wrong; the 3 phrases above passed.
     "скільки кромок у Нехай Щастить" went to wow_guilds (0 of 6). Changed the descriptions of
-    `wow_guilds.cutting_edge` and `wow_uwf.guild`. NOT yet run on a real model: that phrase 5
-    times plus the three other phrases about кромка, then 16b.
+    `wow_guilds.cutting_edge` and `wow_uwf.guild`. After the change (Groq): that phrase 5/5, the
+    three other phrases about кромка 1/1 each. The full run was not repeated after it.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.
