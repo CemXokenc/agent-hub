@@ -5,9 +5,11 @@ import secrets
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.auth.constants import (
+    IDENTITY_NAME_SEPARATOR,
     KEY_PREFIX,
     KEY_RANDOM_BYTES,
     LOGIN_CODE_RANDOM_BYTES,
@@ -16,14 +18,25 @@ from app.modules.auth.constants import (
     SESSION_TTL_DAYS,
     USER_NAME_MAX_LENGTH,
     VISIBLE_LENGTH,
+    IdentityProvider,
 )
-from app.modules.auth.models import ApiKey, LoginCode, User, WebSession
+from app.modules.auth.models import ApiKey, LoginCode, User, UserIdentity, WebSession
 
 
 def hash_key(key: str) -> str:
     # A fast hash is enough: the key is 256 random bits, so it cannot be guessed by brute force
     # (slow hashes such as bcrypt exist to protect weak, human-chosen passwords).
     return hashlib.sha256(key.encode()).hexdigest()
+
+
+def _checked_name(user_name: str) -> str:
+    """A name a person may give to a user. Raises ValueError."""
+    name = user_name.strip()
+    if not 0 < len(name) <= USER_NAME_MAX_LENGTH:
+        raise ValueError(f"The name must be 1-{USER_NAME_MAX_LENGTH} characters long")
+    if IDENTITY_NAME_SEPARATOR in name:
+        raise ValueError(f"'{IDENTITY_NAME_SEPARATOR}' is reserved for the users of the bots")
+    return name
 
 
 async def _get_or_create_user(session: AsyncSession, name: str) -> User:
@@ -36,8 +49,11 @@ async def _get_or_create_user(session: AsyncSession, name: str) -> User:
 
 
 async def create_api_key(session: AsyncSession, user_name: str) -> str:
-    """Issue a key, creating the user if needed. The returned key cannot be shown again."""
-    user = await _get_or_create_user(session, user_name)
+    """Issue a key, creating the user if needed. The returned key cannot be shown again.
+
+    Raises ValueError for a name that cannot be used.
+    """
+    user = await _get_or_create_user(session, _checked_name(user_name))
     key = KEY_PREFIX + secrets.token_urlsafe(KEY_RANDOM_BYTES)
     session.add(ApiKey(user_id=user.id, prefix=key[:VISIBLE_LENGTH], key_hash=hash_key(key)))
     await session.flush()
@@ -82,9 +98,7 @@ async def create_login_code(session: AsyncSession, user_name: str, *, admin: boo
     `admin=True` makes the user an admin; `False` leaves the flag as it is. Raises ValueError
     for a name that cannot be stored and for a blocked user.
     """
-    name = user_name.strip()
-    if not 0 < len(name) <= USER_NAME_MAX_LENGTH:
-        raise ValueError(f"The name must be 1-{USER_NAME_MAX_LENGTH} characters long")
+    name = _checked_name(user_name)
     user = await _get_or_create_user(session, name)
     if not user.is_active:
         raise ValueError(f"The user {name} is blocked")
@@ -150,3 +164,83 @@ async def revoke_web_session(session: AsyncSession, token: str) -> None:
 async def lock_user(session: AsyncSession, user_id: int) -> None:
     """Hold the row of the user until the transaction ends (one limit check at a time)."""
     await session.execute(select(User.id).where(User.id == user_id).with_for_update())
+
+
+async def _find_identity(
+    session: AsyncSession, provider: IdentityProvider, external_id: str
+) -> UserIdentity | None:
+    return await session.scalar(
+        select(UserIdentity).where(
+            UserIdentity.provider == provider, UserIdentity.external_id == external_id
+        )
+    )
+
+
+async def get_or_create_identity_user(
+    session: AsyncSession, provider: IdentityProvider, external_id: str, display_name: str
+) -> User:
+    """The user of a messenger account, created on its first message.
+
+    Never linked by a messenger name: anybody can call themselves like an admin.
+    """
+    identity = await _find_identity(session, provider, external_id)
+    if identity is None:
+        try:
+            # A savepoint: a parallel first message of the same account may win the insert.
+            async with session.begin_nested():
+                user = User(name=f"{provider}{IDENTITY_NAME_SEPARATOR}{external_id}")
+                session.add(user)
+                await session.flush()
+                session.add(
+                    UserIdentity(
+                        user_id=user.id,
+                        provider=provider,
+                        external_id=external_id,
+                        display_name=display_name,
+                    )
+                )
+            return user
+        except IntegrityError:
+            identity = await _find_identity(session, provider, external_id)
+            if identity is None:
+                raise
+    identity.display_name = display_name
+    return (await session.scalars(select(User).where(User.id == identity.user_id))).one()
+
+
+async def _require_user(session: AsyncSession, name: str) -> User:
+    user = await session.scalar(select(User).where(User.name == name))
+    if user is None:
+        raise ValueError(f"There is no user {name}")
+    return user
+
+
+async def set_user_active(session: AsyncSession, name: str, *, active: bool) -> None:
+    """Block or unblock a user. Raises ValueError for an unknown name."""
+    (await _require_user(session, name)).is_active = active
+
+
+async def link_identity(
+    session: AsyncSession, provider: IdentityProvider, external_id: str, user_name: str
+) -> None:
+    """Give a known messenger account to another user. Raises ValueError.
+
+    Only an account that has already written to a bot: a mistyped id links nothing.
+    """
+    identity = await _find_identity(session, provider, external_id)
+    if identity is None:
+        raise ValueError(f"No {provider} account {external_id} has written to the bot yet")
+    target = await _require_user(session, user_name)
+    current = (await session.scalars(select(User).where(User.id == identity.user_id))).one()
+    if not current.is_active:
+        # Linking would silently lift the block.
+        raise ValueError(f"The account is blocked: unblock {current.name} first")
+    identity.user_id = target.id
+
+
+async def list_users(session: AsyncSession) -> list[tuple[User, list[UserIdentity]]]:
+    users = await session.scalars(select(User).order_by(User.id))
+    identities: dict[int, list[UserIdentity]] = {}
+    for identity in await session.scalars(select(UserIdentity).order_by(UserIdentity.id)):
+        identities.setdefault(identity.user_id, []).append(identity)
+    return [(user, identities.get(user.id, [])) for user in users]

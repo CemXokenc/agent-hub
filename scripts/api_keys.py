@@ -17,7 +17,11 @@ from app.modules.auth import service
 async def run(args: argparse.Namespace) -> int:
     async with SessionLocal.begin() as session:
         if args.command == "create":
-            key = await service.create_api_key(session, args.user)
+            try:
+                key = await service.create_api_key(session, args.user)
+            except ValueError as error:
+                print(error, file=sys.stderr)
+                return 1
         elif args.command == "list":
             for name, stored in await service.list_api_keys(session):
                 state = "revoked" if stored.revoked_at else "active"

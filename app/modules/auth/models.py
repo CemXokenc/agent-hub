@@ -2,11 +2,19 @@
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, false, true
+from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint, false, true
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.database import Base, TimestampMixin
-from app.modules.auth.constants import KEY_HASH_LENGTH, KEY_PREFIX_MAX_LENGTH, USER_NAME_MAX_LENGTH
+from app.core.database import Base, TimestampMixin, allowed_values
+from app.modules.auth.constants import (
+    DISPLAY_NAME_MAX_LENGTH,
+    EXTERNAL_ID_MAX_LENGTH,
+    KEY_HASH_LENGTH,
+    KEY_PREFIX_MAX_LENGTH,
+    PROVIDER_MAX_LENGTH,
+    USER_NAME_MAX_LENGTH,
+    IdentityProvider,
+)
 
 
 class User(TimestampMixin, Base):
@@ -18,6 +26,22 @@ class User(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(USER_NAME_MAX_LENGTH), unique=True)
     is_active: Mapped[bool] = mapped_column(default=True, server_default=true())
     is_admin: Mapped[bool] = mapped_column(default=False, server_default=false())
+
+
+class UserIdentity(TimestampMixin, Base):
+    """A messenger account of a user."""
+
+    __tablename__ = "user_identities"
+    __table_args__ = (
+        UniqueConstraint("provider", "external_id", name="uq_user_identities_provider_external_id"),
+        allowed_values("provider", IdentityProvider),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(PROVIDER_MAX_LENGTH))
+    external_id: Mapped[str] = mapped_column(String(EXTERNAL_ID_MAX_LENGTH))
+    display_name: Mapped[str] = mapped_column(String(DISPLAY_NAME_MAX_LENGTH))  # for the owner
 
 
 class ApiKey(TimestampMixin, Base):

@@ -1,5 +1,7 @@
 """Constants of the auth module that are decisions of the code, not of the deployment."""
 
+from enum import StrEnum
+
 # The header that carries the API key.
 API_KEY_HEADER = "X-API-Key"
 
@@ -22,3 +24,17 @@ SESSION_TTL_DAYS = 30
 USER_NAME_MAX_LENGTH = 50
 KEY_PREFIX_MAX_LENGTH = 16
 KEY_HASH_LENGTH = 64  # SHA-256 as hex (keys, login codes and session tokens)
+
+
+class IdentityProvider(StrEnum):
+    """A messenger whose accounts write to the assistant through its bot."""
+
+    TELEGRAM = "telegram"
+    DISCORD = "discord"
+
+
+# A user created by a bot is named "<provider>:<external_id>". People cannot take such a name.
+IDENTITY_NAME_SEPARATOR = ":"
+PROVIDER_MAX_LENGTH = 16
+EXTERNAL_ID_MAX_LENGTH = 20  # Telegram ids and Discord snowflakes are 64-bit numbers
+DISPLAY_NAME_MAX_LENGTH = 100
