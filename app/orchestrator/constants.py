@@ -1,6 +1,7 @@
 """Constants of the orchestrator."""
 
 from dataclasses import dataclass
+from datetime import timedelta
 
 # The default provider (OpenAI-compatible). Another one is a change of settings, not of code.
 DEFAULT_LLM_BASE_URL = "https://api.groq.com/openai/v1"
@@ -35,6 +36,11 @@ EVAL_DELAY_SECONDS = 20.0
 # Limits of a user who is not an admin: (window in seconds, messages in it).
 MINUTE_LIMIT = (60, 5)
 DAY_LIMIT = (24 * 60 * 60, 10)  # a sliding 24 hours, not a calendar day
+
+# A bot starts a new conversation in a chat after this pause.
+BOT_CONVERSATION_IDLE = timedelta(minutes=30)
+# A shorter secret of a bot stops the start of the service.
+BOT_SECRET_MIN_LENGTH = 32
 
 # What the model sees of the conversation.
 HISTORY_TURNS = 3

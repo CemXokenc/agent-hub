@@ -87,12 +87,14 @@ def _should_fall_back(error: Exception) -> bool:
     return isinstance(error, ModelAPIError) and not is_bad_tool_call(error)
 
 
-def build_cloudflare_model(settings: OrchestratorSettings) -> OpenAIChatModel | None:
+def build_cloudflare_model(
+    settings: OrchestratorSettings, name: str = CLOUDFLARE_MODEL
+) -> OpenAIChatModel | None:
     """The fallback on Workers AI; None without both of its settings."""
     if not (settings.cloudflare_account_id and settings.cloudflare_api_token):
         return None
     return _openai_model(
-        CLOUDFLARE_MODEL,
+        name,
         CLOUDFLARE_BASE_URL.format(account_id=settings.cloudflare_account_id),
         settings.cloudflare_api_token.get_secret_value(),
         retries=0,

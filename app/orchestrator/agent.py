@@ -77,7 +77,12 @@ def instructions_for(modules: Sequence[AssistantModule]) -> str:
     return f"{BASE_INSTRUCTIONS}\nModules:\n{sections}"
 
 
-def build_agent(model: Model, modules: Sequence[AssistantModule] = MODULES) -> Agent[None, Any]:
+def build_agent(
+    model: Model,
+    modules: Sequence[AssistantModule] = MODULES,
+    *,
+    max_tokens: int = MAX_OUTPUT_TOKENS,
+) -> Agent[None, Any]:
     outputs: list[Any] = [
         # strict=False: not every OpenAI-compatible provider accepts strict schemas.
         ToolOutput(tool, name=tool.__name__, strict=False)
@@ -88,7 +93,7 @@ def build_agent(model: Model, modules: Sequence[AssistantModule] = MODULES) -> A
         model,
         output_type=[*outputs, str],
         instructions=instructions_for(modules),
-        model_settings=ModelSettings(temperature=LLM_TEMPERATURE, max_tokens=MAX_OUTPUT_TOKENS),
+        model_settings=ModelSettings(temperature=LLM_TEMPERATURE, max_tokens=max_tokens),
         retries=0,  # a second model call costs quota: tell the user instead
         end_strategy="early",  # if the model calls two tools, only the first one counts
     )

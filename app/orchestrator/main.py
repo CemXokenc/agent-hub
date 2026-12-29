@@ -1,6 +1,6 @@
 """The assistant service. Run with: uv run uvicorn app.orchestrator.main:app --port 8002
 
-It is internal: only the website calls it, Caddy does not publish it.
+It is internal: only the website and the bots call it, Caddy does not publish it.
 """
 
 from collections.abc import AsyncIterator
@@ -22,11 +22,13 @@ from app.orchestrator.router import router
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     # Settings are read here, not at import: a missing key stops the start with a clear error.
-    agent = build_agent(build_model_chain(OrchestratorSettings()))
+    settings = OrchestratorSettings()
+    agent = build_agent(build_model_chain(settings))
     async with httpx.AsyncClient(
         base_url=BaseClientSettings().api_url, timeout=API_TIMEOUT_SECONDS
     ) as client:
         application.state.agent = agent
+        application.state.bot_secrets = settings.bot_secrets()
         application.state.api = ApiClient(client)
         yield
     await engine.dispose()
