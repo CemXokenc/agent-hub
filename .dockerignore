@@ -21,3 +21,6 @@ deploy/
 *.log
 *.dump
 docker-compose*.yml
+
+# Weekly audit reports hold users' texts
+reports/

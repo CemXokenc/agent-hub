@@ -48,6 +48,10 @@ COPY app ./app
 COPY migrations ./migrations
 COPY scripts ./scripts
 
+# The weekly audit writes here (a volume in compose). The image directory gives a new volume
+# its owner.
+RUN mkdir reports && chown app:app reports
+
 # The code is owned by root and read-only for the app user, so the bytecode is compiled now.
 RUN python -m compileall -q app migrations scripts
 

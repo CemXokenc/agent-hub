@@ -115,6 +115,8 @@ services:
     environment:
       <<: [*common-env, *db-env, *raider-env]
       REDIS_URL: redis://redis:6379/0
+    volumes:
+      - reports:/app/reports  # weekly audit of the assistant (holds users' texts)
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -235,3 +237,4 @@ volumes:
   postgres_data:
   caddy_data:
   caddy_config:
+  reports:
