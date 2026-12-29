@@ -929,7 +929,7 @@ the owner's machine)
 - Not chosen: gpt-oss-20b stays last (41 of 45, 3 silent), Cloudflare glm-4.7-flash (40 of 45,
   5 silent), qwen3-30b-a3b-fp8 is deprecated.
 
-### Weekly audit of the assistant (BUILT 2026-12-29, waiting for the owner's check)
+### Weekly audit of the assistant (DONE and pushed 2026-12-29; not yet checked on the VM)
 - Worker job `weekly_audit_job`: Monday 08:00 (not 06:00: the characters pass runs then and the
   worker does one job at a time). The previous Monday-Sunday in local time, file
   `<first>_<last>.md`: summary, "Needs a look" (failed, rejected, text), then all turns.
@@ -944,6 +944,10 @@ the owner's machine)
 - Verified in the sandbox: ruff, mypy, 785 tests on a real Postgres 16, upgrade / downgrade /
   upgrade, `alembic check`, the script on an empty database. NOT verified: the image and the
   volume (no Docker), the cron run in production.
+- On the owner's machine: migration, ruff, mypy, 784 tests (1 skipped: the clock change test needs
+  `time.tzset`, not on Windows), the script wrote a file.
+- To check on the VM: a manual run writes into the volume (docs/DEPLOY.md, section 10), then the
+  first Monday run, 2027-01-04 08:00.
 
 ### Steps of 16a (one chat each)
 1. Agent + 4 tools, no database, no HTTP: fake-model tests, manual eval script (~20 phrases).
