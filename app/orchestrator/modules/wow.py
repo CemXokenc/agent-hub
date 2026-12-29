@@ -236,8 +236,8 @@ def wow_rank(
     limit: Annotated[
         int | None,
         Field(
-            description=f"{_LIMIT_HINT} characters (топ N); without a number omit it. "
-            f"At most {RANKING_MAX_LIMIT}"
+            description=f"{_LIMIT_HINT} characters (топ N). The word топ alone is not a number: "
+            f"omit it, the default is {RANKING_DEFAULT_LIMIT}. At most {RANKING_MAX_LIMIT}"
         ),
     ] = None,
     best_per_class: Annotated[
