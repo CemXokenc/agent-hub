@@ -163,7 +163,10 @@ def wow_guilds(
     ] = None,
     cutting_edge: Annotated[
         bool | None,
-        Field(description="Only guilds with Cutting Edge (CE, кромка): every mythic boss killed"),
+        Field(
+            description="Only guilds with Cutting Edge (CE, кромка): every mythic boss killed. "
+            "To count one guild's CE use wow_uwf"
+        ),
     ] = None,
     max_world_rank: Annotated[
         int | None,
@@ -300,7 +303,10 @@ def wow_uwf(
     season: Annotated[int | None, Field(ge=1, le=UWF_MAX_SEASON)] = None,
     guild: Annotated[
         str | None,
-        Field(description="One guild's record (how many Cutting Edges, best place)"),
+        Field(
+            description="One guild's record over all seasons: how many Cutting Edges it has "
+            "(скільки кромок), best place"
+        ),
     ] = None,
 ) -> UwfRequest:
     """Ukrainian World First (UWF): the history of raid races of Ukrainian guilds."""
