@@ -812,6 +812,12 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   "players of the whole world" (only Ukrainian ones are tracked).
 - The assistant was switched on before these checks were finished.
 
+- 2026-12-28, the 3 phrases that failed in the full run had passed it the day before with the same
+  prompt: they are unstable. Baseline on Cloudflare, 5 runs each: rank 5/5, "історія UWF" 5/5,
+  "покажи турнір" 4/5 (`four_roles`). Three argument descriptions changed in modules/wow.py
+  (no number = no `limit`; `four_roles` only on request; `results` covers "історія").
+  NOT yet run on a real model after the change. Causes are guesses from the descriptions.
+
 ### Step 5: deploy (DONE, switched on on the VM 2026-12-27)
 - Compose service `orchestrator`: profile `assistant`, no ports, database + `API_URL` + model
   settings, `PYDANTIC_AI_NO_VERSION_CHECK=1`, healthcheck, `mem_limit` 256m. `web` gets
@@ -1031,8 +1037,8 @@ before the API is hosted.
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
-16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. NEXT: fix the 3
-    failed eval phrases, then 16b. Full eval on Groq gpt-oss-120b, 2026-12-28: 42 of 45, 2 silently
+16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. NEXT: check the
+    fix of the 3 failed eval phrases (see "Quality of the answers"), then 16b. Full eval on Groq gpt-oss-120b, 2026-12-28: 42 of 45, 2 silently
     wrong ("Топ гравців по рейтингу м+" got limit=10; "покажи турнір" got four_roles), "історія
     UWF" asked back instead of showing results.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
