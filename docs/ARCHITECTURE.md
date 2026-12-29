@@ -15,6 +15,7 @@ with the code, the code wins (and this file gets fixed).
 The worker and the scripts call the same use cases in sync.py. A bot or the website never touches
 the database: both talk to the REST API through app/clients/.
 The website also talks to the orchestrator (login and chat), through app/clients/orchestrator.py.
+The orchestrator accepts the bots on `/bot/chat` (the bot side is not built yet).
 
 ## Where things are
 | Area | Files |
@@ -22,7 +23,7 @@ The website also talks to the orchestrator (login and chat), through app/clients
 | App entry, settings, DB session | app/main.py, app/core/ |
 | Rules of the public API (read-only, rate limit) | app/core/public_api.py, constants.py; deploy/Caddyfile |
 | raider.io client, rate limit, retries | app/integrations/ (raider_io.py, resilience.py) |
-| API keys for write endpoints; login codes and web sessions of the chat | app/modules/auth/ |
+| API keys for write endpoints; login codes and web sessions of the chat; messenger accounts of users (scripts/users.py) | app/modules/auth/ |
 | Stored conversations and messages of the assistant | app/modules/assistant/ (models.py, service.py) |
 | Tables, DB trigger for realm slugs | app/modules/wow/models.py |
 | API shapes and input validation | app/modules/wow/schemas.py |
@@ -41,7 +42,7 @@ The website also talks to the orchestrator (login and chat), through app/clients
 | Regions, game versions | app/modules/wow/regions.py, game_versions.py |
 | Constants (one `constants.py` per package) | app/modules/wow/ (also column lengths), app/modules/auth/, app/modules/assistant/, app/integrations/, app/clients/, app/bots/common/, app/bots/discord_bot/, app/web/ |
 | Assistant: agent, models with fallback, tools (deploy: compose service `orchestrator`, profile `assistant`) | app/orchestrator/: agent.py (run_turn), llm.py, config.py, constants.py, modules/ (wow.py: tools; wow_data.py: request -> API); manual eval scripts/eval_agent.py + eval_cases.py |
-| Assistant service: login, chat turn, limits, history | app/orchestrator/: main.py, router.py, schemas.py, chat.py (use cases, commit), history.py |
+| Assistant service: login, web and bot chat turns (`/chat`, `/bot/chat`), limits, history | app/orchestrator/: main.py, router.py, schemas.py, chat.py (use cases, commit), history.py |
 | Schedule, job ids | app/worker.py, app/worker_constants.py |
 | Client of our REST API (bots and website) | app/clients/: api.py (ApiClient, ApiError with status and detail), orchestrator.py (OrchestratorClient, website only), constants.py (paths, timeout), config.py (BaseClientSettings: API_URL) |
 | Code shared by the bots | app/bots/common/: config.py (BaseBotSettings), constants.py (shared decisions, project links), helpers.py (age_text, parse_guilds, check_class_and_spec, project_links) |

@@ -880,7 +880,7 @@ These REPLACE the allowlist of free text in the plan above.
   texts go to cloud models and are stored (/help), only WoW tools for public users once private
   modules exist.
 
-#### 16b design (approved by the owner 2026-12-29, not built)
+#### 16b design (approved by the owner 2026-12-29; step 1 built, see below)
 - `POST /bot/chat` in the orchestrator, one secret per bot; the channel comes from the secret, never
   from the body. The bot sends `external_user_id`, `chat_id`, display name, text; no database in
   the bots. API keys (`api_keys`) are NOT used for this.
@@ -904,6 +904,40 @@ These REPLACE the allowlist of free text in the plan above.
   it; checked 2026-12-29). More capacity = a paid plan or another provider.
 - Order, one chat each: (1) server: migration, `/bot/chat`, limits, script; (2) Telegram: client
   and rendering; (3) Discord: DMs, mentions, roles, deploy of the new variables.
+
+#### 16b step 1: server (BUILT 2026-12-29, waiting for the owner's check)
+- Migration `413da9c65a3f`: `user_identities`, `conversations.external_chat_id` (CHECK: NULL only
+  for `web`), `messages.counted`.
+- `POST /bot/chat` `{message, external_user_id, chat_id, display_name}`, secret of the bot in
+  `Authorization: Bearer`. Reply = the `/chat` reply + `show_notice` (no answer stored for this
+  user yet). Errors: 401, 403 (blocked), 422, 429, 502, 503.
+- `ORCHESTRATOR_TELEGRAM_BOT_SECRET`, `ORCHESTRATOR_DISCORD_BOT_SECRET` (32+, different; empty =
+  off). Only in `.env.example`: in production the endpoint refuses everybody until compose passes
+  them. Step 2 must settle this, since a push of the Telegram client deploys at once.
+- Names with `:` are reserved for bot users (`scripts.invite`, `scripts.api_keys` refuse them).
+- `scripts.users list | block | unblock | link <provider> <external_id> <name>`.
+- `scripts.eval_agent` got `--model` and `--max-tokens`.
+- Verified in the sandbox: ruff, mypy, 778 tests on a real Postgres 16, upgrade / downgrade /
+  upgrade, `alembic check`, the script and the started service (401; 503 without a model).
+  NOT verified: a real bot, a real model through `/bot/chat`.
+
+#### Model candidates (being evaluated, the chain is unchanged)
+- `qwen/qwen3.8-27b` (Groq): 17 of 17, then 429 "Request too large": output tokens per minute
+  limit 1000 < `MAX_OUTPUT_TOKENS` 1024. Rest to run: `--model qwen/qwen3.8-27b --max-tokens 512
+  --skip 17`. Owner's rule: third in the chain (before 20b) if good enough, else fourth; either
+  way it needs its own output limit in `llm.py`.
+- Groq free plan (docs): every chat model 10 RPM, 100 RPD, 8K TPM, 200K TPD.
+- Cloudflare: all models share 10,000 neurons a day, so only a CHEAPER model adds requests
+  (to try: `@cf/zai-org/glm-4.7-flash`, `@cf/qwen/qwen3-30b-a3b-fp8`).
+
+### Backlog: weekly audit of the assistant (the owner's wish, 2026-12-29; its own chat)
+- A worker job on Monday 06:00 writes a file for the past week, named by its first and last date:
+  every question, answer, model, result, failures, inaccuracies.
+- Already stored: question, answer, tool and args, model, tokens, kind, detail
+  (`scripts/review_chats.py` prints them).
+- To settle: a failed turn stores no reason (needs a column); 06:00 is inside the characters pass
+  (03:30 to about 07:00) and the worker runs one job at a time; where the file lives (a volume);
+  silently wrong answers cannot be detected by code.
 
 ### Steps of 16a (one chat each)
 1. Agent + 4 tools, no database, no HTTP: fake-model tests, manual eval script (~20 phrases).
