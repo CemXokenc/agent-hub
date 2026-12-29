@@ -880,6 +880,31 @@ These REPLACE the allowlist of free text in the plan above.
   texts go to cloud models and are stored (/help), only WoW tools for public users once private
   modules exist.
 
+#### 16b design (approved by the owner 2026-12-29, not built)
+- `POST /bot/chat` in the orchestrator, one secret per bot; the channel comes from the secret, never
+  from the body. The bot sends `external_user_id`, `chat_id`, display name, text; no database in
+  the bots. API keys (`api_keys`) are NOT used for this.
+- Table `user_identities` (user_id, provider, external_id, display_name; unique provider +
+  external_id). Created on the first free text with `users.name = "<provider>:<external_id>"`.
+  NEVER link by a messenger name (`_get_or_create_user` matches by name: admin takeover). The
+  owner links his accounts with a script.
+- A conversation per chat (`conversations.external_chat_id`), so DM context cannot reach a server
+  channel; a new one after a pause (about 30 minutes).
+- `messages.counted`: a turn where all models answered 429 does not count against the DAY limit;
+  the MINUTE limit counts everything.
+- Blocking: `users.is_active` + a script (list / block / unblock / link). A blocked user gets one
+  sentence, the text is not stored. Slash commands keep working.
+- Discord servers: a flat list of role IDs in env (empty = mentions off; a member without a role
+  gets silence). Answer to @bot and to a reply with a ping, not to @everyone. The role request
+  stays deterministic and is checked first. DMs are open (intent `dm_messages`).
+- Notice (cloud models, texts are stored) in /help, /start and once under the first answer.
+- No separate tool set for public users until private modules exist.
+- No global limit: accepted risk (new accounts can use up the shared quota).
+- No extra accounts or keys to get around provider limits (Groq AUP and Cloudflare terms forbid
+  it; checked 2026-12-29). More capacity = a paid plan or another provider.
+- Order, one chat each: (1) server: migration, `/bot/chat`, limits, script; (2) Telegram: client
+  and rendering; (3) Discord: DMs, mentions, roles, deploy of the new variables.
+
 ### Steps of 16a (one chat each)
 1. Agent + 4 tools, no database, no HTTP: fake-model tests, manual eval script (~20 phrases).
 2. Database: login codes, sessions, conversations, messages, migration, invite script.
