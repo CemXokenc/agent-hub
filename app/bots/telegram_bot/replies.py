@@ -41,8 +41,14 @@ from app.modules.wow.constants import RANKING_DEFAULT_LIMIT, TOURNAMENT_MIN_SCOR
 from app.modules.wow.game_versions import DEFAULT_VERSION
 from app.modules.wow.raider_io_links import character_url, guild_url
 from app.modules.wow.raids import LETTER_OF_DIFFICULTY, RaidDifficulty
-from app.modules.wow.schemas import RankedCharacterRead, RankingRead, UwfKillRead
-from app.modules.wow.uwf_views import kill_url, medal_table, statistics
+from app.modules.wow.schemas import (
+    RaidProgressEntryRead,
+    RankedCharacterRead,
+    RankingRead,
+    TournamentCategoryRead,
+    UwfKillRead,
+)
+from app.modules.wow.uwf_views import MedalRow, StatsRow, kill_url, medal_table, statistics
 
 UwfView = Literal["results", "champions", "stats"]
 RankRole = Literal["all", "dps", "healer", "tank"]
@@ -62,6 +68,9 @@ TOURNAMENT_FORMATS: dict[str, TournamentFormatChoice] = {
 
 def link(text: str, url: str) -> str:
     return f'<a href="{html.escape(url)}">{esc(text)}</a>'
+
+
+UWF_TITLE = "Ukrainian World First"
 
 
 def esc(text: str) -> str:
@@ -206,6 +215,29 @@ async def _resolve_raid(api: ApiClient, text: str) -> str | Reply:
     return Reply("Guilds", (f"Unknown raid. Raids: {known}.",))
 
 
+def guild_line(number: int, entry: RaidProgressEntryRead) -> str:
+    letter = LETTER_OF_DIFFICULTY[RaidDifficulty(entry.difficulty)]
+    url = guild_url(entry.region, entry.realm_slug, entry.guild_name)
+    name = link(entry.guild_name, url)
+    parts = [
+        f"{number}. <b>{name}</b>",
+        esc(entry.realm_name),
+        f"{entry.bosses_killed}/{entry.bosses_total} {letter}",
+    ]
+    if entry.world_rank:
+        parts.append(f"{entry.world_rank} rank")
+    if entry.pulls:
+        parts.append(f"{entry.pulls} pulls")
+    if entry.best_percent is not None:
+        parts.append(f"{entry.best_percent:g}% best")
+    line = ", ".join(parts)
+    cleared = (
+        entry.difficulty == RaidDifficulty.MYTHIC and entry.bosses_killed == entry.bosses_total
+    )
+    # At the end of the line, like in /rank: a mythic full clear of the raid.
+    return f"{line} {TOP_MARKER}" if cleared else line
+
+
 async def guilds_reply(
     api: ApiClient, *, raid: str | None = None, limit: int, now: datetime | None = None
 ) -> Reply:
@@ -220,28 +252,7 @@ async def guilds_reply(
     title = f"Guilds · {result.raid.name}"
     if not result.entries:
         return Reply(title, ("No guild has progress in this raid yet.",))
-    lines = []
-    for number, entry in enumerate(result.entries, start=1):
-        letter = LETTER_OF_DIFFICULTY[RaidDifficulty(entry.difficulty)]
-        url = guild_url(entry.region, entry.realm_slug, entry.guild_name)
-        name = link(entry.guild_name, url)
-        parts = [
-            f"{number}. <b>{name}</b>",
-            esc(entry.realm_name),
-            f"{entry.bosses_killed}/{entry.bosses_total} {letter}",
-        ]
-        if entry.world_rank:
-            parts.append(f"{entry.world_rank} rank")
-        if entry.pulls:
-            parts.append(f"{entry.pulls} pulls")
-        if entry.best_percent is not None:
-            parts.append(f"{entry.best_percent:g}% best")
-        line = ", ".join(parts)
-        cleared = (
-            entry.difficulty == RaidDifficulty.MYTHIC and entry.bosses_killed == entry.bosses_total
-        )
-        # At the end of the line, like in /rank: a mythic full clear of the raid.
-        lines.append(f"{line} {TOP_MARKER}" if cleared else line)
+    lines = [guild_line(number, entry) for number, entry in enumerate(result.entries, start=1)]
     footer = [f"Showing {len(lines)} of {result.total}"] if result.total > len(lines) else []
     if result.updated_at is not None:
         footer.append(f"Updated {age_text(result.updated_at, now or datetime.now(UTC))}")
@@ -257,42 +268,65 @@ async def uwf_reply(
     expansion: str | None = None,
     season: int | None = None,
 ) -> Reply:
-    title = "Ukrainian World First"
     kills = await api.uwf_kills(game_version=DEFAULT_VERSION.value)
+    kills = filter_kills(kills, expansion=expansion, season=season)
+    if not kills:
+        return Reply(UWF_TITLE, ("Nothing found.",))
+
+    seasons = group_seasons(kills)
+    if view == "results":
+        return results_reply(UWF_TITLE, seasons, one_expansion=expansion is not None)
+    if view == "champions":
+        title = f"{UWF_TITLE} · Champions"
+        return lines_reply(title, [champion_line(row) for row in medal_table(seasons)])
+    title = f"{UWF_TITLE} · Guild statistics"
+    return lines_reply(title, [stats_line(row) for row in statistics(seasons)])
+
+
+def filter_kills(
+    kills: list[UwfKillRead], *, expansion: str | None, season: int | None
+) -> list[UwfKillRead]:
     if expansion is not None:
         wanted = expansion.strip().casefold()
         kills = [k for k in kills if k.expansion.casefold() == wanted]
     if season is not None:
         kills = [k for k in kills if k.season == season]
-    if not kills:
-        return Reply(title, ("Nothing found.",))
+    return kills
 
+
+def group_seasons(kills: Sequence[UwfKillRead]) -> list[list[UwfKillRead]]:
     # The API returns seasons in chronological order, the best world rank first in each.
-    seasons = [list(rows) for _, rows in groupby(kills, key=lambda k: (k.expansion, k.season))]
-    if view == "results":
-        if expansion is not None and len(seasons) <= MAX_SEPARATE_MESSAGES:
-            return _expansion_reply(title, seasons)
-        summary = "Newest season first"
-        room = _room(title, summary)
-        pages = [page for rows in reversed(seasons) for page in _season_pages(rows, room)]
-        return Reply(title, tuple(pages), summary)
+    return [list(rows) for _, rows in groupby(kills, key=lambda k: (k.expansion, k.season))]
 
-    if view == "champions":
-        lines = [
-            f"{row.number}. <b>{link(row.guild_name, row.url)}</b> - "
-            f"{medals_text(row.gold, row.silver, row.bronze)}"
-            for row in medal_table(seasons)
-        ]
-        view_title = f"{title} · Champions"
-        return Reply(view_title, tuple(paginate(lines, room=_room(view_title, None))))
 
-    lines = [
+def results_reply(
+    title: str, seasons: Sequence[Sequence[UwfKillRead]], *, one_expansion: bool
+) -> Reply:
+    if one_expansion and len(seasons) <= MAX_SEPARATE_MESSAGES:
+        return _expansion_reply(title, seasons)
+    summary = "Newest season first"
+    room = _room(title, summary)
+    pages = [page for rows in reversed(seasons) for page in _season_pages(rows, room)]
+    return Reply(title, tuple(pages), summary)
+
+
+def champion_line(row: MedalRow) -> str:
+    return (
+        f"{row.number}. <b>{link(row.guild_name, row.url)}</b> - "
+        f"{medals_text(row.gold, row.silver, row.bronze)}"
+    )
+
+
+def stats_line(row: StatsRow) -> str:
+    return (
         f"{row.number}. <b>{link(row.guild_name, row.url)}</b> - "
         f"best place: {row.best_place}, cutting edges: {row.entries}"
-        for row in statistics(seasons)
-    ]
-    view_title = f"{title} · Guild statistics"
-    return Reply(view_title, tuple(paginate(lines, room=_room(view_title, None))))
+    )
+
+
+def lines_reply(title: str, lines: Sequence[str], summary: str | None = None) -> Reply:
+    """A list as pages that fit a message."""
+    return Reply(title, tuple(paginate(lines, room=_room(title, summary))), summary)
 
 
 def _expansion_reply(title: str, seasons: Sequence[Sequence[UwfKillRead]]) -> Reply:
@@ -394,7 +428,7 @@ async def rank_reply(
         start = index * RANKING_DEFAULT_LIMIT + 1
         for links in (True, False):
             lines = [
-                _ranked_line(number, entry, shown_score, links=links)
+                ranked_line(number, entry, shown_score, links=links)
                 for number, entry in enumerate(ranking.entries, start=start)
             ]
             pages = paginate(lines, header=header, room=room)
@@ -415,7 +449,7 @@ async def rank_reply(
     return Reply(title, pages, summary, load_page=load_page, total_pages=total)
 
 
-def _ranked_line(
+def ranked_line(
     number: int, entry: RankedCharacterRead, shown_score: str, *, links: bool = True
 ) -> str:
     guild = esc(entry.guild_name) if entry.guild_name else "no guild"
@@ -432,6 +466,14 @@ def _ranked_line(
     marker = cutoff_marker(entry)
     return f"{line} {marker}" if marker else line
 
+
+ASSISTANT_START = "You can also just write your question here in your own words."
+ASSISTANT_NOTICE = (
+    "<i>Your messages to the assistant are processed by cloud AI models and are stored.</i>"
+)
+ASSISTANT_HELP = f"""<b>Free text</b> - in this private chat you can ask in your own words, \
+in Ukrainian too, without commands.
+{ASSISTANT_NOTICE}"""
 
 _TOURNAMENT_LABELS = {
     "tank": "Tanks",
@@ -456,14 +498,16 @@ async def tournament_reply(api: ApiClient, *, tournament_format: TournamentForma
     if not filled:
         return Reply(title, ("Nothing found.",))
     # One page per role: its header and its best players.
-    pages = []
-    for category in filled:
-        lines = [
-            f"{number}. {esc(entry.name)} - "
-            f"{esc(' '.join(p for p in (entry.active_spec, entry.class_name) if p))}"
-            f" - {entry.score:.1f}"
-            for number, entry in enumerate(category.entries, start=1)
-        ]
-        header = f"<b>{_TOURNAMENT_LABELS[category.key]}</b>"
-        pages.append("\n".join([header, *lines]))
-    return Reply(title, tuple(pages), summary)
+    pages = tuple(tournament_page(category) for category in filled)
+    return Reply(title, pages, summary)
+
+
+def tournament_page(category: TournamentCategoryRead) -> str:
+    lines = [
+        f"{number}. {esc(entry.name)} - "
+        f"{esc(' '.join(p for p in (entry.active_spec, entry.class_name) if p))}"
+        f" - {entry.score:.1f}"
+        for number, entry in enumerate(category.entries, start=1)
+    ]
+    header = f"<b>{_TOURNAMENT_LABELS[category.key]}</b>"
+    return "\n".join([header, *lines])

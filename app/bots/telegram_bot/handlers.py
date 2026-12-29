@@ -7,14 +7,19 @@ can plug in fakes.
 import contextlib
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from http import HTTPStatus
 
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatAction, ChatType
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import Command, CommandObject
 from aiogram.types import CallbackQuery, ErrorEvent, Message
+from aiogram.utils.chat_action import ChatActionSender
+from pydantic import SecretStr
 
 from app.bots.common.constants import ALL_GUILDS_WORD, GUILDS_MAX_LIMIT
+from app.bots.telegram_bot.answers import build_reply
 from app.bots.telegram_bot.args import (
     ArgumentError,
     choice_option,
@@ -34,6 +39,9 @@ from app.bots.telegram_bot.pagination import (
     target_page,
 )
 from app.bots.telegram_bot.replies import (
+    ASSISTANT_HELP,
+    ASSISTANT_NOTICE,
+    ASSISTANT_START,
     HELP_TEXT,
     RANK_ROLES,
     START_TEXT,
@@ -49,7 +57,10 @@ from app.bots.telegram_bot.replies import (
     uwf_reply,
 )
 from app.clients.api import ApiClient, ApiError
+from app.clients.orchestrator import OrchestratorClient, OrchestratorError
+from app.modules.auth.constants import DISPLAY_NAME_MAX_LENGTH
 from app.modules.wow.constants import UWF_MAX_SEASON
+from app.orchestrator.constants import MAX_PROMPT_CHARS
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +69,28 @@ BUTTONS_EXPIRED = "These buttons have expired. Run the command again."
 BUTTONS_NOT_YOURS = "These buttons belong to the person who ran the command."
 FREE_TEXT_UNSUPPORTED = "I only understand commands for now. See /help."
 UNKNOWN_COMMAND = "Unknown command. See /help."
+ASSISTANT_DOWN = "The assistant is unavailable right now. Commands still work, see /help."
+TOO_LONG = f"The message is too long: at most {MAX_PROMPT_CHARS} characters."
+
+# Answers of the service whose sentence is written for the user. Others (a wrong secret, a
+# request it cannot read) are our own fault.
+_STATUSES_FOR_THE_USER = frozenset(
+    {
+        HTTPStatus.FORBIDDEN,
+        HTTPStatus.TOO_MANY_REQUESTS,
+        HTTPStatus.BAD_GATEWAY,
+        HTTPStatus.SERVICE_UNAVAILABLE,
+    }
+)
+
+
+@dataclass(frozen=True)
+class Assistant:
+    """Where free text goes: the service and the secret of this bot."""
+
+    client: OrchestratorClient
+    secret: SecretStr
+
 
 # Shown under an argument error.
 _USAGE_GUILDS = "/guilds raid=<name>"
@@ -123,6 +156,10 @@ async def _answer(
         logger.exception("API request failed")
         await message.answer(API_DOWN)
         return
+    await _send(message, store, reply)
+
+
+async def _send(message: Message, store: ReplyStore, reply: Reply) -> None:
     if reply.separate:
         for text in render_separate(reply):
             await message.answer(text)
@@ -137,16 +174,52 @@ async def _answer(
     )
 
 
-def build_router(api: ApiClient, store: ReplyStore) -> Router:
+async def _ask_assistant(
+    message: Message, bot: Bot, store: ReplyStore, assistant: Assistant
+) -> None:
+    text = (message.text or "").strip()
+    user = message.from_user
+    if user is None or not text:
+        await message.answer(FREE_TEXT_UNSUPPORTED)
+        return
+    if len(text) > MAX_PROMPT_CHARS:
+        await message.answer(TOO_LONG)
+        return
+    try:
+        # A turn can take much longer than one "typing" lasts: the sender repeats it.
+        async with ChatActionSender.typing(bot=bot, chat_id=message.chat.id):
+            response = await assistant.client.bot_chat(
+                assistant.secret.get_secret_value(),
+                text,
+                external_user_id=str(user.id),
+                chat_id=str(message.chat.id),
+                display_name=user.full_name[:DISPLAY_NAME_MAX_LENGTH],
+            )
+    except OrchestratorError as error:
+        if error.status_code in _STATUSES_FOR_THE_USER and error.detail:
+            await message.answer(esc(error.detail))
+            return
+        logger.error("The assistant failed: %s", error)
+        await message.answer(ASSISTANT_DOWN)
+        return
+    await _send(message, store, build_reply(response))
+    if response.show_notice:
+        await message.answer(ASSISTANT_NOTICE)
+
+
+def build_router(api: ApiClient, store: ReplyStore, assistant: Assistant | None = None) -> Router:
+    """Without `assistant` free text only gets a hint."""
     router = Router()
+    start_text = START_TEXT if assistant is None else f"{START_TEXT}\n\n{ASSISTANT_START}"
+    help_text = HELP_TEXT if assistant is None else f"{HELP_TEXT}\n\n{ASSISTANT_HELP}"
 
     @router.message(Command("start"))
     async def start(message: Message) -> None:
-        await message.answer(START_TEXT)
+        await message.answer(start_text)
 
     @router.message(Command("help"))
     async def help_command(message: Message) -> None:
-        await message.answer(HELP_TEXT)
+        await message.answer(help_text)
 
     @router.message(Command("guilds"))
     async def guilds(message: Message, command: CommandObject, bot: Bot) -> None:
@@ -202,12 +275,16 @@ def build_router(api: ApiClient, store: ReplyStore) -> Router:
             )
         await callback.answer()
 
-    # Last on purpose: commands above win. The seam for the orchestrator (a later stage): free
-    # text in a private chat will be sent to it. Groups are ignored: the bot is not chatty there.
+    # Last on purpose: commands above win. Free text in a private chat goes to the assistant.
+    # Groups are ignored: the bot is not chatty there.
     @router.message(F.chat.type == ChatType.PRIVATE, F.text)
-    async def free_text(message: Message) -> None:
-        is_command = (message.text or "").startswith("/")
-        await message.answer(UNKNOWN_COMMAND if is_command else FREE_TEXT_UNSUPPORTED)
+    async def free_text(message: Message, bot: Bot) -> None:
+        if (message.text or "").startswith("/"):
+            await message.answer(UNKNOWN_COMMAND)
+        elif assistant is None:
+            await message.answer(FREE_TEXT_UNSUPPORTED)
+        else:
+            await _ask_assistant(message, bot, store, assistant)
 
     @router.errors()
     async def on_error(event: ErrorEvent) -> bool:
