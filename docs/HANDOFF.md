@@ -929,7 +929,7 @@ the owner's machine)
 - Not chosen: gpt-oss-20b stays last (41 of 45, 3 silent), Cloudflare glm-4.7-flash (40 of 45,
   5 silent), qwen3-30b-a3b-fp8 is deprecated.
 
-### Weekly audit of the assistant (DONE and pushed 2026-12-29; not yet checked on the VM)
+### Weekly audit of the assistant (DONE, pushed and checked on the VM 2026-12-29)
 - Worker job `weekly_audit_job`: Monday 08:00 (not 06:00: the characters pass runs then and the
   worker does one job at a time). The previous Monday-Sunday in local time, file
   `<first>_<last>.md`: summary, "Needs a look" (failed, rejected, text), then all turns.
@@ -946,8 +946,8 @@ the owner's machine)
   volume (no Docker), the cron run in production.
 - On the owner's machine: migration, ruff, mypy, 784 tests (1 skipped: the clock change test needs
   `time.tzset`, not on Windows), the script wrote a file.
-- To check on the VM: a manual run writes into the volume (docs/DEPLOY.md, section 10), then the
-  first Monday run, 2027-01-04 08:00.
+- On the VM: a manual run wrote `2026-12-21_2026-12-27.md` into the volume (owner `app`).
+  Still to see: the first cron run, Monday 2027-01-04 08:00.
 
 ### Steps of 16a (one chat each)
 1. Agent + 4 tools, no database, no HTTP: fake-model tests, manual eval script (~20 phrases).
