@@ -816,7 +816,10 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   prompt: they are unstable. Baseline on Cloudflare, 5 runs each: rank 5/5, "історія UWF" 5/5,
   "покажи турнір" 4/5 (`four_roles`). Three argument descriptions changed in modules/wow.py
   (no number = no `limit`; `four_roles` only on request; `results` covers "історія").
-  NOT yet run on a real model after the change. Causes are guesses from the descriptions.
+  After the change (Cloudflare): "покажи турнір" 10/10, "історія UWF" and 5 neighbour cases
+  passed, the rank phrase still gave `limit=10`. Its description then got back "default 20" and
+  says that "топ" alone is not a number; this second wording is NOT yet run on a real model.
+  Causes are guesses from the descriptions.
 
 ### Step 5: deploy (DONE, switched on on the VM 2026-12-27)
 - Compose service `orchestrator`: profile `assistant`, no ports, database + `API_URL` + model
