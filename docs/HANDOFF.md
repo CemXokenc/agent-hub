@@ -818,7 +818,8 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
   (no number = no `limit`; `four_roles` only on request; `results` covers "історія").
   After the change (Cloudflare): "покажи турнір" 10/10, "історія UWF" and 5 neighbour cases
   passed, the rank phrase still gave `limit=10`. Its description then got back "default 20" and
-  says that "топ" alone is not a number; this second wording is NOT yet run on a real model.
+  says that "топ" alone is not a number. With this wording: rank 10/10, "топ 10 анхолі" passed.
+  The 3 phrases are treated as fixed on Cloudflare; a full run on Groq is still to be done.
   Causes are guesses from the descriptions.
 
 ### Step 5: deploy (DONE, switched on on the VM 2026-12-27)
@@ -1040,8 +1041,8 @@ before the API is hosted.
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
-16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. NEXT: check the
-    fix of the 3 failed eval phrases (see "Quality of the answers"), then 16b. Full eval on Groq gpt-oss-120b, 2026-12-28: 42 of 45, 2 silently
+16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. NEXT: a full
+    eval on Groq when the quota allows (see "Quality of the answers"), then 16b. Full eval on Groq gpt-oss-120b, 2026-12-28: 42 of 45, 2 silently
     wrong ("Топ гравців по рейтингу м+" got limit=10; "покажи турнір" got four_roles), "історія
     UWF" asked back instead of showing results.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
