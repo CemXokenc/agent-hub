@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -14,8 +14,10 @@ from app.modules.assistant.models import Conversation, Message
 from app.modules.auth.models import User
 
 
-async def create_conversation(session: AsyncSession, user_id: int, channel: Channel) -> int:
-    conversation = Conversation(user_id=user_id, channel=channel)
+async def create_conversation(
+    session: AsyncSession, user_id: int, channel: Channel, chat_id: str | None = None
+) -> int:
+    conversation = Conversation(user_id=user_id, channel=channel, external_chat_id=chat_id)
     session.add(conversation)
     await session.flush()
     return conversation.id
@@ -34,6 +36,40 @@ async def owns_conversation(
     return found is not None
 
 
+async def find_chat_conversation(
+    session: AsyncSession, user_id: int, channel: Channel, chat_id: str, idle: timedelta
+) -> int | None:
+    """The conversation of this user in this chat, unless it has been silent for `idle`."""
+    newest = await session.scalar(
+        select(Conversation.id)
+        .where(
+            Conversation.user_id == user_id,
+            Conversation.channel == channel,
+            Conversation.external_chat_id == chat_id,
+        )
+        .order_by(Conversation.id.desc())
+        .limit(1)
+    )
+    if newest is None:
+        return None
+    recent = await session.scalar(
+        select(Message.id)
+        .where(Message.conversation_id == newest, Message.created_at > func.now() - idle)
+        .limit(1)
+    )
+    return newest if recent is not None else None
+
+
+async def has_answers(session: AsyncSession, user_id: int) -> bool:
+    found = await session.scalar(
+        select(Message.id)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(Conversation.user_id == user_id, Message.role == MessageRole.ASSISTANT)
+        .limit(1)
+    )
+    return found is not None
+
+
 async def add_message(
     session: AsyncSession,
     conversation_id: int,
@@ -46,21 +82,25 @@ async def add_message(
     tokens: int | None = None,
     kind: AnswerKind | None = None,
     detail: str | None = None,
-) -> None:
-    session.add(
-        Message(
-            conversation_id=conversation_id,
-            role=role,
-            content=content,
-            tool_name=tool_name,
-            tool_args=tool_args,
-            model=model,
-            tokens=tokens,
-            kind=kind,
-            detail=detail,
-        )
+) -> int:
+    message = Message(
+        conversation_id=conversation_id,
+        role=role,
+        content=content,
+        tool_name=tool_name,
+        tool_args=tool_args,
+        model=model,
+        tokens=tokens,
+        kind=kind,
+        detail=detail,
     )
+    session.add(message)
     await session.flush()
+    return message.id
+
+
+async def mark_not_counted(session: AsyncSession, message_id: int) -> None:
+    await session.execute(update(Message).where(Message.id == message_id).values(counted=False))
 
 
 async def recent_messages(session: AsyncSession, conversation_id: int, limit: int) -> list[Message]:
@@ -74,9 +114,11 @@ async def recent_messages(session: AsyncSession, conversation_id: int, limit: in
     return list(reversed(newest.all()))
 
 
-async def count_questions(session: AsyncSession, user_id: int, seconds: int) -> int:
+async def count_questions(
+    session: AsyncSession, user_id: int, seconds: int, *, counted_only: bool = False
+) -> int:
     """How many messages the user sent in the last `seconds`, in all conversations."""
-    count = await session.scalar(
+    query = (
         select(func.count(Message.id))
         .join(Conversation, Conversation.id == Message.conversation_id)
         .where(
@@ -85,7 +127,9 @@ async def count_questions(session: AsyncSession, user_id: int, seconds: int) -> 
             Message.created_at > func.now() - timedelta(seconds=seconds),
         )
     )
-    return count or 0
+    if counted_only:
+        query = query.where(Message.counted.is_(True))
+    return await session.scalar(query) or 0
 
 
 @dataclass(frozen=True)
