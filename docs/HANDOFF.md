@@ -932,7 +932,7 @@ Replaces what stages 14 and 15c say about `top`, `limit`, `rio` and the minimal 
 - Known limit: `/guilds` still fetches at most 200 guilds (105 now).
 - Not measured: the speed of the ranking pages on the full data.
 
-## First / Last on /wow/guilds (BUILT, waiting for the owner's check in a browser)
+## First / Last on /wow/guilds (DONE, confirmed by the owner, 2026-12-30)
 - The pager of `/wow/guilds` has First / Previous / Next / Last, as on `/wow/rank`: shown from 2
   pages, inactive at the edges; "Show all" is unchanged.
 - Bots unchanged: both already have the buttons, from 4 pages (stage 14 decision).
