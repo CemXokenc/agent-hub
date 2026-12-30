@@ -133,6 +133,10 @@ services:
       API_URL: http://api:8000
       UAWOWRANKING_DISCORD_TOKEN: ${UAWOWRANKING_DISCORD_TOKEN:-}
       UAWOWRANKING_DISCORD_GUILD_ID: ${UAWOWRANKING_DISCORD_GUILD_ID:-}  # empty = not set
+      # Free text goes to the assistant when both are set. The bot does not depend on it to start.
+      ORCHESTRATOR_URL: ${ORCHESTRATOR_URL:-}
+      ORCHESTRATOR_DISCORD_BOT_SECRET: ${ORCHESTRATOR_DISCORD_BOT_SECRET:-}
+      UAWOWRANKING_DISCORD_ASSISTANT_ROLE_IDS: ${UAWOWRANKING_DISCORD_ASSISTANT_ROLE_IDS:-}
     depends_on:
       api:
         condition: service_healthy
@@ -172,6 +176,7 @@ services:
       ORCHESTRATOR_CLOUDFLARE_API_TOKEN: ${ORCHESTRATOR_CLOUDFLARE_API_TOKEN:-}
       # Who may call /bot/chat; empty = nobody. At least 32 characters.
       ORCHESTRATOR_TELEGRAM_BOT_SECRET: ${ORCHESTRATOR_TELEGRAM_BOT_SECRET:-}
+      ORCHESTRATOR_DISCORD_BOT_SECRET: ${ORCHESTRATOR_DISCORD_BOT_SECRET:-}
       PYDANTIC_AI_NO_VERSION_CHECK: "1"  # the library otherwise asks the internet for updates
     depends_on:
       migrate:
