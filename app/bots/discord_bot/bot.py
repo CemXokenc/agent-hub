@@ -16,6 +16,7 @@ from app.bots.common.constants import (
     GUILDS_MAX_LIMIT,
     TOURNAMENT_GUILD,
 )
+from app.bots.discord_bot.assistant import Assistant, answer_mention, ask_assistant
 from app.bots.discord_bot.config import BotSettings
 from app.bots.discord_bot.constants import (
     API_DOWN,
@@ -28,6 +29,7 @@ from app.bots.discord_bot.constants import (
 from app.bots.discord_bot.guild_suggestions import GuildOptionsCache, guild_suggestions
 from app.bots.discord_bot.pagination import Paginator, build_embed, build_embeds
 from app.bots.discord_bot.replies import (
+    ASSISTANT_HELP,
     HELP_TEXT,
     RankRole,
     Reply,
@@ -40,7 +42,8 @@ from app.bots.discord_bot.replies import (
 )
 from app.bots.discord_bot.roles import RoleAnswer, role_request_answer
 from app.clients.api import ApiClient, ApiError
-from app.clients.constants import API_TIMEOUT_SECONDS
+from app.clients.constants import API_TIMEOUT_SECONDS, ORCHESTRATOR_TIMEOUT_SECONDS
+from app.clients.orchestrator import OrchestratorClient
 from app.modules.wow.constants import (
     UWF_MAX_SEASON,
 )
@@ -86,17 +89,29 @@ class Bot(discord.Client):
     def __init__(self, settings: BotSettings) -> None:
         super().__init__(
             # message_content is privileged (enable it in the Developer Portal); it is needed
-            # only to notice role requests.
-            intents=discord.Intents(guilds=True, guild_messages=True, message_content=True),
+            # to notice role requests.
+            intents=discord.Intents(
+                guilds=True, guild_messages=True, dm_messages=True, message_content=True
+            ),
             # Data shown by the bot must never ping anyone (e.g. a guild named "@everyone").
             allowed_mentions=discord.AllowedMentions.none(),
         )
         self.settings = settings
         self.http_client = httpx.AsyncClient(base_url=settings.api_url, timeout=API_TIMEOUT_SECONDS)
         self.api = ApiClient(self.http_client)
+        self.assistant: Assistant | None = None
+        self.assistant_http: httpx.AsyncClient | None = None
+        if settings.orchestrator_url and settings.assistant_secret:
+            self.assistant_http = httpx.AsyncClient(
+                base_url=settings.orchestrator_url, timeout=ORCHESTRATOR_TIMEOUT_SECONDS
+            )
+            self.assistant = Assistant(
+                OrchestratorClient(self.assistant_http), settings.assistant_secret
+            )
         self.tree = app_commands.CommandTree(self)
         self.tree.error(_on_command_error)
-        _register_commands(self.tree, self.api)
+        help_text = HELP_TEXT if self.assistant is None else f"{HELP_TEXT}\n\n{ASSISTANT_HELP}"
+        _register_commands(self.tree, self.api, help_text)
 
     async def setup_hook(self) -> None:
         """Runs once after login: tell Discord which commands exist."""
@@ -112,8 +127,17 @@ class Bot(discord.Client):
 
     async def on_message(self, message: discord.Message) -> None:
         author = message.author
-        # Only people on a server: direct messages and other bots are ignored.
-        if author.bot or not isinstance(author, discord.Member):
+        # Other bots and system messages (a pin, a join) are ignored.
+        if author.bot or message.type not in (
+            discord.MessageType.default,
+            discord.MessageType.reply,
+        ):
+            return
+        if message.guild is None:  # a direct message
+            if self.assistant is not None:
+                await ask_assistant(message, self.assistant, message.content)
+            return
+        if not isinstance(author, discord.Member):
             return
         answer = role_request_answer(
             message.clean_content,  # a mention reads "@Name", not "<@&123>"
@@ -122,6 +146,14 @@ class Bot(discord.Client):
             author.display_name,  # the server nickname if there is one
         )
         if answer is None:
+            if self.assistant is not None and self.user is not None:
+                await answer_mention(
+                    message,
+                    author,
+                    self.assistant,
+                    bot_id=self.user.id,
+                    role_ids=self.settings.discord_assistant_role_ids,
+                )
             return
         # The only ping allowed: the person who asked.
         mentions = discord.AllowedMentions(everyone=False, users=False, roles=False)
@@ -135,6 +167,8 @@ class Bot(discord.Client):
 
     async def close(self) -> None:
         await self.http_client.aclose()
+        if self.assistant_http is not None:
+            await self.assistant_http.aclose()
         await super().close()
 
 
@@ -151,7 +185,7 @@ def spec_choices(class_name: str | None, current: str) -> list[app_commands.Choi
     ][:AUTOCOMPLETE_LIMIT]
 
 
-def _register_commands(tree: app_commands.CommandTree, api: ApiClient) -> None:
+def _register_commands(tree: app_commands.CommandTree, api: ApiClient, help_text: str) -> None:
     guild_list = GuildOptionsCache(api)
 
     @tree.command(name="guilds", description="Raid progress ranking of our guilds")
@@ -280,7 +314,7 @@ def _register_commands(tree: app_commands.CommandTree, api: ApiClient) -> None:
 
     @tree.command(name="help", description="Get information about available commands")
     async def help_command(interaction: discord.Interaction) -> None:
-        reply = Reply("Available commands", (HELP_TEXT,))
+        reply = Reply("Available commands", (help_text,))
         await interaction.response.send_message(embed=build_embed(reply, 0))
 
 

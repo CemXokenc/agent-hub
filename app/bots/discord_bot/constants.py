@@ -57,5 +57,8 @@ GUILDS_TEXT_MAX_LENGTH = 200
 # at most).
 GUILD_OPTIONS_TTL_SECONDS = 300
 
+# Discord: an embed title holds at most 256 characters, a footer 2048.
+MAX_TITLE = 256
+
 # Shown when the API does not answer (a command or a page button).
 API_DOWN = "Could not get the data. Please try again later."

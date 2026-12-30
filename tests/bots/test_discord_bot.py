@@ -118,6 +118,7 @@ async def test_a_wrong_role_request_gets_the_rules() -> None:
     bot = make_bot()
     message = MagicMock()
     message.author = MagicMock(spec=discord.Member, bot=False, roles=[], display_name="Thrall")
+    message.type = discord.MessageType.default
     message.clean_content = ROLE_REQUEST_TEXT
     message.channel.name = "флудилка"
     message.add_reaction = AsyncMock()
