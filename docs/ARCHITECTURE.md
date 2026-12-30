@@ -15,7 +15,7 @@ with the code, the code wins (and this file gets fixed).
 The worker and the scripts call the same use cases in sync.py. A bot or the website never touches
 the database: both talk to the REST API through app/clients/.
 The website also talks to the orchestrator (login and chat), through app/clients/orchestrator.py.
-The Telegram bot sends free text of private chats to `/bot/chat` (Discord: not built yet).
+The bots send free text to `/bot/chat`: Telegram private chats; Discord DMs and @mentions.
 
 ## Where things are
 | Area | Files |
@@ -46,7 +46,7 @@ The Telegram bot sends free text of private chats to `/bot/chat` (Discord: not b
 | Schedule, job ids | app/worker.py, app/worker_constants.py |
 | Client of our REST API (bots and website) | app/clients/: api.py (ApiClient, ApiError with status and detail), orchestrator.py (OrchestratorClient: website and Telegram bot), constants.py (paths, timeout), config.py (BaseClientSettings: API_URL) |
 | Code shared by the bots | app/bots/common/: config.py (BaseBotSettings), constants.py (shared decisions, project links), helpers.py (age_text, parse_guilds, check_class_and_spec, project_links) |
-| Discord bot | app/bots/discord_bot/: bot.py (commands), replies.py (texts), pagination.py, roles.py (role request), guild_suggestions.py (/rank guild autocomplete) |
+| Discord bot | app/bots/discord_bot/: bot.py (commands), replies.py (texts), pagination.py, roles.py (role request), assistant.py (DMs and @mentions -> assistant), answers.py (a reply of the assistant -> pages), guild_suggestions.py (/rank guild autocomplete) |
 | Telegram bot | app/bots/telegram_bot/: bot.py (start, polling, command menu), handlers.py (commands, page buttons, free text -> assistant, error handler), answers.py (a reply of the assistant -> pages), args.py (`key=value` arguments), replies.py (HTML pages), pagination.py (reply store + buttons) |
 | Website | app/web/: main.py (create_app, error pages, security headers, /health), wow.py (the four pages), chat.py (login, logout, chat turn; "How to use" is templates/_how_to_use.html), answers.py (a reply of the assistant -> a table), forms.py (query strings), uwf.py (the UWF results view), cache.py (CachedApi: TTL cache of API answers), config.py (SITE_HOST, ORCHESTRATOR_URL), constants.py, templating.py, templates/, static/ (site.css, htmx.min.js, rank.js, chat.js); table macros in templates/wow/_tables.html |
 | CLI tools and one-off imports | scripts/ (find_gaps.py: read-only report of characters without fresh data; review_chats.py: recent turns of the assistant) |

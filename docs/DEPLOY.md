@@ -380,6 +380,19 @@ than 32 characters stops the orchestrator from starting.
 docker compose logs telegram | grep "goes to the assistant"   # yes
 ```
 
+### 10.7 Free text in the Discord bot (stage 16b)
+Before the push of this version, on the VM (otherwise the deploy job is red). The role ids: in
+Discord switch on Settings -> Advanced -> Developer Mode, then Server settings -> Roles -> "..." ->
+Copy Role ID. Ids of roles of all servers go into one list, with commas.
+```bash
+cd /opt/agent-hub
+grep -q '^ORCHESTRATOR_DISCORD_BOT_SECRET=' .env || echo "ORCHESTRATOR_DISCORD_BOT_SECRET=$(openssl rand -hex 32)" >> .env
+grep -q '^UAWOWRANKING_DISCORD_ASSISTANT_ROLE_IDS=' .env || echo "UAWOWRANKING_DISCORD_ASSISTANT_ROLE_IDS=" >> .env
+nano .env    # put the role ids after UAWOWRANKING_DISCORD_ASSISTANT_ROLE_IDS=
+```
+Empty role list = direct messages only. An empty secret switches free text off. The secret must
+differ from the Telegram one. After a change of `.env`: `docker compose up -d`.
+
 ### Weekly audit of the assistant
 The worker writes the report of the previous week every Monday at 08:00 into the volume `reports`.
 The files hold users' texts.

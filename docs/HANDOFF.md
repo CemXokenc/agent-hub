@@ -864,7 +864,7 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
 - Candidates: a character lookup in /rank (`name`), Cutting Edge and world rank in /guilds.
   "top N" is not needed there: the bots page through the lists.
 
-### 16b access and limits (agreed with the owner 2026-12-27, not built)
+### 16b access and limits (agreed with the owner 2026-12-27, built: see "Stage 16b")
 These REPLACE the allowlist of free text in the plan above.
 - Free text in a Telegram private chat and in Discord DMs is open to everybody. Up to 15 different
   people use the bot today.
@@ -879,6 +879,24 @@ These REPLACE the allowlist of free text in the plan above.
 - To settle in the design: user identities for Discord / Telegram, blocking, a notice that the
   texts go to cloud models and are stored (/help), only WoW tools for public users once private
   modules exist.
+
+### Stage 16b (design approved 2026-12-29; order: server, Telegram, Discord)
+- Step 1, server (DONE): `POST /bot/chat`, one secret per bot (it tells the channel), messenger
+  accounts of users (`scripts/users.py`), limits 5 a minute and 10 a day; a turn where every model
+  answers 429 does not count against the day, the minute limit counts everything.
+- Step 2, Telegram (DONE, answers in production, confirmed 2026-12-29): free text of private chats.
+- Step 3, Discord (BUILT, NOT tried on a live server):
+  - Direct messages are open to everybody. On a server: only an @mention written in the text (the
+    ping of a reply does not count, so "thanks" costs nothing), and only for members with a role of
+    `UAWOWRANKING_DISCORD_ASSISTANT_ROLE_IDS` (ids, one list for all servers). Others get one
+    sentence that points to DMs (no model call, no limit spent). Empty list = silent on servers.
+  - The role request is checked first and is unchanged.
+  - Files: `discord_bot/assistant.py` (routing, call), `answers.py` (rendering, a deliberate
+    copy of the Telegram logic); line builders of `replies.py` became public functions.
+  - `/help` tells about free text when the assistant is on.
+  - A mention of the bot's ROLE (same name as the bot in the suggestions) is ignored.
+  - Telegram and Discord accounts have separate limits.
+  - Deploy: docs/DEPLOY.md 10.7, the VM's `.env` BEFORE the push.
 
 ### Steps of 16a (one chat each)
 1. Agent + 4 tools, no database, no HTTP: fake-model tests, manual eval script (~20 phrases).
@@ -1041,8 +1059,8 @@ before the API is hosted.
 15b. DONE (see "Stage 15b", including what is still to watch).
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
-16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. The evals on Groq
-    are done (below). NEXT: 16b, discuss the approach first (see "16b access and limits"). Full eval on Groq gpt-oss-120b, 2026-12-28: 42 of 45, 2 silently
+16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. 16b steps 1-3
+    built (see "Stage 16b"). NEXT: the owner checks Discord live. Full eval on Groq gpt-oss-120b, 2026-12-28: 42 of 45, 2 silently
     wrong ("Топ гравців по рейтингу м+" got limit=10; "покажи турнір" got four_roles), "історія
     UWF" asked back instead of showing results.
     Full eval on Groq, 2026-12-29: 44 of 45, 1 silently wrong; the 3 phrases above passed.
