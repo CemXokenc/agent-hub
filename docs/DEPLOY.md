@@ -391,7 +391,8 @@ grep -q '^UAWOWRANKING_DISCORD_ASSISTANT_ROLE_IDS=' .env || echo "UAWOWRANKING_D
 nano .env    # put the role ids after UAWOWRANKING_DISCORD_ASSISTANT_ROLE_IDS=
 ```
 Empty role list = direct messages only. An empty secret switches free text off. The secret must
-differ from the Telegram one. After a change of `.env`: `docker compose up -d`.
+differ from the Telegram one. After a change of `.env`:
+`docker compose -f docker-compose.prod.yml up -d`.
 
 ### Weekly audit of the assistant
 The worker writes the report of the previous week every Monday at 08:00 into the volume `reports`.

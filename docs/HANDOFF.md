@@ -885,7 +885,7 @@ These REPLACE the allowlist of free text in the plan above.
   accounts of users (`scripts/users.py`), limits 5 a minute and 10 a day; a turn where every model
   answers 429 does not count against the day, the minute limit counts everything.
 - Step 2, Telegram (DONE, answers in production, confirmed 2026-12-29): free text of private chats.
-- Step 3, Discord (BUILT, NOT tried on a live server):
+- Step 3, Discord (DONE, confirmed live by the owner 2026-12-30: DMs and server):
   - Direct messages are open to everybody. On a server: only an @mention written in the text (the
     ping of a reply does not count, so "thanks" costs nothing), and only for members with a role of
     `UAWOWRANKING_DISCORD_ASSISTANT_ROLE_IDS` (ids, one list for all servers). Others get one
@@ -1060,7 +1060,8 @@ before the API is hosted.
 15d. DONE (see "Stage 15d", including what is still to watch).
 15c. DONE: the site is public (see "Stage 15c").
 16. Assistant platform (plan above): 16a steps 1-5 done, the assistant is on. 16b steps 1-3
-    built (see "Stage 16b"). NEXT: the owner checks Discord live. Full eval on Groq gpt-oss-120b, 2026-12-28: 42 of 45, 2 silently
+    done (see "Stage 16b"). Now: the owner collects request variants and reviews the weekly
+    audit of the answers. Full eval on Groq gpt-oss-120b, 2026-12-28: 42 of 45, 2 silently
     wrong ("Топ гравців по рейтингу м+" got limit=10; "покажи турнір" got four_roles), "історія
     UWF" asked back instead of showing results.
     Full eval on Groq, 2026-12-29: 44 of 45, 1 silently wrong; the 3 phrases above passed.
@@ -1069,3 +1070,17 @@ before the API is hosted.
     three other phrases about кромка 1/1 each. The full run was not repeated after it.
 17+. Modules as MCP servers (if needed), approvals for risky actions, reminders, Telegram channel
     reader, local Qwen for private content. Users: me and a few friends.
+
+### Backlog added by the owner 2026-12-30 (nothing designed yet; one chat each)
+1. `/rank`: put the cups in front of the guilds instead of at the end of the line. Confirm the exact
+   place first (before the guild name inside the line; whether `/guilds` and the site too).
+2. Admin agent: the owner says what to add and the agent does it itself. Examples: give one more
+   role id access to the LLM; add a record to the database (a guild, a UWF entry).
+   To discuss: who may command it (the owner only), confirmation before every write, a log of
+   changes, the existing rules (characters are never deleted). The role ids live in the VM's `.env`
+   today, so the agent needs them in the database or another store it can change.
+3. THE VERY LAST, a prototype: a multi-agent "AI Council". Example roles: Gemini proposes a
+   solution, Qwen looks for technical flaws, DeepSeek checks the logic, GPT-OSS is an independent
+   critic; an orchestrator collects the answers, runs a second round and writes the final result.
+   First find the free APIs: one model per brand, not a weak one. Which of them are free today is
+   NOT checked.
