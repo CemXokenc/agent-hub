@@ -219,8 +219,13 @@ def guild_line(number: int, entry: RaidProgressEntryRead) -> str:
     letter = LETTER_OF_DIFFICULTY[RaidDifficulty(entry.difficulty)]
     url = guild_url(entry.region, entry.realm_slug, entry.guild_name)
     name = link(entry.guild_name, url)
+    cleared = (
+        entry.difficulty == RaidDifficulty.MYTHIC and entry.bosses_killed == entry.bosses_total
+    )
+    # In front of the name: a mythic full clear of the raid is the guild's own achievement.
+    marker = f"{TOP_MARKER} " if cleared else ""
     parts = [
-        f"{number}. <b>{name}</b>",
+        f"{number}. {marker}<b>{name}</b>",
         esc(entry.realm_name),
         f"{entry.bosses_killed}/{entry.bosses_total} {letter}",
     ]
@@ -230,12 +235,7 @@ def guild_line(number: int, entry: RaidProgressEntryRead) -> str:
         parts.append(f"{entry.pulls} pulls")
     if entry.best_percent is not None:
         parts.append(f"{entry.best_percent:g}% best")
-    line = ", ".join(parts)
-    cleared = (
-        entry.difficulty == RaidDifficulty.MYTHIC and entry.bosses_killed == entry.bosses_total
-    )
-    # At the end of the line, like in /rank: a mythic full clear of the raid.
-    return f"{line} {TOP_MARKER}" if cleared else line
+    return ", ".join(parts)
 
 
 async def guilds_reply(

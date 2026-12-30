@@ -91,14 +91,15 @@ async def test_guilds_reply_shows_progress_rank_pulls_and_best_percent() -> None
     ("difficulty", "killed", "marked"),
     [("mythic", 9, True), ("mythic", 8, False), ("heroic", 9, False)],
 )
-async def test_guilds_reply_marks_a_full_mythic_clear_at_the_end(
+async def test_guilds_reply_marks_a_full_mythic_clear_before_the_name(
     difficulty: str, killed: int, marked: bool
 ) -> None:
     body = progress(difficulty=difficulty, bosses_killed=killed, pulls=None, best_percent=None)
 
     reply = await guilds_reply(always(body), limit=10, now=NOW)
 
-    assert reply.pages[0].endswith(" 🏆") is marked
+    assert reply.pages[0].startswith("1. 🏆 ") is marked
+    assert reply.pages[0].count("🏆") == int(marked)
 
 
 async def test_guilds_reply_is_paginated_and_every_message_fits_telegram() -> None:
