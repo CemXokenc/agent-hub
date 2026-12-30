@@ -932,6 +932,11 @@ Replaces what stages 14 and 15c say about `top`, `limit`, `rio` and the minimal 
 - Known limit: `/guilds` still fetches at most 200 guilds (105 now).
 - Not measured: the speed of the ranking pages on the full data.
 
+## First / Last on /wow/guilds (BUILT, waiting for the owner's check in a browser)
+- The pager of `/wow/guilds` has First / Previous / Next / Last, as on `/wow/rank`: shown from 2
+  pages, inactive at the edges; "Show all" is unchanged.
+- Bots unchanged: both already have the buttons, from 4 pages (stage 14 decision).
+
 ## Manaforge Omega late kills (DONE: run on production 2026-12-24, one-off code removed)
 - Stored rows of finished raids were brought to the current rules once: 27 updated, 1 deleted,
   1 kept (the manual Aberrus rank 1244 of Nehai Shchastyt, Tarren Mill), 105/105 guilds ok.
@@ -943,7 +948,7 @@ Replaces what stages 14 and 15c say about `top`, `limit`, `rio` and the minimal 
 - UWF Midnight season 2: add Arey (Terokkar EU, 8/8 M, rank 1659, 478 pulls) by hand. Only
   /guilds updates itself; /uwf is filled by hand (see the backlog item about filling it).
 
-## Admin of the bots and the daily limit (accounts LINKED on the VM by the owner; the limit is BUILT)
+## Admin of the bots and the daily limit (accounts LINKED on the VM by the owner; the limit is DONE: deployed and verified by the owner, 2026-12-30)
 - A messenger account is its own user (`telegram:<id>`, `discord:<id>`), so it is not an admin
   until linked: `scripts.users link <provider> <id> oleksandr` (the admin user). No code change.
 - `DAY_LIMIT` is now 15 requests in a sliding 24 h (was 10, replaces the numbers above); 5 a
