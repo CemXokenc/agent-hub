@@ -943,7 +943,7 @@ Replaces what stages 14 and 15c say about `top`, `limit`, `rio` and the minimal 
 - UWF Midnight season 2: add Arey (Terokkar EU, 8/8 M, rank 1659, 478 pulls) by hand. Only
   /guilds updates itself; /uwf is filled by hand (see the backlog item about filling it).
 
-## Admin of the bots and the daily limit (limit BUILT; the linking is run on the VM by the owner)
+## Admin of the bots and the daily limit (accounts LINKED on the VM by the owner; the limit is BUILT)
 - A messenger account is its own user (`telegram:<id>`, `discord:<id>`), so it is not an admin
   until linked: `scripts.users link <provider> <id> oleksandr` (the admin user). No code change.
 - `DAY_LIMIT` is now 15 requests in a sliding 24 h (was 10, replaces the numbers above); 5 a
