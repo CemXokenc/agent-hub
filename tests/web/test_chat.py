@@ -518,7 +518,7 @@ async def test_how_to_use_lists_the_limits(site: httpx.AsyncClient) -> None:
     page = (await site.get("/")).text
 
     assert "How to use" in page
-    assert "5 messages a minute and 10 in 24 hours" in " ".join(page.split())
+    assert "5 messages a minute and 15 in 24 hours" in " ".join(page.split())
 
 
 async def test_cutoffs_are_a_sentence(site: httpx.AsyncClient, assistant: Assistant) -> None:

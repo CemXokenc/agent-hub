@@ -39,7 +39,7 @@ EVAL_DELAY_SECONDS = 20.0
 
 # Limits of a user who is not an admin: (window in seconds, messages in it).
 MINUTE_LIMIT = (60, 5)
-DAY_LIMIT = (24 * 60 * 60, 10)  # a sliding 24 hours, not a calendar day
+DAY_LIMIT = (24 * 60 * 60, 15)  # a sliding 24 hours, not a calendar day
 
 # A bot starts a new conversation in a chat after this pause.
 BOT_CONVERSATION_IDLE = timedelta(minutes=30)
