@@ -943,9 +943,11 @@ Replaces what stages 14 and 15c say about `top`, `limit`, `rio` and the minimal 
 - UWF Midnight season 2: add Arey (Terokkar EU, 8/8 M, rank 1659, 478 pulls) by hand. Only
   /guilds updates itself; /uwf is filled by hand (see the backlog item about filling it).
 
-## Next task (requested by the owner, not discussed yet)
-- In Telegram and Discord the owner is treated as a regular user, not as an admin: fix it.
-- Give every user 5 more assistant requests per day.
+## Admin of the bots and the daily limit (limit BUILT; the linking is run on the VM by the owner)
+- A messenger account is its own user (`telegram:<id>`, `discord:<id>`), so it is not an admin
+  until linked: `scripts.users link <provider> <id> oleksandr` (the admin user). No code change.
+- `DAY_LIMIT` is now 15 requests in a sliding 24 h (was 10, replaces the numbers above); 5 a
+  minute is unchanged. 15 people x 15 = 225 a day, near the estimated 200-300 of the free tiers.
 
 ## Cup in /guilds in front of the name (DONE, checked and pushed by the owner)
 - Both bots (commands and assistant answers): `1. 🏆 Guild, Realm, ...` marks a mythic full clear.
