@@ -360,6 +360,23 @@ async def test_guilds_are_shown_twenty_to_a_page_with_the_place_in_the_whole_ran
     assert "Page 1 of 3" in garbage.text
 
 
+async def test_guild_pages_link_to_the_first_and_the_last_page() -> None:
+    table: dict[str, Any] = {"/raids": [RAID], "/raids/progress": _many_guilds(45)}
+    async with site_for(routes(table)) as site:
+        first = await site.get("/wow/guilds", params={"q": "guild"})
+        middle = await site.get("/wow/guilds", params={"q": "guild", "page": "2"})
+        last = await site.get("/wow/guilds", params={"q": "guild", "page": "3"})
+
+    to_first = 'href="/wow/guilds?raid=raid&amp;q=guild"'
+    to_last = 'href="/wow/guilds?raid=raid&amp;q=guild&amp;page=3"'
+    assert '<span class="muted">⇤ First</span>' in first.text
+    assert f"{to_last} hx-get=" in first.text
+    assert f"{to_first} hx-get=" in middle.text
+    assert f"{to_last} hx-get=" in middle.text
+    assert f"{to_first} hx-get=" in last.text
+    assert '<span class="muted">Last ⇥</span>' in last.text
+
+
 async def test_guilds_can_show_the_whole_list_and_go_back_to_pages() -> None:
     table: dict[str, Any] = {"/raids": [RAID], "/raids/progress": _many_guilds(45)}
     async with site_for(routes(table)) as site:
