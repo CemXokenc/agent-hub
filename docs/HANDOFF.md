@@ -943,6 +943,11 @@ Replaces what stages 14 and 15c say about `top`, `limit`, `rio` and the minimal 
 - UWF Midnight season 2: add Arey (Terokkar EU, 8/8 M, rank 1659, 478 pulls) by hand. Only
   /guilds updates itself; /uwf is filled by hand (see the backlog item about filling it).
 
+## Cup in /guilds in front of the name (DONE in code, waiting for the owner's check)
+- Both bots (commands and assistant answers): `1. 🏆 Guild, Realm, ...` marks a mythic full clear.
+- `/rank` keeps the cups at the end of the line; the site keeps them in the Progress column
+  (the owner's choice).
+
 ## /rank footer (DONE, confirmed by the owner)
 Three lines in both bots: season / `🏆 top 0.1%: ...` / `🎖️ top 1%: ...` (`cutoff_summary` in
 `bots/common/helpers.py`; "by overall rating" was dropped, /help still says it). Discord puts
@@ -1072,14 +1077,12 @@ before the API is hosted.
     reader, local Qwen for private content. Users: me and a few friends.
 
 ### Backlog added by the owner 2026-12-30 (nothing designed yet; one chat each)
-1. `/rank`: put the cups in front of the guilds instead of at the end of the line. Confirm the exact
-   place first (before the guild name inside the line; whether `/guilds` and the site too).
-2. Admin agent: the owner says what to add and the agent does it itself. Examples: give one more
+1. Admin agent: the owner says what to add and the agent does it itself. Examples: give one more
    role id access to the LLM; add a record to the database (a guild, a UWF entry).
    To discuss: who may command it (the owner only), confirmation before every write, a log of
    changes, the existing rules (characters are never deleted). The role ids live in the VM's `.env`
    today, so the agent needs them in the database or another store it can change.
-3. THE VERY LAST, a prototype: a multi-agent "AI Council". Example roles: Gemini proposes a
+2. THE VERY LAST, a prototype: a multi-agent "AI Council". Example roles: Gemini proposes a
    solution, Qwen looks for technical flaws, DeepSeek checks the logic, GPT-OSS is an independent
    critic; an orchestrator collects the answers, runs a second round and writes the final result.
    First find the free APIs: one model per brand, not a weak one. Which of them are free today is
