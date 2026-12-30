@@ -943,7 +943,11 @@ Replaces what stages 14 and 15c say about `top`, `limit`, `rio` and the minimal 
 - UWF Midnight season 2: add Arey (Terokkar EU, 8/8 M, rank 1659, 478 pulls) by hand. Only
   /guilds updates itself; /uwf is filled by hand (see the backlog item about filling it).
 
-## Cup in /guilds in front of the name (DONE in code, waiting for the owner's check)
+## Next task (requested by the owner, not discussed yet)
+- In Telegram and Discord the owner is treated as a regular user, not as an admin: fix it.
+- Give every user 5 more assistant requests per day.
+
+## Cup in /guilds in front of the name (DONE, checked and pushed by the owner)
 - Both bots (commands and assistant answers): `1. 🏆 Guild, Realm, ...` marks a mythic full clear.
 - `/rank` keeps the cups at the end of the line; the site keeps them in the Progress column
   (the owner's choice).
