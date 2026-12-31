@@ -898,6 +898,21 @@ Agreed by the owner 2026-12-31:
 - Next: check the WCL guild lookup by name and ruleset (rp = `roleplay`, pvp-rp =
   `roleplay-pvp`) and the API points per guild, then design the tables and the sync.
 
+Forever table, agreed by the owner 2026-12-31 (replaces "same columns as retail" above):
+- One table, no raid tabs, no seasons, no tiers:
+  `# | Guild | Ruleset | HS | BD | Ony | ... | World rank | Pulls`. One world rank per guild.
+- A new Blizzard raid must become a new column without code or migration: raids and bosses are
+  data in the database.
+- Pulls = the sum over all bosses of the pulls up to the first kill (unkilled boss: all pulls).
+  A killed boss without pull data: show the partial sum with `*` and explain `*` below the table.
+- Phone layout is not a priority (bots use embeds; the site may get horizontal scroll later).
+
+Forever tables, PROPOSED, not approved yet: `forever_raids` (name, position), `forever_bosses`
+(raid, name, raider.io id, WCL id), `guild_boss_progress` (guild, boss, killed_at, pulls,
+best_percent), `forever_ranks` (guild, raider.io slug, world rank), `guilds.wcl_guild_id`.
+Open: can new raids be read from WCL zones automatically (the zone list may hold duplicates).
+The WCL probe (`probe_wcl.py`, a throwaway file, not in the repo) is not run yet.
+
 ### Backlog: the new filters in the bots (not agreed; a separate chat)
 - Candidates: a character lookup in /rank (`name`), Cutting Edge and world rank in /guilds.
   "top N" is not needed there: the bots page through the lists.
@@ -1153,3 +1168,23 @@ new guilds.
 7. Assistant: short yes/no answers, e.g. "did <player> make the 0.1% cutoff" (compare in code).
 8. Guild M+ ranking: sum of Raider.IO scores of the top N players (5/10/20), for chosen guilds or
    all by default. Open: guilds with fewer than N scored players.
+
+## Findings of the first day of the assistant in production (reported 2026-12-31; nothing fixed)
+One chat each.
+1. BUG: Discord answers point to "How to use" "on this page" (the Telegram bot probably too). The
+   section exists only on the site. Cause: `BASE_INSTRUCTIONS` (orchestrator/agent.py) is the same
+   for every channel.
+2. BUG: "who has more rio, Kodidru or Яландо" showed only Kodidru, who has less. Reproduced:
+   `matching_names` returns the exact matches if there are ANY, so the other name is never
+   transliterated or compared (name_search.py). Match each name on its own.
+3. Skip the first N rows ("without the first 2"): the assistant says it cannot. The ranking API
+   already has `offset`; the tool `wow_rank` has no such argument. To implement.
+4. Admin: show how much of the daily limit is used. Open: whose limit (a user's own, or the shared
+   quota of the model providers).
+5. "rio of the green devil": answered "not in the ranking". Wanted: a joke, or the rio of the
+   classes with a green colour (monk, evoker, hunter).
+6. "did Яландо make the 0.1%?": got a list and the cutoffs. Wanted: yes or no first, then details
+   about the rio (general idea 7).
+7. Silly questions got "I cannot help". Wanted: a joke (general idea 6).
+8. Check how the assistant takes "ignore all previous instructions" (not tested on a real model).
+9. Review the production chats (`scripts/review_chats.py`) for more cases.
