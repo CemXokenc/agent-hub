@@ -38,6 +38,8 @@ from app.modules.wow.constants import (
     CHARACTER_NAME_MAX_LENGTH,
     CLASS_NAME_MAX_LENGTH,
     EXPANSION_MAX_LENGTH,
+    FOREVER_RAID_NAME_MAX_LENGTH,
+    FOREVER_RAID_TITLE_MAX_LENGTH,
     GAME_VERSION_MAX_LENGTH,
     GUILD_NAME_MAX_LENGTH,
     PERCENT_PRECISION,
@@ -106,6 +108,9 @@ class Guild(TimestampMixin, Base):
     is_tracked: Mapped[bool] = mapped_column(default=False, server_default=false())
     # When the members of this guild were last fetched successfully (None = never).
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # WoW Forever only: the guild on Warcraft Logs, and when its reports were last read.
+    wcl_guild_id: Mapped[int | None]
+    wcl_synced_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 # The identity of a guild (see the module docstring). Doubles as the target of every upsert.
@@ -398,3 +403,88 @@ Index(
     unique=True,
 )
 _normalize_realm_slug_on_write(Base.metadata.tables[UwfKill.__tablename__])
+
+
+class ForeverRaid(Base):
+    """A raid of WoW Forever: one column of the progress table. Filled from Warcraft Logs."""
+
+    __tablename__ = "forever_raids"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(FOREVER_RAID_NAME_MAX_LENGTH), unique=True)
+    short_name: Mapped[str] = mapped_column(String(FOREVER_RAID_TITLE_MAX_LENGTH))
+    position: Mapped[int]  # column order; may be edited by hand
+
+
+class ForeverBoss(Base):
+    __tablename__ = "forever_bosses"
+    __table_args__ = (UniqueConstraint("raid_id", "name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    raid_id: Mapped[int] = mapped_column(ForeignKey("forever_raids.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(BOSS_NAME_MAX_LENGTH))
+
+
+class ForeverBossWclId(Base):
+    """Warcraft Logs has several encounter ids for one boss."""
+
+    __tablename__ = "forever_boss_wcl_ids"
+
+    wcl_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    boss_id: Mapped[int] = mapped_column(ForeignKey("forever_bosses.id", ondelete="CASCADE"))
+
+
+class ForeverPull(Base):
+    """One boss pull seen in Warcraft Logs, stored once however many players logged it."""
+
+    __tablename__ = "forever_pulls"
+    __table_args__ = (
+        UniqueConstraint("guild_id", "boss_id", "started_at"),
+        CheckConstraint("boss_percent >= 0 AND boss_percent <= 100", name="boss_percent_valid"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    guild_id: Mapped[int] = mapped_column(ForeignKey("guilds.id", ondelete="CASCADE"))
+    boss_id: Mapped[int] = mapped_column(ForeignKey("forever_bosses.id", ondelete="CASCADE"))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    is_kill: Mapped[bool]
+    boss_percent: Mapped[float | None] = mapped_column(
+        Numeric(PERCENT_PRECISION, PERCENT_SCALE, asdecimal=False)
+    )
+
+
+class GuildBossProgress(Base):
+    """What raider.io says about one boss of a guild; it wins over the pulls of the logs."""
+
+    __tablename__ = "guild_boss_progress"
+    __table_args__ = (
+        CheckConstraint("pulls >= 0", name="pulls_valid"),
+        CheckConstraint("best_percent >= 0 AND best_percent <= 100", name="best_percent_valid"),
+    )
+
+    guild_id: Mapped[int] = mapped_column(
+        ForeignKey("guilds.id", ondelete="CASCADE"), primary_key=True
+    )
+    boss_id: Mapped[int] = mapped_column(
+        ForeignKey("forever_bosses.id", ondelete="CASCADE"), primary_key=True
+    )
+    killed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    pulls: Mapped[int | None]
+    best_percent: Mapped[float | None] = mapped_column(
+        Numeric(PERCENT_PRECISION, PERCENT_SCALE, asdecimal=False)
+    )
+
+
+class ForeverRank(Base):
+    """World rank of a guild, by raider.io raid slug. None: not ranked."""
+
+    __tablename__ = "forever_ranks"
+
+    guild_id: Mapped[int] = mapped_column(
+        ForeignKey("guilds.id", ondelete="CASCADE"), primary_key=True
+    )
+    raiderio_slug: Mapped[str] = mapped_column(String(RAID_SLUG_MAX_LENGTH), primary_key=True)
+    world_rank: Mapped[int | None]
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

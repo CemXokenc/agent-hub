@@ -111,3 +111,30 @@ BRONZE_MEDAL = "🥉"
 
 # The website of raider.io (the API of the integration lives under another path).
 RAIDER_IO_SITE_URL = "https://raider.io"
+
+# WoW Forever (forever.py). Guild realm = the raider.io ruleset slug.
+SYNC_KIND_FOREVER_RANKS = "forever_ranks"
+SYNC_KIND_FOREVER_LOGS = "forever_logs"
+FOREVER_RAIDERIO_RAID = "tier-forever-1"  # raider.io keeps all Forever raids under one slug
+FOREVER_RANK_DIFFICULTY = "normal"
+FOREVER_REGIONS = ("eu", "us")  # tried in this order when a list does not name the region
+# Label of the owner's guild list -> raider.io ruleset slug.
+FOREVER_RULESET_LABELS = {"pvp": "pvp", "pve": "normal", "rp": "rp", "rp-pvp": "pvp-rp"}
+# raider.io ruleset slug -> Warcraft Logs server slug.
+FOREVER_WCL_SERVERS = {
+    "pvp": "pvp",
+    "normal": "normal",
+    "rp": "roleplay",
+    "pvp-rp": "roleplay-pvp",
+}
+# Warcraft Logs zones that are not raids, or repeat a whole raid as one encounter.
+FOREVER_SKIPPED_ZONES = ("Dungeons", "Complete Raid")
+# Column order and titles of the first raids; a new raid goes to the end, titled by its initials.
+FOREVER_RAID_TITLES = {"Hyjal Summit": "HS", "Barrow Deeps": "BD", "Onyxia": "Ony"}
+# Two players log the same pull: the starts differ by less than this.
+FOREVER_SAME_PULL_SECONDS = 30
+# Reports are read again this far back: logs are uploaded late and grow during a raid.
+FOREVER_REPORTS_OVERLAP_HOURS = 36
+FOREVER_RAID_NAME_MAX_LENGTH = 100
+FOREVER_RAID_TITLE_MAX_LENGTH = 16
+FOREVER_PROGRESS_DEFAULT_LIMIT = 200
