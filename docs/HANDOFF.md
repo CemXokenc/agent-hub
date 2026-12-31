@@ -926,6 +926,21 @@ Forever tables and sync (approved by the owner and BUILT 2026-12-31, step 1: no 
 - Step 2: raider.io per boss (`live-tracking/guild/raid-progress`, needs a sample answer of ATB),
   then the site switch and the bots option.
 
+Step 1 in production (run by the owner on the VM, 2026-12-31): deployed, migrated, imported,
+synced. wowhub answers 403 to the script: save the page in a browser and pass the file (mounted
+with `-v`). 86 of 91 entries stored (not on raider.io: Eternal Vigil, which is there as
+"xETERNAL VIGILx", IRONS, Sitis Victoriae, Will or Death, PERUN). Ranks 86/86. Logs 86/86 in one
+run, 229 of 1000 points left; 32 guilds found on WCL, 54 not (not checked whether they really
+have no logs). Raids: HS 13, BD 9, Ony 1. Guilds with a raider.io rank but not on WCL (for example
+BAPTA KOTIB, Molon Labe) are missing from the table until step 2. The table itself (the answer of
+`/forever/progress`) is not yet compared with raider.io.
+
+Step 2, raider.io per boss (next): `GET /live-tracking/guild/raid-progress?raid=tier-forever-1&
+difficulty=normal&region=&realm=<ruleset>&guild=` answers `bosses[]`, all 23: `boss.wowEncounterId`,
+`boss.name`, `isDefeated` (1 or false), `pullCount` (0 = no data, `bestPercent` is then 100),
+`bestPercent`, `pullStartedAt`, `pullEndedAt`. The ids equal the WCL ids of zones 3001-3003,
+except Onyxia: 1084 here, 251084 / 301084 in WCL. One request per guild.
+
 ### Backlog: the new filters in the bots (not agreed; a separate chat)
 - Candidates: a character lookup in /rank (`name`), Cutting Edge and world rank in /guilds.
   "top N" is not needed there: the bots page through the lists.
