@@ -14,7 +14,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import cache
 from typing import Any
 
@@ -22,9 +22,11 @@ import httpx
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.integrations.constants import WCL_POINTS_RESERVE
 from app.integrations.raider_io import (
     CharacterNotFoundError,
     CharacterPrivateError,
+    GuildNotFoundError,
     RaiderIoCharacterProfile,
     RaiderIoError,
     RaiderIoGuild,
@@ -36,20 +38,35 @@ from app.integrations.raider_io import (
     fetch_raid_encounters,
     fetch_season_cutoffs,
 )
+from app.integrations.warcraftlogs import WarcraftLogsClient, WarcraftLogsError
 from app.modules.wow.constants import (
     CHARACTERS_BATCH_LIMIT,
     ERROR_TEXT_LIMIT,
+    FOREVER_RAIDERIO_RAID,
+    FOREVER_RANK_DIFFICULTY,
+    FOREVER_REGIONS,
+    FOREVER_REPORTS_OVERLAP_HOURS,
+    FOREVER_WCL_SERVERS,
     MAX_CONSECUTIVE_FAILURES,
     OUTCOME_MISSING,
     OUTCOME_NO_LONGER_STORED,
     OUTCOME_PRIVATE,
     SYNC_KIND_CHARACTERS,
     SYNC_KIND_CUTOFFS,
+    SYNC_KIND_FOREVER_LOGS,
+    SYNC_KIND_FOREVER_RANKS,
     SYNC_KIND_GUILDS,
     SYNC_KIND_RAID_HISTORY,
     SYNC_KIND_RAID_PROGRESS,
 )
-from app.modules.wow.game_versions import DEFAULT_VERSION, SYNCABLE_VERSIONS, ensure_syncable
+from app.modules.wow.forever import list_guilds_for_logs, save_pulls, save_rank, save_zones
+from app.modules.wow.forever_list import ForeverEntry
+from app.modules.wow.game_versions import (
+    DEFAULT_VERSION,
+    SYNCABLE_VERSIONS,
+    GameVersion,
+    ensure_syncable,
+)
 from app.modules.wow.models import Character, Guild, SyncRun, SyncStatus
 from app.modules.wow.raid_progress import (
     insert_missing_raid_progress,
@@ -76,6 +93,7 @@ from app.modules.wow.service import (
     list_characters_to_sync,
     list_tracked_guilds,
     record_scores,
+    track_guilds,
     upsert_characters,
     upsert_cutoff,
     upsert_guild,
@@ -358,6 +376,7 @@ async def _run_bulk(
     process: Callable[[int], Awaitable[str]],
     on_failure: Callable[[int], Awaitable[None]] | None = None,
     max_consecutive_failures: int,
+    source: str = "raider.io",
 ) -> SyncRun:
     """Process items one by one and record the outcome in a `sync_runs` row.
 
@@ -383,7 +402,7 @@ async def _run_bulk(
         for item_id, label in targets:
             try:
                 note = await process(item_id)
-            except (RaiderIoError, ValidationError) as error:
+            except (RaiderIoError, WarcraftLogsError, ValidationError) as error:
                 progress.failed += 1
                 progress.consecutive_failures += 1
                 progress.failures.append(
@@ -395,7 +414,7 @@ async def _run_bulk(
                 if progress.consecutive_failures >= max_consecutive_failures:
                     progress.error = (
                         f"Aborted after {progress.consecutive_failures} consecutive failures: "
-                        "raider.io seems to be unavailable"
+                        f"{source} seems to be unavailable"
                     )
                     logger.error(progress.error)
                     break
@@ -779,3 +798,140 @@ async def _apply_profile(
     character.guild_id = guild.id if guild is not None else None
     _mark_synced(character)
     await _store_scores(session, character, profile)
+
+
+# WoW Forever. It is not in SYNCABLE_VERSIONS: rosters and characters have no source yet.
+
+
+@dataclass
+class ForeverImport:
+    stored: list[str] = field(default_factory=list)
+    not_found: list[str] = field(default_factory=list)
+    failed: list[str] = field(default_factory=list)
+
+
+async def import_forever_guilds(
+    session_factory: async_sessionmaker[AsyncSession],
+    client: httpx.AsyncClient,
+    entries: Sequence[ForeverEntry],
+) -> ForeverImport:
+    """Track every listed guild that raider.io Forever knows, under its spelling there."""
+    result = ForeverImport()
+    for entry in entries:
+        label = f"{entry.ruleset}/{entry.name}"
+        try:
+            for region in (entry.region,) if entry.region else FOREVER_REGIONS:
+                try:
+                    found = await fetch_guild_raids(
+                        client,
+                        region=region,
+                        realm=entry.ruleset,
+                        name=entry.name,
+                        raids=[FOREVER_RAIDERIO_RAID],
+                    )
+                except GuildNotFoundError:
+                    continue
+                guild = GuildCreate(
+                    game_version=GameVersion.FOREVER.value,
+                    region=region,
+                    realm_slug=entry.ruleset,
+                    name=found.name,
+                )
+                async with session_factory.begin() as session:
+                    await track_guilds(session, [guild])
+                result.stored.append(f"{region}/{label}")
+                break
+            else:
+                result.not_found.append(label)
+        except (RaiderIoError, ValidationError) as error:
+            result.failed.append(f"{label}: {error}")
+    return result
+
+
+async def sync_forever_ranks(
+    session_factory: async_sessionmaker[AsyncSession],
+    client: httpx.AsyncClient,
+    *,
+    max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES,
+) -> SyncRun:
+    """World ranks from raider.io Forever (`client` must point there). One request per guild."""
+    async with session_factory() as session:
+        guilds = await list_tracked_guilds(session, game_versions=[GameVersion.FOREVER.value])
+        targets = [(g.id, f"{g.region}/{g.realm_slug}/{g.name}") for g in guilds]
+        identity = {g.id: (g.region, g.realm_slug, g.name) for g in guilds}
+
+    async def process(guild_id: int) -> str:
+        region, realm, name = identity[guild_id]
+        found = await fetch_guild_raids(
+            client, region=region, realm=realm, name=name, raids=[FOREVER_RAIDERIO_RAID]
+        )
+        rankings = found.raid_rankings.get(FOREVER_RAIDERIO_RAID, {})
+        ranking = rankings.get(FOREVER_RANK_DIFFICULTY)
+        rank = (ranking.world or None) if ranking else None  # 0 = not ranked
+        async with session_factory.begin() as session:
+            await save_rank(session, guild_id, rank)
+        return f"rank {rank}"
+
+    return await _run_bulk(
+        session_factory,
+        kind=SYNC_KIND_FOREVER_RANKS,
+        item="guild",
+        targets=targets,
+        process=process,
+        max_consecutive_failures=max_consecutive_failures,
+    )
+
+
+async def sync_forever_logs(
+    session_factory: async_sessionmaker[AsyncSession],
+    wcl: WarcraftLogsClient,
+    *,
+    max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES,
+) -> SyncRun:
+    """Raids and boss pulls from Warcraft Logs, the longest unread guild first.
+
+    Stops reading when the hourly points run low: the rest goes first next time.
+    """
+    zones = await wcl.fetch_zones()
+    async with session_factory.begin() as session:
+        await save_zones(session, zones)
+    async with session_factory() as session:
+        guilds = await list_guilds_for_logs(session)
+        targets = [(g.id, f"{g.region}/{g.realm_slug}/{g.name}") for g in guilds]
+
+    async def process(guild_id: int) -> str:
+        if wcl.points_left is not None and wcl.points_left < WCL_POINTS_RESERVE:
+            return "skipped: the points of this hour are used up"
+        started = datetime.now(UTC)
+        async with session_factory() as session:
+            guild = await session.get(Guild, guild_id)
+        if guild is None:
+            return OUTCOME_NO_LONGER_STORED
+        server = FOREVER_WCL_SERVERS.get(guild.realm_slug)
+        if server is None:  # added by hand with something that is not a ruleset
+            return "unknown ruleset"
+        wcl_id = guild.wcl_guild_id or await wcl.find_guild_id(
+            region=guild.region, server=server, name=guild.name
+        )
+        if wcl_id is None:
+            return "not on Warcraft Logs"
+        since = guild.wcl_synced_until
+        if since is not None:
+            since -= timedelta(hours=FOREVER_REPORTS_OVERLAP_HOURS)
+        pulls = await wcl.fetch_pulls(wcl_id, since)
+        async with session_factory.begin() as session:
+            added = await save_pulls(session, guild_id, pulls)
+            stored = await session.get_one(Guild, guild_id)
+            stored.wcl_guild_id = wcl_id
+            stored.wcl_synced_until = started
+        return f"{added} new pulls"
+
+    return await _run_bulk(
+        session_factory,
+        kind=SYNC_KIND_FOREVER_LOGS,
+        item="guild",
+        targets=targets,
+        process=process,
+        max_consecutive_failures=max_consecutive_failures,
+        source="Warcraft Logs",
+    )

@@ -1,0 +1,239 @@
+"""Database service of WoW Forever progress. No commits: the caller owns the transaction."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.integrations.warcraftlogs import Pull, Zone
+from app.modules.wow.constants import (
+    FOREVER_RAID_TITLE_MAX_LENGTH,
+    FOREVER_RAID_TITLES,
+    FOREVER_RAIDERIO_RAID,
+    FOREVER_SAME_PULL_SECONDS,
+    FOREVER_SKIPPED_ZONES,
+)
+from app.modules.wow.game_versions import GameVersion
+from app.modules.wow.models import (
+    ForeverBoss,
+    ForeverBossWclId,
+    ForeverPull,
+    ForeverRaid,
+    ForeverRank,
+    Guild,
+    GuildBossProgress,
+)
+
+
+@dataclass(frozen=True)
+class Raid:
+    id: int
+    name: str
+    short_name: str
+    bosses: int
+
+
+@dataclass(frozen=True)
+class ProgressRow:
+    guild: Guild
+    kills: list[int]  # per raid, in the order of the raids
+    world_rank: int | None
+    pulls: int
+    pulls_incomplete: bool  # a killed boss has no pull data, so `pulls` is too small
+
+
+@dataclass(frozen=True)
+class Progress:
+    raids: list[Raid]
+    rows: list[ProgressRow]
+    total: int
+    updated_at: datetime | None
+
+
+def _title(name: str) -> str:
+    initials = "".join(word[0] for word in name.split()).upper()
+    return FOREVER_RAID_TITLES.get(name, initials)[:FOREVER_RAID_TITLE_MAX_LENGTH]
+
+
+async def save_zones(session: AsyncSession, zones: Sequence[Zone]) -> None:
+    """Add the raids and bosses that are new. Zones with one name are one raid."""
+    order = list(FOREVER_RAID_TITLES)
+    wanted = [z for z in zones if not any(part in z.name for part in FOREVER_SKIPPED_ZONES)]
+    wanted.sort(key=lambda z: (order.index(z.name) if z.name in order else len(order), z.id))
+    raids = {raid.name: raid for raid in await session.scalars(select(ForeverRaid))}
+    bosses = {(b.raid_id, b.name): b for b in await session.scalars(select(ForeverBoss))}
+    known_ids = set(await session.scalars(select(ForeverBossWclId.wcl_id)))
+    for zone in wanted:
+        if not zone.encounters:
+            continue
+        raid = raids.get(zone.name)
+        if raid is None:
+            position = max((r.position for r in raids.values()), default=0) + 1
+            raid = ForeverRaid(name=zone.name, short_name=_title(zone.name), position=position)
+            session.add(raid)
+            await session.flush()
+            raids[zone.name] = raid
+        for encounter in zone.encounters:
+            boss = bosses.get((raid.id, encounter.name))
+            if boss is None:
+                boss = ForeverBoss(raid_id=raid.id, name=encounter.name)
+                session.add(boss)
+                await session.flush()
+                bosses[raid.id, encounter.name] = boss
+            if encounter.id not in known_ids:
+                session.add(ForeverBossWclId(wcl_id=encounter.id, boss_id=boss.id))
+                known_ids.add(encounter.id)
+    await session.flush()
+
+
+async def save_pulls(session: AsyncSession, guild_id: int, pulls: Sequence[Pull]) -> int:
+    """Store the pulls of known raid bosses that are not stored yet. Returns how many."""
+    rows = await session.execute(select(ForeverBossWclId.wcl_id, ForeverBossWclId.boss_id))
+    boss_of = {wcl_id: boss_id for wcl_id, boss_id in rows}
+    stored: dict[int, list[ForeverPull]] = {}
+    for row in await session.scalars(select(ForeverPull).where(ForeverPull.guild_id == guild_id)):
+        stored.setdefault(row.boss_id, []).append(row)
+
+    window = timedelta(seconds=FOREVER_SAME_PULL_SECONDS)
+    added = 0
+    for pull in sorted(pulls, key=lambda p: p.started_at):
+        boss_id = boss_of.get(pull.encounter_id)
+        if boss_id is None:  # a dungeon boss
+            continue
+        of_boss = stored.setdefault(boss_id, [])
+        same = next((p for p in of_boss if abs(p.started_at - pull.started_at) < window), None)
+        if same is not None:
+            same.is_kill = same.is_kill or pull.is_kill
+            continue
+        row = ForeverPull(
+            guild_id=guild_id,
+            boss_id=boss_id,
+            started_at=pull.started_at,
+            is_kill=pull.is_kill,
+            boss_percent=pull.boss_percent,
+        )
+        session.add(row)
+        of_boss.append(row)
+        added += 1
+    await session.flush()
+    return added
+
+
+async def save_rank(session: AsyncSession, guild_id: int, world_rank: int | None) -> None:
+    statement = insert(ForeverRank).values(
+        guild_id=guild_id, raiderio_slug=FOREVER_RAIDERIO_RAID, world_rank=world_rank
+    )
+    await session.execute(
+        statement.on_conflict_do_update(
+            index_elements=[ForeverRank.guild_id, ForeverRank.raiderio_slug],
+            set_={"world_rank": world_rank, "updated_at": func.now()},
+        )
+    )
+
+
+async def forget_watermarks(session: AsyncSession) -> None:
+    """Make the next runs read all reports again (catches logs uploaded very late)."""
+    await session.execute(update(Guild).values(wcl_synced_until=None))
+
+
+async def list_guilds_for_logs(session: AsyncSession) -> list[Guild]:
+    """Tracked Forever guilds, the longest unread first."""
+    statement = (
+        select(Guild)
+        .where(Guild.game_version == GameVersion.FOREVER.value, Guild.is_tracked.is_(True))
+        .order_by(Guild.wcl_synced_until.asc().nulls_first(), Guild.id)
+    )
+    return list(await session.scalars(statement))
+
+
+async def _boss_progress(session: AsyncSession) -> dict[tuple[int, int], tuple[bool, int]]:
+    """(guild, boss) -> (killed, pulls up to the first kill); raider.io wins over the logs."""
+    first_kill = (
+        select(
+            ForeverPull.guild_id,
+            ForeverPull.boss_id,
+            func.min(ForeverPull.started_at).filter(ForeverPull.is_kill).label("killed_at"),
+        )
+        .group_by(ForeverPull.guild_id, ForeverPull.boss_id)
+        .subquery()
+    )
+    statement = (
+        select(
+            ForeverPull.guild_id,
+            ForeverPull.boss_id,
+            first_kill.c.killed_at,
+            func.count().filter(
+                first_kill.c.killed_at.is_(None)
+                | (ForeverPull.started_at <= first_kill.c.killed_at)
+            ),
+        )
+        .join(
+            first_kill,
+            (first_kill.c.guild_id == ForeverPull.guild_id)
+            & (first_kill.c.boss_id == ForeverPull.boss_id),
+        )
+        .group_by(ForeverPull.guild_id, ForeverPull.boss_id, first_kill.c.killed_at)
+    )
+    found = {
+        (guild_id, boss_id): (killed_at is not None, pulls)
+        for guild_id, boss_id, killed_at, pulls in await session.execute(statement)
+    }
+    for row in await session.scalars(select(GuildBossProgress)):
+        killed, pulls = found.get((row.guild_id, row.boss_id), (False, 0))
+        found[row.guild_id, row.boss_id] = (killed or row.killed_at is not None, row.pulls or pulls)
+    return found
+
+
+async def get_progress(session: AsyncSession, *, limit: int, offset: int) -> Progress:
+    """Guilds with at least one kill: most bosses first, then the world rank, then the name."""
+    boss_rows = await session.execute(select(ForeverBoss.id, ForeverBoss.raid_id))
+    raid_of = {boss_id: raid_id for boss_id, raid_id in boss_rows}
+    stored = await session.scalars(select(ForeverRaid).order_by(ForeverRaid.position))
+    raids = [
+        Raid(r.id, r.name, r.short_name, sum(raid == r.id for raid in raid_of.values()))
+        for r in stored
+    ]
+
+    per_guild: dict[int, list[tuple[int, bool, int]]] = {}
+    for (guild_id, boss_id), (killed, pulls) in (await _boss_progress(session)).items():
+        per_guild.setdefault(guild_id, []).append((raid_of[boss_id], killed, pulls))
+
+    guilds = await session.scalars(
+        select(Guild).where(
+            Guild.game_version == GameVersion.FOREVER.value, Guild.id.in_(per_guild)
+        )
+    )
+    rank_rows = await session.execute(
+        select(ForeverRank.guild_id, ForeverRank.world_rank).where(
+            ForeverRank.raiderio_slug == FOREVER_RAIDERIO_RAID
+        )
+    )
+    ranks = {guild_id: rank for guild_id, rank in rank_rows}
+    rows = []
+    for guild in guilds:
+        bosses = per_guild[guild.id]
+        kills = [sum(killed for raid, killed, _ in bosses if raid == r.id) for r in raids]
+        if not any(kills):
+            continue
+        rows.append(
+            ProgressRow(
+                guild=guild,
+                kills=kills,
+                world_rank=ranks.get(guild.id),
+                pulls=sum(pulls for _, _, pulls in bosses),
+                pulls_incomplete=any(killed and not pulls for _, killed, pulls in bosses),
+            )
+        )
+    rows.sort(
+        key=lambda row: (
+            -sum(row.kills),
+            row.world_rank is None,
+            row.world_rank or 0,
+            row.guild.name.lower(),
+        )
+    )
+    updated_at = await session.scalar(select(func.max(ForeverRank.updated_at)))
+    return Progress(raids, rows[offset : offset + limit], len(rows), updated_at)

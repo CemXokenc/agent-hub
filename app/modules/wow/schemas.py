@@ -320,3 +320,29 @@ class UwfKillRead(_WithRealmName):
     def renamed_to_realm_name(self) -> str | None:
         slug = self.renamed_to_realm_slug
         return display_realm_name(slug) if slug else None
+
+
+class ForeverRaidRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    name: str
+    short_name: str
+    bosses: int
+
+
+class ForeverProgressEntryRead(BaseModel):
+    place: int
+    guild: str
+    region: str
+    ruleset: str
+    kills: list[int]  # per raid, in the order of `raids`
+    world_rank: int | None
+    pulls: int
+    pulls_incomplete: bool  # show `*`: a killed boss has no pull data
+
+
+class ForeverProgressRead(BaseModel):
+    raids: list[ForeverRaidRead]
+    total: int
+    updated_at: datetime | None
+    items: list[ForeverProgressEntryRead]

@@ -15,6 +15,12 @@ AUDIT_TIME = (8, 0)
 RAID_HOURS = {20, 21, 22, 23, 0, 1, 2}
 RAID_MINUTES = {0, 20, 40}
 
+# WoW Forever: ranks and logs, between the other jobs. Once a week all reports are read again.
+FOREVER_HOURS = {2, 13, 18, 23}
+FOREVER_MINUTE = 50
+FOREVER_RESET_WEEKDAY: Final = "sun"
+FOREVER_RESET_TIME = (12, 45)
+
 # A full pass of ~19k characters takes about 3.5 hours at 190 requests per 120 s.
 CHARACTERS_TIMEOUT_S = 5 * 3600
 JOB_TIMEOUT_S = 3600  # arq's default (300 s) is too short for a sync
@@ -25,6 +31,8 @@ CHARACTERS_JOB_ID = "sync_characters"
 CUTOFFS_JOB_ID = "sync_cutoffs"
 RAID_PROGRESS_JOB_ID = "sync_raid_progress"
 AUDIT_JOB_ID = "weekly_audit"
+FOREVER_JOB_ID = "sync_forever"
+FOREVER_RESET_JOB_ID = "reset_forever_logs"
 
 # The keys of the context that arq passes to every job.
 CTX_SESSIONS = "sessions"

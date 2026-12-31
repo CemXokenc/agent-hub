@@ -17,10 +17,15 @@ from arq.constants import in_progress_key_prefix
 
 from app.core.config import settings
 from app.core.database import SessionLocal, engine
+from app.integrations.constants import RAIDER_IO_FOREVER_BASE_URL
 from app.integrations.raider_io import make_client
+from app.integrations.warcraftlogs import WarcraftLogsClient, make_wcl_http
 from app.modules.assistant.report import previous_week, write_report
+from app.modules.wow.forever import forget_watermarks
 from app.modules.wow.sync import (
     sync_characters,
+    sync_forever_logs,
+    sync_forever_ranks,
     sync_raid_progress,
     sync_season_cutoffs,
     sync_tracked_guilds,
@@ -36,6 +41,12 @@ from app.worker_constants import (
     CTX_SESSIONS,
     CUTOFFS_JOB_ID,
     CUTOFFS_TIME,
+    FOREVER_HOURS,
+    FOREVER_JOB_ID,
+    FOREVER_MINUTE,
+    FOREVER_RESET_JOB_ID,
+    FOREVER_RESET_TIME,
+    FOREVER_RESET_WEEKDAY,
     GUILDS_JOB_ID,
     GUILDS_TIME,
     JOB_TIMEOUT_S,
@@ -100,6 +111,28 @@ async def sync_raid_progress_job(ctx: Context) -> str:
     return run.status
 
 
+logger = logging.getLogger(__name__)
+
+
+async def sync_forever_job(ctx: Context) -> str:
+    async with make_client(RAIDER_IO_FOREVER_BASE_URL) as client:
+        ranks = await sync_forever_ranks(ctx[CTX_SESSIONS], client)
+    secret = settings.wcl_client_secret.get_secret_value()
+    if not settings.wcl_client_id or not secret:
+        logger.warning("WCL_CLIENT_ID / WCL_CLIENT_SECRET are not set: no Forever logs")
+        return ranks.status
+    async with make_wcl_http() as http:
+        wcl = WarcraftLogsClient(http, settings.wcl_client_id, secret)
+        logs = await sync_forever_logs(ctx[CTX_SESSIONS], wcl)
+    return f"{ranks.status}, {logs.status}"
+
+
+async def reset_forever_logs_job(ctx: Context) -> str:
+    async with ctx[CTX_SESSIONS].begin() as session:
+        await forget_watermarks(session)
+    return "done"
+
+
 async def weekly_audit_job(ctx: Context) -> str:
     """The report of the week that has just ended."""
     week = previous_week(date.today())
@@ -126,6 +159,14 @@ class WorkerSettings:
             hour=RAID_HOURS,
             minute=RAID_MINUTES,
             job_id=RAID_PROGRESS_JOB_ID,
+        ),
+        cron(sync_forever_job, hour=FOREVER_HOURS, minute=FOREVER_MINUTE, job_id=FOREVER_JOB_ID),
+        cron(
+            reset_forever_logs_job,
+            weekday=FOREVER_RESET_WEEKDAY,
+            hour=FOREVER_RESET_TIME[0],
+            minute=FOREVER_RESET_TIME[1],
+            job_id=FOREVER_RESET_JOB_ID,
         ),
         cron(
             weekly_audit_job,

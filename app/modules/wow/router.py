@@ -16,10 +16,11 @@ from app.integrations.raider_io import (
     RaiderIoError,
 )
 from app.modules.auth.dependencies import CurrentUser
-from app.modules.wow import raid_progress, ranking, service, uwf
+from app.modules.wow import forever, raid_progress, ranking, service, uwf
 from app.modules.wow.constants import (
     API_MAX_LIMIT,
     DEFAULT_PAGE_SIZE,
+    FOREVER_PROGRESS_DEFAULT_LIMIT,
     GUILD_NOT_FOUND_DETAIL,
     RAID_PROGRESS_DEFAULT_LIMIT,
     RANKING_DEFAULT_LIMIT,
@@ -38,6 +39,9 @@ from app.modules.wow.schemas import (
     CharacterAdd,
     CharacterAddResult,
     CharacterRead,
+    ForeverProgressEntryRead,
+    ForeverProgressRead,
+    ForeverRaidRead,
     GuildAdd,
     GuildAddResult,
     GuildRead,
@@ -65,6 +69,7 @@ sync_runs_router = APIRouter(prefix="/sync-runs", tags=["wow: sync"])
 uwf_router = APIRouter(prefix="/uwf", tags=["wow: uwf"])
 tournament_router = APIRouter(prefix="/tournament", tags=["wow: tournament"])
 raids_router = APIRouter(prefix="/raids", tags=["wow: raids"])
+forever_router = APIRouter(prefix="/forever", tags=["wow: forever"])
 
 
 def _http_error(error: Exception) -> HTTPException:
@@ -343,4 +348,32 @@ async def get_raid_progress(
         total=result.total,
         updated_at=result.updated_at,
         entries=[RaidProgressEntryRead.model_validate(entry) for entry in result.entries],
+    )
+
+
+@forever_router.get("/progress", response_model=ForeverProgressRead)
+async def forever_progress(
+    db: DbSession,
+    limit: Limit = FOREVER_PROGRESS_DEFAULT_LIMIT,
+    offset: Offset = 0,
+) -> ForeverProgressRead:
+    """WoW Forever guilds: bosses killed per raid, world rank and pulls."""
+    progress = await forever.get_progress(db, limit=limit, offset=offset)
+    return ForeverProgressRead(
+        raids=[ForeverRaidRead.model_validate(raid) for raid in progress.raids],
+        total=progress.total,
+        updated_at=progress.updated_at,
+        items=[
+            ForeverProgressEntryRead(
+                place=place,
+                guild=row.guild.name,
+                region=row.guild.region,
+                ruleset=row.guild.realm_slug,
+                kills=row.kills,
+                world_rank=row.world_rank,
+                pulls=row.pulls,
+                pulls_incomplete=row.pulls_incomplete,
+            )
+            for place, row in enumerate(progress.rows, start=offset + 1)
+        ],
     )

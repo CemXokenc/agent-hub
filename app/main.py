@@ -10,6 +10,7 @@ from app.core.public_api import RateLimiter, add_public_access_rules
 from app.integrations.raider_io import make_client
 from app.modules.wow.router import (
     characters_router,
+    forever_router,
     guilds_router,
     raids_router,
     sync_runs_router,
@@ -41,6 +42,7 @@ app.include_router(sync_runs_router, include_in_schema=False)  # diagnostics, no
 app.include_router(uwf_router)
 app.include_router(tournament_router)
 app.include_router(raids_router)
+app.include_router(forever_router)
 
 
 @app.get("/health", tags=["system"])
