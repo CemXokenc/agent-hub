@@ -855,10 +855,29 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
 - A favourites list of characters per user (`/rank favorite`), shared by site, Telegram and
   Discord: needs one account over several identities. Its own design chat.
 
-### Backlog: WoW Forever (the owner's wish, not designed)
-- Add Forever guilds, then collect their characters and raid progress, with UWF for Forever too.
-- Today `forever` can only be stored and tracked: there is no data source (game_versions.py).
-  The first step is to find one.
+### WoW Forever guilds (direction agreed 2026-12-30/31, detailed design NOT done, no code)
+Today `forever` can only be stored and tracked (game_versions.py): no client is written yet.
+
+Owner's wishes:
+- Data and ranks come from raider.io (Warcraft Logs ranks differ a lot).
+- Start list: https://wowhub.com.ua/forever/; own additions later through the admin agent.
+- Site guilds page: a retail/forever switch on top, default retail, the choice kept in a cookie.
+  Same columns as retail, the ruleset (pvp, pve...) instead of the realm; pulls may be open.
+- Bots: a version option in the commands, default retail.
+- Later for Forever: characters, UWF.
+
+Checked by the owner's requests (guild ATB, eu, pvp):
+- API base https://forever.raiderio.com/api/v1. `realm` is the ruleset slug (`pvp` works; wowhub
+  links also use normal, rp, pvp-rp), so the identity rule should not need a change.
+- One raid slug `tier-forever-1` = 23 bosses (Ony 1, Barrow Deeps 9, Hyjal Summit 13).
+- `guilds/profile` accepts `raid_progression,raid_rankings` (not listed in the Forever Swagger),
+  but gave 3/23: apparently only ranked kills (the 3 bosses with ranks). The guild page shows
+  HS 13/13, BD 8/9 ("Unranked kill" for many). `live-tracking/guild/raid-progress` showed only
+  Onyxia killed. `bestPercent` 100 with 0 pulls means no data.
+- Public `raiding/raid-rankings` does not exist (404). The site calls
+  `/api/guilds/raid-rankings?raid=&difficulty=&region=&realm=&guild=` (internal, per-boss ranks
+  of ranked kills only).
+- OPEN: which request gives the page its per-raid progress (13/13) and per-raid ranks.
 
 ### Backlog: the new filters in the bots (not agreed; a separate chat)
 - Candidates: a character lookup in /rank (`name`), Cutting Edge and world rank in /guilds.
@@ -1098,3 +1117,20 @@ before the API is hosted.
    critic; an orchestrator collects the answers, runs a second round and writes the final result.
    First find the free APIs: one model per brand, not a weak one. Which of them are free today is
    NOT checked.
+
+### General ideas of the owner, 2026-12-31 (not only Forever; nothing designed; one chat each)
+Discuss each in detail when its turn comes.
+Agreed order of the guild tasks: (1) Forever guilds, (2) guild lists from wowhub, (3) search for
+new guilds.
+3. Guild lists from wowhub: a worker reads them weekly, retail AND Forever, only adds guilds. Not
+   checked: what links the retail page has.
+4. Search for likely Ukrainian guilds, retail and Forever, weekly or monthly: name, description,
+   character nicks (Ukrainian or transliterated). A report of NEW candidates only (cached), the
+   owner approves some. First test how many of the known guilds the rules find. The raider.io
+   profile schema has no guild description; the source of all guilds is open.
+5. Assistant: richer filtering than the bots can offer. The owner will give examples later.
+6. Assistant without a fitting tool just chats: jokes for silly questions, a set reply to
+   inappropriate questions and security probing. Concerns: daily limit, invented facts.
+7. Assistant: short yes/no answers, e.g. "did <player> make the 0.1% cutoff" (compare in code).
+8. Guild M+ ranking: sum of Raider.IO scores of the top N players (5/10/20), for chosen guilds or
+   all by default. Open: guilds with fewer than N scored players.
