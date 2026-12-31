@@ -2,12 +2,13 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.integrations.raider_io import RaiderIoLiveBoss
 from app.integrations.warcraftlogs import Pull, Zone
 from app.modules.wow.constants import (
     FOREVER_RAID_TITLE_MAX_LENGTH,
@@ -120,6 +121,70 @@ async def save_pulls(session: AsyncSession, guild_id: int, pulls: Sequence[Pull]
         added += 1
     await session.flush()
     return added
+
+
+async def save_boss_progress(
+    session: AsyncSession, guild_id: int, bosses: Sequence[RaiderIoLiveBoss]
+) -> tuple[int, list[str]]:
+    """Store the bosses raider.io has a kill or pulls for.
+
+    Returns how many, and the names of the bosses that are not in our raids. A later answer
+    with less data never erases a kill or a pull count.
+    """
+    id_rows = await session.execute(select(ForeverBossWclId.wcl_id, ForeverBossWclId.boss_id))
+    by_id = {wcl_id: boss_id for wcl_id, boss_id in id_rows}
+    name_rows = await session.execute(select(ForeverBoss.name, ForeverBoss.id))
+    by_name = {name: boss_id for name, boss_id in name_rows}
+
+    stored = 0
+    unknown: list[str] = []
+    for found in bosses:
+        if not found.is_defeated and not found.pull_count:
+            continue
+        # The ids are the same as in the logs, except for some bosses (Onyxia).
+        boss_id = by_id.get(found.boss.wow_encounter_id) or by_name.get(found.boss.name)
+        if boss_id is None:
+            unknown.append(found.boss.name)
+            continue
+        killed_at = None
+        if found.is_defeated:
+            # The column is also the "killed" flag, so a kill without a date gets the sync time.
+            killed_at = found.pull_ended_at or datetime.now(UTC)
+        statement = insert(GuildBossProgress).values(
+            guild_id=guild_id,
+            boss_id=boss_id,
+            killed_at=killed_at,
+            pulls=found.pull_count or None,
+            best_percent=found.best_percent if found.pull_count else None,
+        )
+        table = GuildBossProgress.__table__.c
+        new = statement.excluded
+        await session.execute(
+            statement.on_conflict_do_update(
+                index_elements=[table.guild_id, table.boss_id],
+                set_={
+                    "killed_at": func.coalesce(table.killed_at, new.killed_at),
+                    "pulls": func.coalesce(new.pulls, table.pulls),
+                    "best_percent": func.least(table.best_percent, new.best_percent),
+                },
+            )
+        )
+        stored += 1
+    return stored, unknown
+
+
+async def list_fully_covered_guild_ids(session: AsyncSession) -> set[int]:
+    """Guilds for which raider.io has a kill and a pull count of every boss we know."""
+    total = await session.scalar(select(func.count()).select_from(ForeverBoss))
+    if not total:
+        return set()
+    statement = (
+        select(GuildBossProgress.guild_id)
+        .where(GuildBossProgress.killed_at.is_not(None), GuildBossProgress.pulls > 0)
+        .group_by(GuildBossProgress.guild_id)
+        .having(func.count() == total)
+    )
+    return set(await session.scalars(statement))
 
 
 async def save_rank(session: AsyncSession, guild_id: int, world_rank: int | None) -> None:

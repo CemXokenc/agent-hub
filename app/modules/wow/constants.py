@@ -114,6 +114,7 @@ RAIDER_IO_SITE_URL = "https://raider.io"
 
 # WoW Forever (forever.py). Guild realm = the raider.io ruleset slug.
 SYNC_KIND_FOREVER_RANKS = "forever_ranks"
+SYNC_KIND_FOREVER_BOSSES = "forever_bosses"
 SYNC_KIND_FOREVER_LOGS = "forever_logs"
 FOREVER_RAIDERIO_RAID = "tier-forever-1"  # raider.io keeps all Forever raids under one slug
 FOREVER_RANK_DIFFICULTY = "normal"

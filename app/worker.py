@@ -24,8 +24,7 @@ from app.modules.assistant.report import previous_week, write_report
 from app.modules.wow.forever import forget_watermarks
 from app.modules.wow.sync import (
     sync_characters,
-    sync_forever_logs,
-    sync_forever_ranks,
+    sync_forever,
     sync_raid_progress,
     sync_season_cutoffs,
     sync_tracked_guilds,
@@ -115,16 +114,16 @@ logger = logging.getLogger(__name__)
 
 
 async def sync_forever_job(ctx: Context) -> str:
-    async with make_client(RAIDER_IO_FOREVER_BASE_URL) as client:
-        ranks = await sync_forever_ranks(ctx[CTX_SESSIONS], client)
     secret = settings.wcl_client_secret.get_secret_value()
-    if not settings.wcl_client_id or not secret:
-        logger.warning("WCL_CLIENT_ID / WCL_CLIENT_SECRET are not set: no Forever logs")
-        return ranks.status
-    async with make_wcl_http() as http:
-        wcl = WarcraftLogsClient(http, settings.wcl_client_id, secret)
-        logs = await sync_forever_logs(ctx[CTX_SESSIONS], wcl)
-    return f"{ranks.status}, {logs.status}"
+    # One raider.io client, so that all its requests share one budget.
+    async with make_client(RAIDER_IO_FOREVER_BASE_URL) as client, make_wcl_http() as http:
+        wcl = None
+        if settings.wcl_client_id and secret:
+            wcl = WarcraftLogsClient(http, settings.wcl_client_id, secret)
+        else:
+            logger.warning("WCL_CLIENT_ID / WCL_CLIENT_SECRET are not set: no Forever logs")
+        runs = await sync_forever(ctx[CTX_SESSIONS], client, wcl)
+    return ", ".join(run.status for run in runs)
 
 
 async def reset_forever_logs_job(ctx: Context) -> str:

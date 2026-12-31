@@ -35,6 +35,7 @@ from app.integrations.raider_io import (
     fetch_character,
     fetch_guild,
     fetch_guild_raids,
+    fetch_live_raid_progress,
     fetch_raid_encounters,
     fetch_season_cutoffs,
 )
@@ -53,13 +54,21 @@ from app.modules.wow.constants import (
     OUTCOME_PRIVATE,
     SYNC_KIND_CHARACTERS,
     SYNC_KIND_CUTOFFS,
+    SYNC_KIND_FOREVER_BOSSES,
     SYNC_KIND_FOREVER_LOGS,
     SYNC_KIND_FOREVER_RANKS,
     SYNC_KIND_GUILDS,
     SYNC_KIND_RAID_HISTORY,
     SYNC_KIND_RAID_PROGRESS,
 )
-from app.modules.wow.forever import list_guilds_for_logs, save_pulls, save_rank, save_zones
+from app.modules.wow.forever import (
+    list_fully_covered_guild_ids,
+    list_guilds_for_logs,
+    save_boss_progress,
+    save_pulls,
+    save_rank,
+    save_zones,
+)
 from app.modules.wow.forever_list import ForeverEntry
 from app.modules.wow.game_versions import (
     DEFAULT_VERSION,
@@ -882,24 +891,98 @@ async def sync_forever_ranks(
     )
 
 
+async def sync_forever_bosses(
+    session_factory: async_sessionmaker[AsyncSession],
+    client: httpx.AsyncClient,
+    *,
+    max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES,
+) -> SyncRun:
+    """Kills and pulls per boss from raider.io Forever (`client` must point there).
+
+    One request per guild. The bosses must be stored already (`sync_forever_zones`).
+    """
+    async with session_factory() as session:
+        guilds = await list_tracked_guilds(session, game_versions=[GameVersion.FOREVER.value])
+        targets = [(g.id, f"{g.region}/{g.realm_slug}/{g.name}") for g in guilds]
+        identity = {g.id: (g.region, g.realm_slug, g.name) for g in guilds}
+
+    async def process(guild_id: int) -> str:
+        region, realm, name = identity[guild_id]
+        bosses = await fetch_live_raid_progress(
+            client,
+            raid=FOREVER_RAIDERIO_RAID,
+            difficulty=FOREVER_RANK_DIFFICULTY,
+            region=region,
+            realm=realm,
+            guild=name,
+        )
+        async with session_factory.begin() as session:
+            stored, unknown = await save_boss_progress(session, guild_id, bosses)
+        if unknown:
+            logger.warning("Unknown Forever bosses: %s", ", ".join(unknown))
+        return f"{stored} bosses"
+
+    return await _run_bulk(
+        session_factory,
+        kind=SYNC_KIND_FOREVER_BOSSES,
+        item="guild",
+        targets=targets,
+        process=process,
+        max_consecutive_failures=max_consecutive_failures,
+    )
+
+
+async def sync_forever_zones(
+    session_factory: async_sessionmaker[AsyncSession], wcl: WarcraftLogsClient
+) -> None:
+    """Add the new raids and bosses listed by Warcraft Logs."""
+    zones = await wcl.fetch_zones()
+    async with session_factory.begin() as session:
+        await save_zones(session, zones)
+
+
+async def sync_forever(
+    session_factory: async_sessionmaker[AsyncSession],
+    client: httpx.AsyncClient,
+    wcl: WarcraftLogsClient | None,
+) -> list[SyncRun]:
+    """The whole Forever sync: ranks, bosses of raider.io, then pulls of the logs.
+
+    `wcl` is None without its credentials. The logs are skipped when the raids cannot be read:
+    pulls of an unknown boss would be dropped and their reports marked as read.
+    """
+    runs = [await sync_forever_ranks(session_factory, client)]
+    if wcl is not None:
+        try:
+            await sync_forever_zones(session_factory, wcl)
+        except (WarcraftLogsError, ValidationError) as error:
+            logger.warning("No Forever logs, the raids cannot be read: %s", error)
+            wcl = None
+    runs.append(await sync_forever_bosses(session_factory, client))
+    if wcl is not None:
+        runs.append(await sync_forever_logs(session_factory, wcl))
+    return runs
+
+
 async def sync_forever_logs(
     session_factory: async_sessionmaker[AsyncSession],
     wcl: WarcraftLogsClient,
     *,
     max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES,
 ) -> SyncRun:
-    """Raids and boss pulls from Warcraft Logs, the longest unread guild first.
+    """Boss pulls from Warcraft Logs, the longest unread guild first.
 
-    Stops reading when the hourly points run low: the rest goes first next time.
+    Guilds that raider.io already covers in full are not read. Stops reading when the hourly
+    points run low: the rest goes first next time.
     """
-    zones = await wcl.fetch_zones()
-    async with session_factory.begin() as session:
-        await save_zones(session, zones)
     async with session_factory() as session:
+        covered = await list_fully_covered_guild_ids(session)
         guilds = await list_guilds_for_logs(session)
         targets = [(g.id, f"{g.region}/{g.realm_slug}/{g.name}") for g in guilds]
 
     async def process(guild_id: int) -> str:
+        if guild_id in covered:
+            return "skipped: raider.io has every boss"
         if wcl.points_left is not None and wcl.points_left < WCL_POINTS_RESERVE:
             return "skipped: the points of this hour are used up"
         started = datetime.now(UTC)

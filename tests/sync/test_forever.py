@@ -8,7 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.integrations.warcraftlogs import Encounter, Pull, WarcraftLogsClient, Zone
 from app.modules.wow.constants import FOREVER_RAIDERIO_RAID
-from app.modules.wow.forever import get_progress, save_pulls, save_rank, save_zones
+from app.modules.wow.forever import (
+    get_progress,
+    list_fully_covered_guild_ids,
+    save_pulls,
+    save_rank,
+    save_zones,
+)
 from app.modules.wow.forever_list import (
     ForeverEntry,
     merge_entries,
@@ -16,7 +22,13 @@ from app.modules.wow.forever_list import (
     parse_wowhub,
 )
 from app.modules.wow.models import ForeverBoss, ForeverRaid, Guild, GuildBossProgress
-from app.modules.wow.sync import import_forever_guilds, sync_forever_logs, sync_forever_ranks
+from app.modules.wow.sync import (
+    import_forever_guilds,
+    sync_forever,
+    sync_forever_bosses,
+    sync_forever_logs,
+    sync_forever_ranks,
+)
 
 START = datetime(2026, 12, 10, 18, tzinfo=UTC)
 ZONES = [
@@ -197,3 +209,120 @@ async def test_logs_are_read_until_the_points_run_low(
     assert run.items_failed == 0
     assert len(done) == read
     assert all(guild.wcl_synced_until for guild in done)
+
+
+# The shape of a real answer for ATB (2026-12-31), cut to what matters.
+def live_boss(encounter: int, name: str, pulls: int, defeated: bool) -> dict[str, object]:
+    return {
+        "boss": {"wowEncounterId": encounter, "name": name},
+        "bestPercent": 0 if defeated else 100 if not pulls else 40.5,
+        "pullCount": pulls,
+        "pullEndedAt": "2026-12-16T18:19:58.819Z" if pulls else None,
+        "isDefeated": 1 if defeated else False,
+    }
+
+
+def live_tracking(*bosses: dict[str, object]) -> httpx.MockTransport:
+    return httpx.MockTransport(lambda _: httpx.Response(200, json={"bosses": list(bosses)}))
+
+
+async def run_bosses(
+    session_factory: async_sessionmaker[AsyncSession], *bosses: dict[str, object]
+) -> None:
+    transport = live_tracking(*bosses)
+    async with httpx.AsyncClient(base_url="https://x", transport=transport) as http:
+        run = await sync_forever_bosses(session_factory, http)
+    assert run.items_failed == 0
+
+
+async def stored_bosses(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> dict[str, tuple[bool, int | None, float | None]]:
+    statement = select(ForeverBoss.name, GuildBossProgress).join(
+        GuildBossProgress, GuildBossProgress.boss_id == ForeverBoss.id
+    )
+    async with session_factory() as fresh:
+        return {
+            name: (row.killed_at is not None, row.pulls, row.best_percent)
+            for name, row in await fresh.execute(statement)
+        }
+
+
+async def test_bosses_are_matched_by_id_or_name(
+    session_factory: async_sessionmaker[AsyncSession], session: AsyncSession
+) -> None:
+    await save_zones(session, ZONES)
+    await add_guild(session, "ATB")
+
+    await run_bosses(
+        session_factory,
+        live_boss(1084, "Onyxia", 1, True),  # the logs know it as 251084
+        live_boss(3337, "Other spelling", 4, False),
+        live_boss(9999, "Unknown", 2, True),
+    )
+
+    assert await stored_bosses(session_factory) == {
+        "Onyxia": (True, 1, 0.0),
+        "A": (False, 4, 40.5),
+    }
+
+
+async def test_a_boss_without_data_is_not_stored(
+    session_factory: async_sessionmaker[AsyncSession], session: AsyncSession
+) -> None:
+    await save_zones(session, ZONES)
+    await add_guild(session, "ATB")
+
+    await run_bosses(session_factory, live_boss(3337, "A", 0, False))
+
+    assert await stored_bosses(session_factory) == {}
+
+
+async def test_a_poorer_answer_keeps_the_kill_and_the_pulls(
+    session_factory: async_sessionmaker[AsyncSession], session: AsyncSession
+) -> None:
+    await save_zones(session, ZONES)
+    await add_guild(session, "ATB")
+
+    await run_bosses(session_factory, live_boss(3337, "A", 6, True))
+    await run_bosses(session_factory, live_boss(3337, "A", 0, True))
+    await run_bosses(session_factory, live_boss(3337, "A", 2, False))
+
+    assert await stored_bosses(session_factory) == {"A": (True, 2, 0.0)}
+
+
+@pytest.mark.parametrize(("onyxia_pulls", "covered"), [(3, True), (0, False)])
+async def test_logs_are_skipped_only_with_every_kill_and_pull_count(
+    session_factory: async_sessionmaker[AsyncSession],
+    session: AsyncSession,
+    onyxia_pulls: int,
+    covered: bool,
+) -> None:
+    await save_zones(session, ZONES)
+    guild_id = await add_guild(session, "ATB")
+    await run_bosses(
+        session_factory,
+        live_boss(3337, "A", 6, True),
+        live_boss(1084, "Onyxia", onyxia_pulls, True),
+    )
+
+    assert (guild_id in await list_fully_covered_guild_ids(session)) is covered
+    async with httpx.AsyncClient(base_url="https://x", transport=warcraft_logs(1.0)) as http:
+        await sync_forever_logs(session_factory, WarcraftLogsClient(http, "id", "secret"))
+    async with session_factory() as fresh:
+        guild = await fresh.get_one(Guild, guild_id)
+    assert (guild.wcl_guild_id is None) is covered
+
+
+async def test_no_logs_when_the_raids_cannot_be_read(
+    session_factory: async_sessionmaker[AsyncSession], session: AsyncSession
+) -> None:
+    await add_guild(session, "ATB")
+    down = httpx.MockTransport(lambda _: httpx.Response(500))
+    async with (
+        httpx.AsyncClient(base_url="https://x", transport=live_tracking()) as http,
+        httpx.AsyncClient(base_url="https://x", transport=down) as wcl_http,
+    ):
+        runs = await sync_forever(session_factory, http, WarcraftLogsClient(wcl_http, "id", "s"))
+
+    assert [run.kind for run in runs] == ["forever_ranks", "forever_bosses"]
