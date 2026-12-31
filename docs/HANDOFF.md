@@ -935,11 +935,20 @@ have no logs). Raids: HS 13, BD 9, Ony 1. Guilds with a raider.io rank but not o
 BAPTA KOTIB, Molon Labe) are missing from the table until step 2. The table itself (the answer of
 `/forever/progress`) is not yet compared with raider.io.
 
-Step 2, raider.io per boss (next): `GET /live-tracking/guild/raid-progress?raid=tier-forever-1&
-difficulty=normal&region=&realm=<ruleset>&guild=` answers `bosses[]`, all 23: `boss.wowEncounterId`,
-`boss.name`, `isDefeated` (1 or false), `pullCount` (0 = no data, `bestPercent` is then 100),
-`bestPercent`, `pullStartedAt`, `pullEndedAt`. The ids equal the WCL ids of zones 3001-3003,
-except Onyxia: 1084 here, 251084 / 301084 in WCL. One request per guild.
+Step 2, raider.io per boss (BUILT 2026-12-31, not yet run against raider.io or in production):
+- `sync_forever_bosses`: `live-tracking/guild/raid-progress`, one request per guild, fills
+  `guild_boss_progress`. No migration, no new dependency or variable.
+- `sync_forever` (sync.py) is the whole run of the worker and the script: ranks, raids from WCL,
+  bosses, logs. One raider.io client for ranks and bosses. No logs when the raids cannot be read.
+- Bosses are matched by `wowEncounterId`, else by name (Onyxia: 1084, the logs have 251084).
+- Stored only with a kill or `pullCount > 0`. A later answer never erases a kill or a pull count.
+  `killed_at` = `pullEndedAt` of raider.io (the sync time without it); it is used as a flag only.
+- WCL is skipped for a guild only when raider.io has a kill AND pulls for every boss (agreed
+  refinement: with a kill but no pulls the logs may still give them).
+- Not verified: what `pullCount` counts for a killed boss (assumed: pulls up to the first kill;
+  the one sample, ATB's Onyxia, has 1 pull). raider.io showed only Onyxia for ATB, WCL 22 of 23.
+- Next: compare `/forever/progress` with raider.io after a production sync, then step 3: the
+  site switch and the bots option.
 
 ### Backlog: the new filters in the bots (not agreed; a separate chat)
 - Candidates: a character lookup in /rank (`name`), Cutting Edge and world rank in /guilds.
