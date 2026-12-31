@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     raider_io_max_requests: int = Field(default=190, ge=1)
     raider_io_window_seconds: float = Field(default=120.0, gt=0)
 
+    # Warcraft Logs API client (WoW Forever); empty = the logs are not read.
+    wcl_client_id: str = ""
+    wcl_client_secret: SecretStr = SecretStr("")
+
     # Background worker (app/worker.py).
     # An IP address, not "localhost": Windows tries IPv6 first, which outlasts arq's 1 s timeout.
     redis_url: str = "redis://127.0.0.1:6379/0"

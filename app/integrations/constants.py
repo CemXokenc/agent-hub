@@ -45,3 +45,16 @@ RETRY_STATUSES = frozenset(
 RETRY_DELAYS_SECONDS = (5, 20, 60)
 # Never wait longer than this for a server-provided Retry-After value.
 MAX_RETRY_AFTER_SECONDS = 120.0
+
+# WoW Forever has its own raider.io and Warcraft Logs hosts.
+RAIDER_IO_FOREVER_BASE_URL = "https://forever.raiderio.com/api/v1"
+WCL_BASE_URL = "https://forever.warcraftlogs.com"
+WCL_TOKEN_PATH = "/oauth/token"
+WCL_GRAPHQL_PATH = "/api/v2/client"
+# The hourly budget is in points (the API reports it); this only spaces the requests.
+WCL_MAX_REQUESTS = 60
+WCL_WINDOW_SECONDS = 60.0
+WCL_REPORTS_PER_PAGE = 25
+WCL_MAX_PAGES = 40
+# Stop reading reports when fewer points are left: one guild with 54 reports took 59.
+WCL_POINTS_RESERVE = 100

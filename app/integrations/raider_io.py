@@ -200,7 +200,7 @@ class _SeasonCutoffsResponse(BaseModel):
     cutoffs: _SeasonCutoffs
 
 
-def make_client() -> httpx.AsyncClient:
+def make_client(base_url: str = RAIDER_IO_BASE_URL) -> httpx.AsyncClient:
     """Create an HTTP client with a request budget and automatic retries.
 
     Reusing one client for many requests is faster (connection reuse). The limiter lives
@@ -211,7 +211,7 @@ def make_client() -> httpx.AsyncClient:
         limiter=RateLimiter(settings.raider_io_max_requests, settings.raider_io_window_seconds),
     )
     return httpx.AsyncClient(
-        base_url=RAIDER_IO_BASE_URL, timeout=REQUEST_TIMEOUT_SECONDS, transport=transport
+        base_url=base_url, timeout=REQUEST_TIMEOUT_SECONDS, transport=transport
     )
 
 
