@@ -877,7 +877,15 @@ Checked by the owner's requests (guild ATB, eu, pvp):
 - Public `raiding/raid-rankings` does not exist (404). The site calls
   `/api/guilds/raid-rankings?raid=&difficulty=&region=&realm=&guild=` (internal, per-boss ranks
   of ranked kills only).
-- OPEN: which request gives the page its per-raid progress (13/13) and per-raid ranks.
+- The guild page is behind a Cloudflare challenge: no HTML scraping.
+- DECIDED to try, checked 2026-12-31: world ranks from raider.io, raid progress from the Warcraft
+  Logs API v2 (client credentials; client made on forever.warcraftlogs.com; token and
+  `/api/v2/client` work on both www and forever). Guild ATB = WCL id 835637.
+- ATB kills from `reportData.reports(guildID).fights(killType: Kills)` match the raider.io page:
+  22 of 23 (21 raid ids equal raider.io `wowEncounterId`, Onyxia is 251084 in WCL, 1084 in
+  raider.io). The reports also hold dungeon bosses: count only the raid's encounter list.
+- Not checked: finding a WCL guild by name/ruleset (WCL slugs: pvp, normal, roleplay,
+  roleplay-pvp), API points per guild, pulls and best %.
 
 ### Backlog: the new filters in the bots (not agreed; a separate chat)
 - Candidates: a character lookup in /rank (`name`), Cutting Edge and world rank in /guilds.
