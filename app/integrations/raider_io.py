@@ -23,6 +23,7 @@ from app.integrations.constants import (
     GUILD_MEMBERS_FIELDS,
     GUILD_PROFILE_PATH,
     GUILD_RAID_FIELDS,
+    LIVE_RAID_PROGRESS_PATH,
     NOT_FOUND_MESSAGE,
     PRIVATE_PROFILE_MESSAGE,
     RAIDER_IO_BASE_URL,
@@ -166,6 +167,32 @@ class _Attempts(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     attempts: list[_Attempt] = Field(default_factory=list)
+
+
+class _LiveBossRef(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    wow_encounter_id: int = Field(alias="wowEncounterId")
+    name: str
+
+
+class RaiderIoLiveBoss(BaseModel):
+    """Live tracking of one boss: the kill and the pulls of a guild."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    boss: _LiveBossRef
+    is_defeated: bool = Field(alias="isDefeated")  # raider.io sends 1 or false
+    pull_count: int = Field(alias="pullCount", ge=0)  # 0: no data
+    # Without pulls raider.io says 100, which means nothing.
+    best_percent: float | None = Field(default=None, alias="bestPercent", ge=0, le=100)
+    pull_ended_at: AwareDatetime | None = Field(default=None, alias="pullEndedAt")
+
+
+class _LiveRaidProgress(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    bosses: list[RaiderIoLiveBoss]
 
 
 class _CutoffQuantile(BaseModel):
@@ -421,3 +448,31 @@ async def fetch_boss_attempts(
     except ValidationError as error:
         raise RaiderIoError("Unexpected response format from raider.io") from error
     return [attempt.overall_percent for attempt in attempts]
+
+
+async def fetch_live_raid_progress(
+    client: httpx.AsyncClient,
+    *,
+    raid: str,
+    difficulty: str,
+    region: str,
+    realm: str,
+    guild: str,
+) -> list[RaiderIoLiveBoss]:
+    """Every boss of a raid as live tracking sees it for a guild (one request)."""
+    payload = await _get_json(
+        client,
+        LIVE_RAID_PROGRESS_PATH,
+        {
+            "raid": raid,
+            "difficulty": difficulty,
+            "region": region,
+            "realm": realm,
+            "guild": guild,
+        },
+        not_found=GuildNotFoundError(f"Guild {guild!r} ({region}/{realm}) not found"),
+    )
+    try:
+        return _LiveRaidProgress.model_validate(payload).bosses
+    except ValidationError as error:
+        raise RaiderIoError("Unexpected response format from raider.io") from error

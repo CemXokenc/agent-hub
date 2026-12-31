@@ -18,6 +18,7 @@ GUILD_PROFILE_PATH = "/guilds/profile"
 CHARACTER_PROFILE_PATH = "/characters/profile"
 SEASON_CUTOFFS_PATH = "/mythic-plus/season-cutoffs"
 BOSS_ATTEMPTS_PATH = "/live-tracking/guild/boss-attempts"
+LIVE_RAID_PROGRESS_PATH = "/live-tracking/guild/raid-progress"
 
 # The `fields` of the profile endpoints: what raider.io adds to the answer.
 GUILD_MEMBERS_FIELDS = "members"
