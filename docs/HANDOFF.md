@@ -855,7 +855,7 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
 - A favourites list of characters per user (`/rank favorite`), shared by site, Telegram and
   Discord: needs one account over several identities. Its own design chat.
 
-### WoW Forever guilds (direction agreed 2026-12-30/31, detailed design NOT done, no code)
+### WoW Forever guilds (direction agreed 2026-12-30/31, version 1 rules agreed, no code)
 Today `forever` can only be stored and tracked (game_versions.py): no client is written yet.
 
 Owner's wishes:
@@ -886,6 +886,17 @@ Checked by the owner's requests (guild ATB, eu, pvp):
   raider.io). The reports also hold dungeon bosses: count only the raid's encounter list.
 - Not checked: finding a WCL guild by name/ruleset (WCL slugs: pvp, normal, roleplay,
   roleplay-pvp), API points per guild, pulls and best %.
+
+Agreed by the owner 2026-12-31:
+- Version 1: the guild list from wowhub (one-off, re-runnable script), name/ruleset/world rank
+  from raider.io, progress per raid (HS, BD, Ony) from both sources.
+- A boss is killed if EITHER raider.io (`live-tracking`, per boss) or WCL confirms it. Skip WCL
+  when raider.io already shows all 23. For ranks and other shared values raider.io wins.
+- Pulls: raider.io first, WCL only when raider.io has none (`pullCount` 0 = no data). WCL pulls
+  come from players' logs and may be incomplete. Not tested yet.
+- New secrets in `.env`: `WCL_CLIENT_ID`, `WCL_CLIENT_SECRET`. No new dependencies.
+- Next: check the WCL guild lookup by name and ruleset (rp = `roleplay`, pvp-rp =
+  `roleplay-pvp`) and the API points per guild, then design the tables and the sync.
 
 ### Backlog: the new filters in the bots (not agreed; a separate chat)
 - Candidates: a character lookup in /rank (`name`), Cutting Edge and world rank in /guilds.
