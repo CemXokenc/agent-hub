@@ -935,7 +935,7 @@ have no logs). Raids: HS 13, BD 9, Ony 1. Guilds with a raider.io rank but not o
 BAPTA KOTIB, Molon Labe) are missing from the table until step 2. The table itself (the answer of
 `/forever/progress`) is not yet compared with raider.io.
 
-Step 2, raider.io per boss (BUILT 2026-12-31, not yet run against raider.io or in production):
+Step 2, raider.io per boss (DONE, run by the owner on the VM, 2026-12-31):
 - `sync_forever_bosses`: `live-tracking/guild/raid-progress`, one request per guild, fills
   `guild_boss_progress`. No migration, no new dependency or variable.
 - `sync_forever` (sync.py) is the whole run of the worker and the script: ranks, raids from WCL,
@@ -947,8 +947,14 @@ Step 2, raider.io per boss (BUILT 2026-12-31, not yet run against raider.io or i
   refinement: with a kill but no pulls the logs may still give them).
 - Not verified: what `pullCount` counts for a killed boss (assumed: pulls up to the first kill;
   the one sample, ATB's Onyxia, has 1 pull). raider.io showed only Onyxia for ATB, WCL 22 of 23.
-- Next: compare `/forever/progress` with raider.io after a production sync, then step 3: the
-  site switch and the bots option.
+- Production run: ranks, bosses and logs `success`, 86/86; 883 of 1000 WCL points left. Molon Labe
+  (not on WCL) got 20 bosses, so it has data now.
+- Open: BAPTA KOTIB, O Carpe diem O, Third Divisiøn, Forever Green have a world rank but 0 bosses in
+  live-tracking and are not on WCL, so they are missing from the table. To check: whether
+  `guilds/profile?fields=raid_encounters:tier-forever-1:normal` lists their kills per boss on
+  Forever (NOT checked). `raid_progression` gives one count for all 23, not enough for the columns.
+- Not done: `/forever/progress` is not yet compared with raider.io. Then step 3: the site switch
+  and the bots option.
 
 ### Backlog: the new filters in the bots (not agreed; a separate chat)
 - Candidates: a character lookup in /rank (`name`), Cutting Edge and world rank in /guilds.
