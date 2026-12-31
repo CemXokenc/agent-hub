@@ -115,6 +115,8 @@ services:
     environment:
       <<: [*common-env, *db-env, *raider-env]
       REDIS_URL: redis://redis:6379/0
+      WCL_CLIENT_ID: ${WCL_CLIENT_ID:-}  # empty = no Forever logs
+      WCL_CLIENT_SECRET: ${WCL_CLIENT_SECRET:-}
     volumes:
       - reports:/app/reports  # weekly audit of the assistant (holds users' texts)
     depends_on:
