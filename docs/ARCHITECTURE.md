@@ -33,6 +33,7 @@ The bots send free text to `/bot/chat`: Telegram private chats; Discord DMs and 
 | /rank and /tournament queries | app/modules/wow/ranking.py, rank_filters.py (class/spec/role selection), specs.py |
 | Game week start (weekly reset per region) | app/modules/wow/weeks.py |
 | Raid progress | app/modules/wow/raid_progress.py, raids.py; history: backfill in sync.py, scripts/backfill_raid_history.py |
+| WoW Forever: tables and progress query; guild list parsing (pure) | app/modules/wow/forever.py, forever_list.py; app/integrations/warcraftlogs.py; scripts/import_forever.py + forever_guilds.txt, scripts/sync_forever.py |
 | UWF history (entered by hand) | app/modules/wow/uwf.py; the guild tables built from it (placements, medal table, statistics: pure, shared by the site and both bots) app/modules/wow/uwf_views.py |
 | Guild list of the /rank filter (pure: order by raid progress, one option per name) | app/modules/wow/guild_options.py |
 | Filters of the guild ranking: names, Cutting Edge, world rank (pure; used by the chat) | app/modules/wow/guild_filters.py |
@@ -104,6 +105,8 @@ Target level is 3NF (BCNF holds as well: the only determinants are `id` and the 
 - `uwf_kills.progress` ("9/9 M") is display text only, never filtered or sorted.
 - `guild_raid_progress.bosses_total` depends on `raid_slug` only: the raid reference lives in
   `raids.py`, a `raids` table would add a join for nothing.
+- `forever_*` tables: Forever raids and bosses ARE data in the database (a new raid must appear as a
+  column without code); counts and pull sums are computed by the query, never stored.
 - `sync_runs.details` (JSONB) is a diagnostic log, not domain data.
 Not added on purpose: a `realms` table (it would change the identity rule and the slug trigger) and
 `classes` / `specs` tables (the (class, spec) map lives in `specs.py`). Note: the meaning of

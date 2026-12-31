@@ -907,11 +907,24 @@ Forever table, agreed by the owner 2026-12-31 (replaces "same columns as retail"
   A killed boss without pull data: show the partial sum with `*` and explain `*` below the table.
 - Phone layout is not a priority (bots use embeds; the site may get horizontal scroll later).
 
-Forever tables, PROPOSED, not approved yet: `forever_raids` (name, position), `forever_bosses`
-(raid, name, raider.io id, WCL id), `guild_boss_progress` (guild, boss, killed_at, pulls,
-best_percent), `forever_ranks` (guild, raider.io slug, world rank), `guilds.wcl_guild_id`.
-Open: can new raids be read from WCL zones automatically (the zone list may hold duplicates).
-The WCL probe (`probe_wcl.py`, a throwaway file, not in the repo) is not run yet.
+Forever tables and sync (approved by the owner and BUILT 2026-12-31, step 1: no site, no bots):
+- Probe results: 1000 WCL points/hour; guild lookup 2 points; all reports of ATB (54) 59 points,
+  kills only or all pulls alike; 144 of 832 fights were logged twice. Lookup found guilds on `pvp`
+  and `normal`; nothing for Varta (roleplay), The Tirisfal Fair (roleplay-pvp), MOTAHKA (us).
+  Zones come in two id sets (3001-3003, 3004-3006) plus "Complete Raid" and "Dungeons".
+- Tables: `forever_raids`, `forever_bosses`, `forever_boss_wcl_ids`, `forever_pulls`,
+  `guild_boss_progress` (raider.io per boss, EMPTY until step 2), `forever_ranks`,
+  `guilds.wcl_guild_id`, `guilds.wcl_synced_until`. Raids are merged by zone name, bosses by name.
+- `GET /forever/progress`. Jobs: `sync_forever` at 02:50, 13:50, 18:50, 23:50; Sunday 12:45
+  forgets the watermarks (full re-read). Logs stop when under 100 points are left in the hour.
+- Guild list: `scripts/forever_guilds.txt` (owner's) + wowhub; a region not named is tried eu, us.
+- New variables `WCL_CLIENT_ID`, `WCL_CLIENT_SECRET`: add them to the VM's `.env` BEFORE the push.
+- After a deploy: `python -m scripts.import_forever --wowhub https://wowhub.com.ua/forever`, then
+  `python -m scripts.sync_forever` (repeat hourly until all guilds are read).
+- NOT verified on real services: the sync, the boss names of both zone sets being equal (the sync
+  script prints bosses per raid: expect HS 13, BD 9, Ony 1), rp / pvp-rp on raider.io, wowhub HTML.
+- Step 2: raider.io per boss (`live-tracking/guild/raid-progress`, needs a sample answer of ATB),
+  then the site switch and the bots option.
 
 ### Backlog: the new filters in the bots (not agreed; a separate chat)
 - Candidates: a character lookup in /rank (`name`), Cutting Edge and world rank in /guilds.
