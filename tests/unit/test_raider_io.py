@@ -8,6 +8,7 @@ from app.integrations.raider_io import (
     CharacterPrivateError,
     GuildNotFoundError,
     RaiderIoError,
+    RaiderIoGuildRaids,
     fetch_boss_attempts,
     fetch_character,
     fetch_guild,
@@ -319,6 +320,35 @@ async def test_fetch_guild_raids_failures(response: httpx.Response) -> None:
             await fetch_guild_raids(
                 client, region="eu", realm="hellscream", name="Grim", raids=["tier-mn-1"]
             )
+
+
+async def test_fetch_guild_raids_lists_kills_in_the_same_request() -> None:
+    seen: list[httpx.Request] = []
+    body: dict[str, object] = {"name": "Grim", "raid_progression": {}, "raid_rankings": {}}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=body)
+
+    async with make_client(httpx.MockTransport(handler)) as client:
+
+        async def fetch() -> RaiderIoGuildRaids:
+            return await fetch_guild_raids(
+                client,
+                region="eu",
+                realm="pvp",
+                name="Grim",
+                raids=["r"],
+                kills_of=("r", "normal"),
+            )
+
+        with pytest.raises(RaiderIoError):  # the field is missing from the answer
+            await fetch()
+        body["raid_encounters"] = [{"name": "A", "defeatedAt": "2026-12-27T23:22:52.000Z"}]
+        found = await fetch()
+
+    assert [kill.name for kill in found.raid_encounters or []] == ["A"]
+    assert seen[0].url.params["fields"].endswith(",raid_encounters:r:normal")
 
 
 async def test_fetch_boss_attempts_reads_one_percent_per_pull() -> None:

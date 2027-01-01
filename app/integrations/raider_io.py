@@ -134,6 +134,15 @@ class RaiderIoRaidRank(BaseModel):
     world: int | None = None  # 0 or None: not ranked
 
 
+class RaiderIoKill(BaseModel):
+    """A boss the guild has defeated, as the guild profile lists it."""
+
+    model_config = ConfigDict(extra="ignore", validate_by_name=True, validate_by_alias=True)
+
+    name: str
+    defeated_at: AwareDatetime | None = Field(default=None, alias="defeatedAt")
+
+
 class RaiderIoGuildRaids(BaseModel):
     """Raid progress and rankings of a guild, by raid slug (and by difficulty for rankings)."""
 
@@ -142,6 +151,7 @@ class RaiderIoGuildRaids(BaseModel):
     name: str
     raid_progression: dict[str, RaiderIoRaidProgress]
     raid_rankings: dict[str, dict[str, RaiderIoRaidRank]]
+    raid_encounters: list[RaiderIoKill] | None = None  # only when asked for
 
 
 class _Encounter(BaseModel):
@@ -367,10 +377,22 @@ async def fetch_season_cutoffs(
 
 
 async def fetch_guild_raids(
-    client: httpx.AsyncClient, *, region: str, realm: str, name: str, raids: Sequence[str]
+    client: httpx.AsyncClient,
+    *,
+    region: str,
+    realm: str,
+    name: str,
+    raids: Sequence[str],
+    kills_of: tuple[str, str] | None = None,
 ) -> RaiderIoGuildRaids:
-    """Fetch a guild profile with its progress and rankings in the given raids (one request)."""
+    """Fetch a guild profile with its progress and rankings in the given raids (one request).
+
+    `kills_of` is (raid, difficulty): the same request then also lists the bosses defeated there.
+    """
     slugs = ":".join(raids)
+    fields = [f"{field}:{slugs}" for field in GUILD_RAID_FIELDS]
+    if kills_of is not None:
+        fields.append(":".join((GUILD_ENCOUNTERS_FIELD, *kills_of)))
     payload = await _get_json(
         client,
         GUILD_PROFILE_PATH,
@@ -378,14 +400,18 @@ async def fetch_guild_raids(
             "region": region,
             "realm": realm,
             "name": name,
-            "fields": ",".join(f"{field}:{slugs}" for field in GUILD_RAID_FIELDS),
+            "fields": ",".join(fields),
         },
         not_found=GuildNotFoundError(f"Guild {name!r} ({region}/{realm}) not found"),
     )
     try:
-        return RaiderIoGuildRaids.model_validate(payload)
+        found = RaiderIoGuildRaids.model_validate(payload)
     except ValidationError as error:
         raise RaiderIoError("Unexpected response format from raider.io") from error
+    # raider.io silently drops a field it does not know, that must not read as "no kills".
+    if kills_of is not None and found.raid_encounters is None:
+        raise RaiderIoError("Unexpected response format from raider.io")
+    return found
 
 
 async def fetch_raid_encounters(
