@@ -960,8 +960,8 @@ Step 2, raider.io per boss (DONE, run by the owner on the VM, 2026-12-31):
   34 guilds in total; the sync showed no "Unknown Forever bosses".
 - Not done: `/forever/progress` is not yet compared with raider.io.
 
-Step 3, part 1: the site switch (BUILT 2027-01-01, waiting for the owner's check). The bots'
-version option is the next task.
+Step 3, part 1: the site switch (DONE, confirmed by the owner 2027-01-01). The bots' version
+option is the next task.
 - `Retail | Forever` above `/wow/guilds`. The links go to `/wow/guilds/version/{version}`, the ONLY
   place that writes the cookie `agent_hub_wow_version` (a year, HttpOnly, Lax, Secure with
   `SITE_HOST`): a polling tab of the other version cannot change the choice.
@@ -971,7 +971,8 @@ version option is the next task.
 - Not verified: a real browser; that forever.raiderio.com guild links open for names with spaces
   or diacritics.
 
-Step 3, part 2: the ranking (BUILT 2027-01-01, replaces the order and World rank column above).
+Step 3, part 2: the ranking (DONE, confirmed 2027-01-01; replaces the order and World rank column
+above). Columns BD | HS | Ony (migration c3a8f5d1e6b4).
 - ALL Forever guilds, also with 0 kills. Order (`forever.order_key`, approved): per raid BD (the main one, owner 2027-01-01), HS,
   Ony: more kills, then who reached that number first; then the name. No rank on the site.
 - Per-raid world ranks are NOT in the raider.io Forever API (only one for the tier). The website's
