@@ -1,0 +1,15 @@
+{% if pages > 1 %}
+<nav class="pager" aria-label="Pages">
+  {% if show_all %}
+  <span>All {{ count }} guilds</span>
+  <a href="{{ paged_url }}" hx-get="{{ paged_url }}" hx-push-url="true">Show by pages</a>
+  {% else %}
+  {% if first_url %}<a href="{{ first_url }}" hx-get="{{ first_url }}" hx-push-url="true">⇤ First</a>{% else %}<span class="muted">⇤ First</span>{% endif %}
+  {% if prev_url %}<a href="{{ prev_url }}" hx-get="{{ prev_url }}" hx-push-url="true">← Previous</a>{% else %}<span class="muted">← Previous</span>{% endif %}
+  <span>Page {{ page }} of {{ pages }}</span>
+  {% if next_url %}<a href="{{ next_url }}" hx-get="{{ next_url }}" hx-push-url="true">Next →</a>{% else %}<span class="muted">Next →</span>{% endif %}
+  {% if last_url %}<a href="{{ last_url }}" hx-get="{{ last_url }}" hx-push-url="true">Last ⇥</a>{% else %}<span class="muted">Last ⇥</span>{% endif %}
+  <a href="{{ all_url }}" hx-get="{{ all_url }}" hx-push-url="true">Show all</a>
+  {% endif %}
+</nav>
+{% endif %}

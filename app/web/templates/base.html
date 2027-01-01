@@ -41,7 +41,7 @@
     {% block content %}{% endblock %}
   </main>
   <footer>
-    <span>Data: <a href="https://raider.io">raider.io</a>, Ukrainian World First history</span>
+    <span>{% block data_sources %}Data: <a href="https://raider.io">raider.io</a>, Ukrainian World First history{% endblock %}</span>
     <span>
       {% for label, url in footer_links %}<a href="{{ url }}">{{ label }}</a>{% if not loop.last %} · {% endif %}{% endfor %}
     </span>

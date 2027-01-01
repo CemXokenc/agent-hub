@@ -23,6 +23,30 @@
 </div>
 {% endmacro %}
 
+{% macro forever_table(rows, raids) %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr><th class="num">#</th><th>Guild</th><th>Ruleset</th>
+          {% for raid in raids %}<th class="num" title="{{ raid.name }}">{{ raid.short_name }}</th>{% endfor %}
+          <th class="num">World rank</th><th class="num">Pulls</th></tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td class="num">{{ row.number }}</td>
+        <td><a class="raider-io" href="{{ row.url }}"><strong>{{ row.name }}</strong></a></td>
+        <td>{{ row.ruleset }} <span class="muted">{{ row.region }}</span></td>
+        {% for killed, bosses in row.kills %}<td class="num">{{ killed }}/{{ bosses }}</td>{% endfor %}
+        <td class="num">{{ row.world_rank if row.world_rank else "" }}</td>
+        <td class="num">{{ row.pulls if row.pulls else "" }}{% if row.pulls_incomplete %}*{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endmacro %}
+
 {% macro rank_table(entries, first_number, score_label) %}
 <div class="table-wrap">
   <table>

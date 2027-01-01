@@ -1,0 +1,6 @@
+{# Plain links, not htmx: the address behind them writes the cookie and redirects. #}
+<nav class="tabs" aria-label="Game version">
+  {% for label, current, url in versions %}
+  <a href="{{ url }}"{% if current %} aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>

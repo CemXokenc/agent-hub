@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Guilds · WoW Forever · {{ site_name }}{% endblock %}
+{% block data_sources %}Data: <a href="https://raider.io">raider.io</a>, <a href="https://www.warcraftlogs.com">Warcraft Logs</a>{% endblock %}
+{% from "wow/_tables.html" import forever_table %}
+{% block content %}
+<h1>Guilds</h1>
+{% include "wow/_versions.html" %}
+<div id="content" hx-target="#content" hx-select="#content" hx-swap="outerHTML" hx-push-url="true">
+  <form class="filters" method="get" action="/wow/guilds">
+    <input type="hidden" name="version" value="forever">
+    {% if show_all %}<input type="hidden" name="all" value="1">{% endif %}
+    <input type="search" name="q" value="{{ search }}" maxlength="100" placeholder="Search a guild"
+           aria-label="Search a guild" hx-get="/wow/guilds" hx-trigger="input changed delay:300ms, search"
+           hx-include="[name='version'], [name='all']" hx-target="#table" hx-select="#table">
+    <button type="submit">Search</button>
+  </form>
+
+  <div id="table" hx-get="{{ poll_url }}" hx-trigger="every {{ poll_seconds }}s" hx-target="this"
+       hx-select="#table" hx-swap="outerHTML" hx-push-url="false">
+    {% if rows %}
+    {{ forever_table(rows, raids) }}
+    {% elif search %}
+    <p class="empty">No guild matches “{{ search }}”.</p>
+    {% else %}
+    <p class="empty">No guild has killed a boss yet.</p>
+    {% endif %}
+
+    {% include "wow/_pager.html" %}
+    {% if rows | selectattr("pulls_incomplete") | list %}
+    <p class="note">* Some killed bosses have no pull data, so the real number of pulls is higher.</p>
+    {% endif %}
+    <p class="note">
+      {{ count }} {{ "guild" if count == 1 else "guilds" }}{% if search %} found{% endif %}
+      {% if total > shown_count %} · the first {{ shown_count }} of {{ total }} are loaded{% endif %}
+      {% if updated %} · Updated {{ updated }}{% endif %}
+    </p>
+  </div>
+</div>
+{% endblock %}

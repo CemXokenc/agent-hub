@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from starlette.datastructures import QueryParams
 
 from app.modules.wow.constants import GUILD_NAME_MAX_LENGTH
+from app.modules.wow.game_versions import DEFAULT_VERSION, GameVersion
 from app.modules.wow.rank_filters import SPEC_SEPARATOR, RankFilter, parse_rank_filter
 from app.modules.wow.specs import (
     CLASS_SPECS,
@@ -23,6 +24,7 @@ from app.web.constants import (
     TOURNAMENT_FORMATS,
     UWF_DEFAULT_VIEW,
     UWF_VIEWS,
+    VERSION_COOKIE,
 )
 
 
@@ -139,6 +141,14 @@ def parse_uwf_query(params: Mapping[str, str]) -> tuple[str, str | None, int | N
 def parse_guild_page(params: Mapping[str, str]) -> tuple[int, bool]:
     """(page, show_all) of /wow/guilds."""
     return parse_page(params), params.get("all") == "1"
+
+
+def parse_guild_version(params: Mapping[str, str], cookies: Mapping[str, str]) -> GameVersion:
+    """The game version of /wow/guilds: the address, else a retail link, else the cookie."""
+    asked = params.get("version")
+    if asked is None and "raid" not in params:  # only retail links carry a raid
+        asked = cookies.get(VERSION_COOKIE)
+    return GameVersion.FOREVER if asked == GameVersion.FOREVER.value else DEFAULT_VERSION
 
 
 def parse_guild_search(params: Mapping[str, str]) -> str:

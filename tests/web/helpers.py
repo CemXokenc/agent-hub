@@ -84,6 +84,28 @@ def progress(*entries: dict[str, Any], updated_at: str | None = "2026-12-17T11:4
     return {"raid": RAID, "total": len(entries), "updated_at": updated_at, "entries": list(entries)}
 
 
+def forever_entry(place: int, guild: str, **fields: Any) -> dict[str, Any]:
+    row = {
+        "place": place,
+        "guild": guild,
+        "region": "eu",
+        "ruleset": "pvp",
+        "kills": [13, 8],
+        "world_rank": 50,
+        "pulls": 120,
+        "pulls_incomplete": False,
+    }
+    return {**row, **fields}
+
+
+def forever_progress(*items: dict[str, Any]) -> dict[str, Any]:
+    raids = [
+        {"name": "Hyjal Summit", "short_name": "HS", "bosses": 13},
+        {"name": "Barrow Deeps", "short_name": "BD", "bosses": 9},
+    ]
+    return {"raids": raids, "total": len(items), "updated_at": None, "items": list(items)}
+
+
 def ranked(name: str, **fields: Any) -> dict[str, Any]:
     row = {
         "name": name,

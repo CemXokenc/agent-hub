@@ -7,6 +7,7 @@ from typing import Any, cast
 
 from app.clients.api import ApiClient
 from app.modules.wow.schemas import (
+    ForeverProgressRead,
     GuildRead,
     RaidProgressRead,
     RaidRead,
@@ -59,6 +60,11 @@ class CachedApi:
 
     async def raids(self) -> list[RaidRead]:
         return await self._cached(("raids",), self._api.raids)
+
+    async def forever_progress(self, *, limit: int) -> ForeverProgressRead:
+        return await self._cached(
+            ("forever_progress", limit), lambda: self._api.forever_progress(limit=limit)
+        )
 
     async def raid_progress(self, *, raid: str | None, limit: int) -> RaidProgressRead:
         return await self._cached(

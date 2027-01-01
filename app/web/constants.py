@@ -41,6 +41,12 @@ PAGE_DIGITS = 4  # a `page` longer than this is not a page number
 GUILDS_LIMIT = 200  # what the API gives at most; there are about a hundred tracked guilds
 GUILD_SEARCH_MAX_LENGTH = 100
 
+# The retail / forever switch of /wow/guilds.
+VERSION_COOKIE = "agent_hub_wow_version"
+VERSION_COOKIE_MAX_AGE = 365 * 24 * 60 * 60  # seconds
+VERSION_LABELS = (("retail", "Retail"), ("forever", "Forever"))
+RULESET_LABELS = {"pvp": "PvP", "normal": "PvE", "rp": "RP", "pvp-rp": "RP-PvP"}
+
 # /wow/rank
 RANK_PAGE_SIZE = RANKING_DEFAULT_LIMIT
 RANK_ROLE_LABELS = {"tank": "Tank", "healer": "Healer", "dps": "DPS"}

@@ -1,27 +1,29 @@
 """The pages of the WoW module. Every page is plain HTML that works without JavaScript; htmx only
 swaps the part of the page that changed (the server always answers with the whole page)."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from math import ceil
 from typing import Annotated, cast
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.clients.api import ApiError
-from app.modules.wow.game_versions import DEFAULT_VERSION
+from app.modules.wow.game_versions import DEFAULT_VERSION, GameVersion
 from app.modules.wow.guild_filters import is_cleared
 from app.modules.wow.guild_options import GuildOption, guild_options, progress_text
-from app.modules.wow.raider_io_links import guild_url
+from app.modules.wow.raider_io_links import forever_guild_url, guild_url
 from app.modules.wow.rank_filters import SPEC_SEPARATOR, RankFilter
 from app.modules.wow.schemas import RaidProgressEntryRead, RankingRead
 from app.modules.wow.specs import CLASS_NAMES, CLASS_SPECS
 from app.modules.wow.uwf_views import medal_table, statistics
 from app.web import uwf
 from app.web.cache import CachedApi
+from app.web.config import WebSettings
 from app.web.constants import (
     GUILDS_LIMIT,
     GUILDS_PAGE_SIZE,
@@ -30,10 +32,14 @@ from app.web.constants import (
     RANK_MAX_GUILDS,
     RANK_PAGE_SIZE,
     RANK_ROLE_LABELS,
+    RULESET_LABELS,
     TOURNAMENT_CATEGORY_LABELS,
     TOURNAMENT_FORMATS,
     TOURNAMENT_GUILD,
     UWF_VIEWS,
+    VERSION_COOKIE,
+    VERSION_COOKIE_MAX_AGE,
+    VERSION_LABELS,
 )
 from app.web.format import age_text
 from app.web.forms import (
@@ -41,6 +47,7 @@ from app.web.forms import (
     available_roles,
     parse_guild_page,
     parse_guild_search,
+    parse_guild_version,
     parse_rank_query,
     parse_tournament_query,
     parse_uwf_query,
@@ -99,9 +106,23 @@ def guild_row(number: int, entry: RaidProgressEntryRead) -> GuildRow:
     )
 
 
-def guilds_url(raid: str, *, search: str = "", page: int = 1, show_all: bool = False) -> str:
-    """The address of /wow/guilds with only the parameters that differ from the defaults."""
-    params = {"raid": raid}
+def guilds_url(
+    raid: str = "",
+    *,
+    version: GameVersion = DEFAULT_VERSION,
+    search: str = "",
+    page: int = 1,
+    show_all: bool = False,
+) -> str:
+    """The address of /wow/guilds with only the parameters that differ from the defaults.
+
+    A raid means retail, so a retail address with a raid does not name the version.
+    """
+    params: dict[str, str] = {}
+    if version is not DEFAULT_VERSION:
+        params["version"] = version.value
+    if raid:
+        params["raid"] = raid
     if search:
         params["q"] = search
     if show_all:
@@ -111,15 +132,77 @@ def guilds_url(raid: str, *, search: str = "", page: int = 1, show_all: bool = F
     return f"/wow/guilds?{urlencode(params)}"
 
 
+def _paginate[Row](
+    rows: list[Row], params: Mapping[str, str], url: Callable[..., str]
+) -> dict[str, object]:
+    """What the guild table and its pager need: the visible rows and the page links."""
+    page, show_all = parse_guild_page(params)
+    pages = max(ceil(len(rows) / GUILDS_PAGE_SIZE), 1)
+    if show_all:
+        page, visible = 1, rows
+    else:
+        page = min(page, pages)  # a page beyond the end is the last page
+        start = (page - 1) * GUILDS_PAGE_SIZE
+        visible = rows[start : start + GUILDS_PAGE_SIZE]
+    return {
+        "rows": visible,
+        "count": len(rows),  # after the search
+        "poll_seconds": GUILDS_POLL_SECONDS,
+        "poll_url": url(page=page, show_all=show_all),
+        "page": page,
+        "pages": pages,
+        "show_all": show_all,
+        "first_url": url(page=1) if page > 1 else None,
+        "prev_url": url(page=page - 1) if page > 1 else None,
+        "next_url": url(page=page + 1) if page < pages else None,
+        "last_url": url(page=pages) if page < pages else None,
+        "all_url": url(show_all=True) if pages > 1 and not show_all else None,
+        "paged_url": url(page=1) if show_all and pages > 1 else None,
+    }
+
+
+def _updated(updated_at: datetime | None) -> str | None:
+    return None if updated_at is None else age_text(updated_at, datetime.now(UTC))
+
+
+def _version_links(current: GameVersion) -> list[tuple[str, bool, str]]:
+    return [
+        (label, value == current.value, f"{router.prefix}/guilds/version/{value}")
+        for value, label in VERSION_LABELS
+    ]
+
+
 @router.get("")
 async def wow_home() -> RedirectResponse:
     """The WoW section has no page of its own yet (307: browsers must not remember it)."""
     return RedirectResponse(f"{router.prefix}/guilds")
 
 
+@router.get("/guilds/version/{version}")
+async def choose_version(request: Request, version: GameVersion) -> RedirectResponse:
+    """Remember the choice of the switch. Only this address writes the cookie, so the polling
+    of a tab that still shows the other version cannot change it."""
+    settings: WebSettings = request.app.state.settings
+    response = RedirectResponse(
+        f"{router.prefix}/guilds?version={version.value}", status_code=status.HTTP_303_SEE_OTHER
+    )
+    # Lax, not Strict: the choice must also work after a link from another site.
+    response.set_cookie(
+        VERSION_COOKIE,
+        version.value,
+        max_age=VERSION_COOKIE_MAX_AGE,
+        httponly=True,
+        samesite="lax",
+        secure=bool(settings.site_host),
+    )
+    return response
+
+
 @router.get("/guilds", response_class=HTMLResponse)
 async def guilds_page(request: Request, api: Api) -> HTMLResponse:
     params = request.query_params
+    if parse_guild_version(params, request.cookies) is GameVersion.FOREVER:
+        return await _forever_guilds(request, api)
     raids = await api.raids()
     slug = (params.get("raid") or "").strip() or None
     if slug is not None and slug not in {raid.slug for raid in raids}:
@@ -132,49 +215,76 @@ async def guilds_page(request: Request, api: Api) -> HTMLResponse:
         for number, entry in enumerate(progress.entries, start=1)
         if needle in entry.guild_name.casefold()
     ]
-    page, show_all = parse_guild_page(params)
-    pages = max(ceil(len(rows) / GUILDS_PAGE_SIZE), 1)
-    if show_all:
-        page, visible = 1, rows
-    else:
-        page = min(page, pages)  # a page beyond the end is the last page
-        start = (page - 1) * GUILDS_PAGE_SIZE
-        visible = rows[start : start + GUILDS_PAGE_SIZE]
     current = progress.raid.slug
-
-    def url(page_number: int, all_pages: bool = False) -> str:
-        return guilds_url(current, search=search, page=page_number, show_all=all_pages)
-
-    updated = None
-    if progress.updated_at is not None:
-        updated = age_text(progress.updated_at, datetime.now(UTC))
     return render(
         request,
         "wow/guilds.html",
         {
+            **_paginate(rows, params, partial(guilds_url, current, search=search)),
+            "versions": _version_links(GameVersion.RETAIL),
             # The newest raid first; the tabs keep the search but start from the first page.
             "tabs": [
                 (item.name, item.slug == current, guilds_url(item.slug, search=search))
                 for item in reversed(raids)
             ],
             "raid": progress.raid,
-            "rows": visible,
             "search": search,
-            "count": len(rows),  # after the search
             "total": progress.total,
             "shown_count": len(progress.entries),
-            "updated": updated,
-            "poll_seconds": GUILDS_POLL_SECONDS,
-            "poll_url": url(page, show_all),
-            "page": page,
-            "pages": pages,
-            "show_all": show_all,
-            "first_url": url(1) if page > 1 else None,
-            "prev_url": url(page - 1) if page > 1 else None,
-            "next_url": url(page + 1) if page < pages else None,
-            "last_url": url(pages) if page < pages else None,
-            "all_url": url(1, True) if pages > 1 and not show_all else None,
-            "paged_url": url(1) if show_all and pages > 1 else None,
+            "updated": _updated(progress.updated_at),
+        },
+    )
+
+
+@dataclass(frozen=True)
+class ForeverGuildRow:
+    number: int  # the place in the whole ranking, also while the list is filtered
+    name: str
+    url: str
+    ruleset: str
+    region: str
+    kills: list[tuple[int, int]]  # (killed, bosses) per raid
+    world_rank: int | None
+    pulls: int | None
+    pulls_incomplete: bool
+
+
+async def _forever_guilds(request: Request, api: CachedApi) -> HTMLResponse:
+    params = request.query_params
+    progress = await api.forever_progress(limit=GUILDS_LIMIT)
+    search = parse_guild_search(params)
+    needle = search.casefold()
+    rows = [
+        ForeverGuildRow(
+            number=entry.place,
+            name=entry.guild,
+            url=forever_guild_url(entry.region, entry.ruleset, entry.guild),
+            ruleset=RULESET_LABELS.get(entry.ruleset, entry.ruleset),
+            region=entry.region.upper(),
+            kills=[
+                (killed, raid.bosses)
+                for killed, raid in zip(entry.kills, progress.raids, strict=True)
+            ],
+            world_rank=entry.world_rank or None,
+            pulls=entry.pulls or None,
+            pulls_incomplete=entry.pulls_incomplete,
+        )
+        for entry in progress.items
+        if needle in entry.guild.casefold()
+    ]
+    url = partial(guilds_url, version=GameVersion.FOREVER, search=search)
+    pagination = _paginate(rows, params, url)
+    return render(
+        request,
+        "wow/forever_guilds.html",
+        {
+            **pagination,
+            "versions": _version_links(GameVersion.FOREVER),
+            "raids": progress.raids,
+            "search": search,
+            "total": progress.total,
+            "shown_count": len(progress.items),
+            "updated": _updated(progress.updated_at),
         },
     )
 
