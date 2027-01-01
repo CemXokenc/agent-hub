@@ -150,6 +150,7 @@ def raider_io(request: httpx.Request) -> httpx.Response:
             "name": params["name"].upper(),
             "raid_progression": {},
             "raid_rankings": {FOREVER_RAIDERIO_RAID: {"normal": rank}},
+            "raid_encounters": [],
         },
     )
 
@@ -167,6 +168,66 @@ async def test_import_finds_the_region_and_ranks_are_stored(
     assert result.stored == ["us/pvp/motahka"]
     assert result.not_found == ["pvp/Ghost"]
     assert (run.items_ok, run.items_failed) == (1, 0)
+
+
+def profile_with_kills(*names: str) -> httpx.MockTransport:
+    def answer(request: httpx.Request) -> httpx.Response:
+        if "live-tracking" in request.url.path:
+            return httpx.Response(200, json={"bosses": []})
+        kills = [{"name": name, "defeatedAt": "2026-12-27T23:22:52.000Z"} for name in names]
+        body = {
+            "name": "ATB",
+            "raid_progression": {},
+            "raid_rankings": {},
+            "raid_encounters": kills,
+        }
+        return httpx.Response(200, json=body)
+
+    return httpx.MockTransport(answer)
+
+
+async def test_a_kill_only_in_the_guild_profile_puts_the_guild_in_the_table(
+    session_factory: async_sessionmaker[AsyncSession], session: AsyncSession
+) -> None:
+    await add_guild(session, "ATB")
+    transport = profile_with_kills("A", "?")  # "?" is not a boss of our raids
+    async with httpx.AsyncClient(base_url="https://x", transport=transport) as http:
+        # Without stored raids there is nothing to match a kill to.
+        await sync_forever(session_factory, http, None)
+        assert (await get_progress(session, limit=10, offset=0)).rows == []
+        await save_zones(session, ZONES)
+        await session.commit()
+        await sync_forever(session_factory, http, None)
+
+    row = (await get_progress(session, limit=10, offset=0)).rows[0]
+    assert (row.kills, row.pulls, row.pulls_incomplete) == ([1, 0], 0, True)
+    assert await stored_bosses(session_factory) == {"A": (True, None, None)}
+
+
+async def test_the_first_run_already_stores_the_kills(
+    session_factory: async_sessionmaker[AsyncSession], session: AsyncSession
+) -> None:
+    await add_guild(session, "Ghost")  # not on Warcraft Logs
+    async with (
+        httpx.AsyncClient(base_url="https://x", transport=profile_with_kills("A")) as http,
+        httpx.AsyncClient(base_url="https://x", transport=warcraft_logs(1.0)) as wcl_http,
+    ):
+        await sync_forever(session_factory, http, WarcraftLogsClient(wcl_http, "id", "secret"))
+
+    assert await stored_bosses(session_factory) == {"A": (True, None, None)}
+
+
+async def test_a_kill_of_the_profile_keeps_the_pulls(
+    session_factory: async_sessionmaker[AsyncSession], session: AsyncSession
+) -> None:
+    await save_zones(session, ZONES)
+    await add_guild(session, "ATB")
+    await run_bosses(session_factory, live_boss(3337, "A", 6, False))
+
+    async with httpx.AsyncClient(base_url="https://x", transport=profile_with_kills("A")) as http:
+        await sync_forever_ranks(session_factory, http)
+
+    assert await stored_bosses(session_factory) == {"A": (True, 6, 40.5)}
 
 
 def warcraft_logs(spent: float) -> httpx.MockTransport:

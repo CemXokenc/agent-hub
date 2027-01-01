@@ -8,7 +8,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.integrations.raider_io import RaiderIoLiveBoss
+from app.integrations.raider_io import RaiderIoKill, RaiderIoLiveBoss
 from app.integrations.warcraftlogs import Pull, Zone
 from app.modules.wow.constants import (
     FOREVER_RAID_TITLE_MAX_LENGTH,
@@ -171,6 +171,38 @@ async def save_boss_progress(
         )
         stored += 1
     return stored, unknown
+
+
+async def save_kills(
+    session: AsyncSession, guild_id: int, kills: Sequence[RaiderIoKill]
+) -> list[str]:
+    """Store the kills the guild profile of raider.io lists: no pull counts there.
+
+    Returns the names of the bosses that are not in our raids. A stored kill and pulls stay.
+    """
+    rows = await session.execute(select(ForeverBoss.name, ForeverBoss.id))
+    by_name = {name: boss_id for name, boss_id in rows}
+
+    unknown: list[str] = []
+    for kill in kills:
+        boss_id = by_name.get(kill.name)
+        if boss_id is None:
+            unknown.append(kill.name)
+            continue
+        statement = insert(GuildBossProgress).values(
+            guild_id=guild_id,
+            boss_id=boss_id,
+            # The column is also the "killed" flag, so a kill without a date gets the sync time.
+            killed_at=kill.defeated_at or datetime.now(UTC),
+        )
+        table = GuildBossProgress.__table__.c
+        await session.execute(
+            statement.on_conflict_do_update(
+                index_elements=[table.guild_id, table.boss_id],
+                set_={"killed_at": func.coalesce(table.killed_at, statement.excluded.killed_at)},
+            )
+        )
+    return unknown
 
 
 async def list_fully_covered_guild_ids(session: AsyncSession) -> set[int]:

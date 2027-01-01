@@ -65,6 +65,7 @@ from app.modules.wow.forever import (
     list_fully_covered_guild_ids,
     list_guilds_for_logs,
     save_boss_progress,
+    save_kills,
     save_pulls,
     save_rank,
     save_zones,
@@ -863,7 +864,10 @@ async def sync_forever_ranks(
     *,
     max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES,
 ) -> SyncRun:
-    """World ranks from raider.io Forever (`client` must point there). One request per guild."""
+    """World ranks and ranked kills from raider.io Forever (`client` must point there).
+
+    One request per guild. The kills are stored only for stored bosses (`sync_forever_zones`).
+    """
     async with session_factory() as session:
         guilds = await list_tracked_guilds(session, game_versions=[GameVersion.FOREVER.value])
         targets = [(g.id, f"{g.region}/{g.realm_slug}/{g.name}") for g in guilds]
@@ -872,13 +876,21 @@ async def sync_forever_ranks(
     async def process(guild_id: int) -> str:
         region, realm, name = identity[guild_id]
         found = await fetch_guild_raids(
-            client, region=region, realm=realm, name=name, raids=[FOREVER_RAIDERIO_RAID]
+            client,
+            region=region,
+            realm=realm,
+            name=name,
+            raids=[FOREVER_RAIDERIO_RAID],
+            kills_of=(FOREVER_RAIDERIO_RAID, FOREVER_RANK_DIFFICULTY),
         )
         rankings = found.raid_rankings.get(FOREVER_RAIDERIO_RAID, {})
         ranking = rankings.get(FOREVER_RANK_DIFFICULTY)
         rank = (ranking.world or None) if ranking else None  # 0 = not ranked
         async with session_factory.begin() as session:
             await save_rank(session, guild_id, rank)
+            unknown = await save_kills(session, guild_id, found.raid_encounters or [])
+        if unknown:
+            logger.warning("Unknown Forever bosses: %s", ", ".join(unknown))
         return f"rank {rank}"
 
     return await _run_bulk(
@@ -946,19 +958,21 @@ async def sync_forever(
     client: httpx.AsyncClient,
     wcl: WarcraftLogsClient | None,
 ) -> list[SyncRun]:
-    """The whole Forever sync: ranks, bosses of raider.io, then pulls of the logs.
+    """The whole Forever sync: raids, then ranks and bosses of raider.io, then pulls of the logs.
 
     `wcl` is None without its credentials. The logs are skipped when the raids cannot be read:
     pulls of an unknown boss would be dropped and their reports marked as read.
     """
-    runs = [await sync_forever_ranks(session_factory, client)]
     if wcl is not None:
         try:
             await sync_forever_zones(session_factory, wcl)
         except (WarcraftLogsError, ValidationError) as error:
             logger.warning("No Forever logs, the raids cannot be read: %s", error)
             wcl = None
-    runs.append(await sync_forever_bosses(session_factory, client))
+    runs = [
+        await sync_forever_ranks(session_factory, client),
+        await sync_forever_bosses(session_factory, client),
+    ]
     if wcl is not None:
         runs.append(await sync_forever_logs(session_factory, wcl))
     return runs
