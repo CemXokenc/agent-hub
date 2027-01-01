@@ -104,7 +104,14 @@ def forever_progress(*items: dict[str, Any]) -> dict[str, Any]:
         {"name": "Hyjal Summit", "short_name": "HS", "bosses": 13},
         {"name": "Barrow Deeps", "short_name": "BD", "bosses": 9},
     ]
-    return {"raids": raids, "total": len(items), "updated_at": None, "items": list(items)}
+    return {
+        "tier": 1,
+        "tiers": [1],
+        "raids": raids,
+        "total": len(items),
+        "updated_at": None,
+        "items": list(items),
+    }
 
 
 def ranked(name: str, **fields: Any) -> dict[str, Any]:

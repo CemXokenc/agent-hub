@@ -117,7 +117,9 @@ FOREVER_RAIDER_IO_SITE_URL = "https://forever.raiderio.com"
 SYNC_KIND_FOREVER_RANKS = "forever_ranks"
 SYNC_KIND_FOREVER_BOSSES = "forever_bosses"
 SYNC_KIND_FOREVER_LOGS = "forever_logs"
-FOREVER_RAIDERIO_RAID = "tier-forever-1"  # raider.io keeps all Forever raids under one slug
+# A tier is what a season is on retail. raider.io keeps all raids of a tier under one slug.
+FOREVER_FIRST_TIER = 1
+FOREVER_FIRST_TIER_SLUG = "tier-forever-1"
 FOREVER_RANK_DIFFICULTY = "normal"
 FOREVER_REGIONS = ("eu", "us")  # tried in this order when a list does not name the region
 # raider.io ruleset slug -> Warcraft Logs server slug.
@@ -131,6 +133,8 @@ FOREVER_WCL_SERVERS = {
 FOREVER_SKIPPED_ZONES = ("Dungeons", "Complete Raid")
 # Column order and titles of the first raids; a new raid goes to the end, titled by its initials.
 FOREVER_RAID_TITLES = {"Barrow Deeps": "BD", "Hyjal Summit": "HS", "Onyxia": "Ony"}
+# The raids we know the tier of. Any other new raid waits for scripts/forever_tiers.py.
+FOREVER_RAID_TIERS = {name: FOREVER_FIRST_TIER for name in FOREVER_RAID_TITLES}
 # Two players log the same pull: the starts differ by less than this.
 FOREVER_SAME_PULL_SECONDS = 30
 # Reports are read again this far back: logs are uploaded late and grow during a raid.

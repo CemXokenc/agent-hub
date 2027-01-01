@@ -8,13 +8,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.integrations.warcraftlogs import Encounter, Pull, WarcraftLogsClient, Zone
-from app.modules.wow.constants import FOREVER_RAIDERIO_RAID
+from app.modules.wow.constants import FOREVER_FIRST_TIER_SLUG
 from app.modules.wow.forever import (
+    ForeverRaidNotFoundError,
     get_progress,
     list_fully_covered_guild_ids,
     save_pulls,
     save_rank,
     save_zones,
+    set_raid_tier,
+    set_tier_slug,
 )
 from app.modules.wow.forever_list import (
     ForeverEntry,
@@ -62,14 +65,86 @@ async def test_zones_with_one_name_are_one_raid(session: AsyncSession) -> None:
     assert len(list(await session.scalars(select(ForeverBoss)))) == 2
 
 
-async def test_a_new_raid_becomes_the_last_column(session: AsyncSession) -> None:
+NEW_RAID = Zone(id=3600, name="Black Temple", encounters=[Encounter(id=1, name="B")])
+
+
+async def test_a_new_raid_is_hidden_until_it_has_a_tier(session: AsyncSession) -> None:
     await save_zones(session, ZONES)
-    new = Zone(id=3600, name="Black Temple", encounters=[Encounter(id=1, name="B")])
-    await save_zones(session, [new, *ZONES])
+    await save_zones(session, [NEW_RAID, *ZONES])
 
-    progress = await get_progress(session, limit=10, offset=0)
+    before = await get_progress(session, limit=10, offset=0)
+    await set_raid_tier(session, "Black Temple", 1)
+    after = await get_progress(session, limit=10, offset=0)
 
-    assert [raid.short_name for raid in progress.raids] == ["HS", "Ony", "BT"]
+    assert [raid.short_name for raid in before.raids] == ["HS", "Ony"]
+    assert before.tiers == [1]
+    assert [raid.short_name for raid in after.raids] == ["HS", "Ony", "BT"]
+
+
+async def test_each_tier_has_its_own_kills_pulls_rank_and_cup(
+    session: AsyncSession, client: httpx.AsyncClient
+) -> None:
+    await save_zones(session, [*ZONES, NEW_RAID])
+    await set_raid_tier(session, "Black Temple", 2)
+    guild_id = await add_guild(session, "ATB")
+    await save_pulls(session, guild_id, [pull(3337, 0, True), pull(251084, 0, True), pull(1, 0)])
+    await save_rank(session, guild_id, FOREVER_FIRST_TIER_SLUG, 7)
+    await session.commit()
+
+    # Nobody has a kill in tier 2 yet, so tier 1 is still the default.
+    first = (await client.get("/forever/progress")).json()
+    second = (await client.get("/forever/progress", params={"tier": 2})).json()
+
+    assert (first["tier"], first["tiers"]) == (1, [1, 2])
+    item = first["items"][0]
+    assert (item["kills"], item["pulls"], item["world_rank"], item["cleared"]) == (
+        [1, 1],
+        2,
+        7,
+        True,
+    )
+    item = second["items"][0]
+    assert (item["kills"], item["pulls"], item["world_rank"], item["cleared"]) == (
+        [0],
+        1,
+        None,
+        False,
+    )
+
+    await save_pulls(session, guild_id, [pull(1, 600, True)])
+    await session.commit()
+
+    assert (await client.get("/forever/progress")).json()["tier"] == 2
+    assert (await client.get("/forever/progress", params={"tier": 3})).status_code == 404
+    assert (await client.get("/forever/progress", params={"tier": 0})).status_code == 422
+
+
+async def test_a_second_tier_is_asked_under_its_own_slug(
+    session_factory: async_sessionmaker[AsyncSession], session: AsyncSession
+) -> None:
+    await save_zones(session, [*ZONES, NEW_RAID])
+    await set_raid_tier(session, "Black Temple", 2)
+    await add_guild(session, "ATB")
+    asked: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.params["raid"])
+        return httpx.Response(200, json={"bosses": []})
+
+    async with httpx.AsyncClient(
+        base_url="https://x", transport=httpx.MockTransport(answer)
+    ) as http:
+        await sync_forever_bosses(session_factory, http)  # tier 2 has no slug yet
+        await set_tier_slug(session, 2, "tier-forever-2")
+        await session.commit()
+        await sync_forever_bosses(session_factory, http)
+
+    assert asked == ["tier-forever-1", "tier-forever-1", "tier-forever-2"]
+
+
+async def test_an_unknown_raid_cannot_get_a_tier(session: AsyncSession) -> None:
+    with pytest.raises(ForeverRaidNotFoundError):
+        await set_raid_tier(session, "Nowhere", 1)
 
 
 async def test_pulls_are_counted_once_and_up_to_the_first_kill(session: AsyncSession) -> None:
@@ -117,7 +192,7 @@ async def test_order_is_kills_then_time_and_keeps_guilds_without_kills(
     ):
         guild_id = await add_guild(session, name)
         await save_pulls(session, guild_id, [pull(3337, 0, kills > 0), pull(251084, 0, kills > 1)])
-        await save_rank(session, guild_id, rank)
+        await save_rank(session, guild_id, FOREVER_FIRST_TIER_SLUG, rank)
     await session.commit()
 
     body = (await client.get("/forever/progress")).json()
@@ -154,7 +229,7 @@ def raider_io(request: httpx.Request) -> httpx.Response:
         json={
             "name": params["name"].upper(),
             "raid_progression": {},
-            "raid_rankings": {FOREVER_RAIDERIO_RAID: {"normal": rank}},
+            "raid_rankings": {FOREVER_FIRST_TIER_SLUG: {"normal": rank}},
             "raid_encounters": [],
         },
     )

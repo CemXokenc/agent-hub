@@ -1,5 +1,6 @@
 """Database service of WoW Forever progress. No commits: the caller owns the transaction."""
 
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -11,9 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.integrations.raider_io import RaiderIoKill, RaiderIoLiveBoss
 from app.integrations.warcraftlogs import Pull, Zone
 from app.modules.wow.constants import (
+    FOREVER_FIRST_TIER,
+    FOREVER_FIRST_TIER_SLUG,
+    FOREVER_RAID_TIERS,
     FOREVER_RAID_TITLE_MAX_LENGTH,
     FOREVER_RAID_TITLES,
-    FOREVER_RAIDERIO_RAID,
     FOREVER_SAME_PULL_SECONDS,
     FOREVER_SKIPPED_ZONES,
 )
@@ -24,9 +27,20 @@ from app.modules.wow.models import (
     ForeverPull,
     ForeverRaid,
     ForeverRank,
+    ForeverTier,
     Guild,
     GuildBossProgress,
 )
+
+logger = logging.getLogger(__name__)
+
+
+class ForeverTierNotFoundError(Exception):
+    """No raid belongs to the asked tier."""
+
+
+class ForeverRaidNotFoundError(Exception):
+    """No stored raid has this name."""
 
 
 @dataclass(frozen=True)
@@ -45,11 +59,13 @@ class ProgressRow:
     world_rank: int | None
     pulls: int
     pulls_incomplete: bool  # a killed boss has no pull data, so `pulls` is too small
-    cleared: bool  # every boss of every raid we know is killed
+    cleared: bool  # every boss of every raid of the tier is killed
 
 
 @dataclass(frozen=True)
 class Progress:
+    tier: int | None  # the shown tier; None: no raid has a tier yet
+    tiers: list[int]  # every tier that has a raid
     raids: list[Raid]
     rows: list[ProgressRow]
     total: int
@@ -71,7 +87,7 @@ def order_key(
 
 
 def is_cleared(kills: Sequence[int], raids: Sequence[Raid]) -> bool:
-    """Every boss of every raid is killed. A new raid in the database takes the cup away."""
+    """Every boss of the given raids (one tier) is killed."""
     return bool(raids) and all(
         killed >= raid.bosses for killed, raid in zip(kills, raids, strict=True)
     )
@@ -80,6 +96,54 @@ def is_cleared(kills: Sequence[int], raids: Sequence[Raid]) -> bool:
 def _title(name: str) -> str:
     initials = "".join(word[0] for word in name.split()).upper()
     return FOREVER_RAID_TITLES.get(name, initials)[:FOREVER_RAID_TITLE_MAX_LENGTH]
+
+
+def default_tier(tiers: Sequence[int], killed_in: set[int]) -> int | None:
+    """The newest tier somebody has a kill in, so a tier published early is not shown first."""
+    if not tiers:
+        return None
+    return max((tier for tier in tiers if tier in killed_in), default=min(tiers))
+
+
+async def _add_tier(session: AsyncSession, number: int) -> None:
+    """Make sure the tier is stored; a stored one is not changed."""
+    slug = FOREVER_FIRST_TIER_SLUG if number == FOREVER_FIRST_TIER else None
+    await session.execute(
+        insert(ForeverTier).values(number=number, raiderio_slug=slug).on_conflict_do_nothing()
+    )
+
+
+async def list_tiers(session: AsyncSession) -> list[ForeverTier]:
+    return list(await session.scalars(select(ForeverTier).order_by(ForeverTier.number)))
+
+
+async def list_raids(session: AsyncSession) -> list[ForeverRaid]:
+    return list(await session.scalars(select(ForeverRaid).order_by(ForeverRaid.position)))
+
+
+async def list_tier_slugs(session: AsyncSession) -> list[str]:
+    """The raider.io slugs to ask for, the oldest tier first."""
+    tiers = await list_tiers(session)
+    if not tiers:  # no raid is stored yet: the first tier is still known
+        return [FOREVER_FIRST_TIER_SLUG]
+    return [tier.raiderio_slug for tier in tiers if tier.raiderio_slug]
+
+
+async def set_raid_tier(session: AsyncSession, name: str, tier: int | None) -> None:
+    raid = await session.scalar(select(ForeverRaid).where(ForeverRaid.name == name))
+    if raid is None:
+        raise ForeverRaidNotFoundError(f"No raid named {name!r}")
+    if tier is not None:
+        await _add_tier(session, tier)
+    raid.tier = tier
+    await session.flush()
+
+
+async def set_tier_slug(session: AsyncSession, number: int, slug: str | None) -> None:
+    await _add_tier(session, number)
+    tier = await session.get_one(ForeverTier, number)
+    tier.raiderio_slug = slug
+    await session.flush()
 
 
 async def save_zones(session: AsyncSession, zones: Sequence[Zone]) -> None:
@@ -96,7 +160,14 @@ async def save_zones(session: AsyncSession, zones: Sequence[Zone]) -> None:
         raid = raids.get(zone.name)
         if raid is None:
             position = max((r.position for r in raids.values()), default=0) + 1
-            raid = ForeverRaid(name=zone.name, short_name=_title(zone.name), position=position)
+            tier = FOREVER_RAID_TIERS.get(zone.name)
+            if tier is None:
+                logger.warning("New Forever raid without a tier: %s", zone.name)
+            else:
+                await _add_tier(session, tier)
+            raid = ForeverRaid(
+                name=zone.name, short_name=_title(zone.name), position=position, tier=tier
+            )
             session.add(raid)
             await session.flush()
             raids[zone.name] = raid
@@ -245,9 +316,11 @@ async def list_fully_covered_guild_ids(session: AsyncSession) -> set[int]:
     return set(await session.scalars(statement))
 
 
-async def save_rank(session: AsyncSession, guild_id: int, world_rank: int | None) -> None:
+async def save_rank(
+    session: AsyncSession, guild_id: int, slug: str, world_rank: int | None
+) -> None:
     statement = insert(ForeverRank).values(
-        guild_id=guild_id, raiderio_slug=FOREVER_RAIDERIO_RAID, world_rank=world_rank
+        guild_id=guild_id, raiderio_slug=slug, world_rank=world_rank
     )
     await session.execute(
         statement.on_conflict_do_update(
@@ -316,27 +389,43 @@ async def _boss_progress(
     return found
 
 
-async def get_progress(session: AsyncSession, *, limit: int, offset: int) -> Progress:
-    """Every Forever guild, ordered by `order_key`."""
+async def get_progress(
+    session: AsyncSession, *, limit: int, offset: int, tier: int | None = None
+) -> Progress:
+    """Every Forever guild in one tier, ordered by `order_key`.
+
+    Without `tier`: `default_tier`. Raises ForeverTierNotFoundError for a tier without raids.
+    """
     boss_rows = await session.execute(select(ForeverBoss.id, ForeverBoss.raid_id))
     raid_of = {boss_id: raid_id for boss_id, raid_id in boss_rows}
-    stored = await session.scalars(select(ForeverRaid).order_by(ForeverRaid.position))
+    stored = await list_raids(session)
+    tier_of = {raid.id: raid.tier for raid in stored}
+    tiers = sorted({raid.tier for raid in stored if raid.tier is not None})
+    progress = await _boss_progress(session)
+    if tier is None:
+        killed_in = {tier_of[raid_of[boss]] for (_, boss), (at, _) in progress.items() if at}
+        tier = default_tier(tiers, {t for t in killed_in if t is not None})
+    elif tier not in tiers:
+        raise ForeverTierNotFoundError(f"Unknown Forever tier: {tier}")
     raids = [
         Raid(r.id, r.name, r.short_name, sum(raid == r.id for raid in raid_of.values()))
         for r in stored
+        if tier is not None and r.tier == tier
     ]
+    shown = {raid.id for raid in raids}
 
     per_guild: dict[int, list[tuple[int, datetime | None, int]]] = {}
-    for (guild_id, boss_id), (killed_at, pulls) in (await _boss_progress(session)).items():
-        per_guild.setdefault(guild_id, []).append((raid_of[boss_id], killed_at, pulls))
+    for (guild_id, boss_id), (killed_at, pulls) in progress.items():
+        if raid_of[boss_id] in shown:
+            per_guild.setdefault(guild_id, []).append((raid_of[boss_id], killed_at, pulls))
 
     guilds = await session.scalars(
         select(Guild).where(Guild.game_version == GameVersion.FOREVER.value)
     )
     rank_rows = await session.execute(
-        select(ForeverRank.guild_id, ForeverRank.world_rank).where(
-            ForeverRank.raiderio_slug == FOREVER_RAIDERIO_RAID
-        )
+        select(ForeverRank.guild_id, ForeverRank.world_rank)
+        .join(ForeverTier, ForeverTier.raiderio_slug == ForeverRank.raiderio_slug)
+        .where(ForeverTier.number == tier)
     )
     ranks = {guild_id: rank for guild_id, rank in rank_rows}
     rows = []
@@ -357,4 +446,4 @@ async def get_progress(session: AsyncSession, *, limit: int, offset: int) -> Pro
         )
     rows.sort(key=lambda row: order_key(row.kills, row.reached, row.guild.name))
     updated_at = await session.scalar(select(func.max(ForeverRank.updated_at)))
-    return Progress(raids, rows[offset : offset + limit], len(rows), updated_at)
+    return Progress(tier, tiers, raids, rows[offset : offset + limit], len(rows), updated_at)

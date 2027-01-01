@@ -44,7 +44,7 @@ from app.integrations.warcraftlogs import WarcraftLogsClient, WarcraftLogsError
 from app.modules.wow.constants import (
     CHARACTERS_BATCH_LIMIT,
     ERROR_TEXT_LIMIT,
-    FOREVER_RAIDERIO_RAID,
+    FOREVER_FIRST_TIER_SLUG,
     FOREVER_RANK_DIFFICULTY,
     FOREVER_REGIONS,
     FOREVER_REPORTS_OVERLAP_HOURS,
@@ -65,6 +65,7 @@ from app.modules.wow.constants import (
 from app.modules.wow.forever import (
     list_fully_covered_guild_ids,
     list_guilds_for_logs,
+    list_tier_slugs,
     save_boss_progress,
     save_kills,
     save_pulls,
@@ -838,7 +839,7 @@ async def import_forever_guilds(
                         region=region,
                         realm=entry.ruleset,
                         name=entry.name,
-                        raids=[FOREVER_RAIDERIO_RAID],
+                        raids=[FOREVER_FIRST_TIER_SLUG],
                     )
                 except GuildNotFoundError:
                     continue
@@ -867,32 +868,37 @@ async def sync_forever_ranks(
 ) -> SyncRun:
     """World ranks and ranked kills from raider.io Forever (`client` must point there).
 
-    One request per guild. The kills are stored only for stored bosses (`sync_forever_zones`).
+    One request per guild and tier. The kills are stored only for stored bosses
+    (`sync_forever_zones`).
     """
     async with session_factory() as session:
         guilds = await list_tracked_guilds(session, game_versions=[GameVersion.FOREVER.value])
+        slugs = await list_tier_slugs(session)
         targets = [(g.id, f"{g.region}/{g.realm_slug}/{g.name}") for g in guilds]
         identity = {g.id: (g.region, g.realm_slug, g.name) for g in guilds}
 
     async def process(guild_id: int) -> str:
         region, realm, name = identity[guild_id]
-        found = await fetch_guild_raids(
-            client,
-            region=region,
-            realm=realm,
-            name=name,
-            raids=[FOREVER_RAIDERIO_RAID],
-            kills_of=(FOREVER_RAIDERIO_RAID, FOREVER_RANK_DIFFICULTY),
-        )
-        rankings = found.raid_rankings.get(FOREVER_RAIDERIO_RAID, {})
-        ranking = rankings.get(FOREVER_RANK_DIFFICULTY)
-        rank = (ranking.world or None) if ranking else None  # 0 = not ranked
-        async with session_factory.begin() as session:
-            await save_rank(session, guild_id, rank)
-            unknown = await save_kills(session, guild_id, found.raid_encounters or [])
-        if unknown:
-            logger.warning("Unknown Forever bosses: %s", ", ".join(unknown))
-        return f"rank {rank}"
+        ranks: list[int | None] = []
+        # One transaction per tier: a failing newer tier keeps what the older ones gave.
+        for slug in slugs:
+            found = await fetch_guild_raids(
+                client,
+                region=region,
+                realm=realm,
+                name=name,
+                raids=[slug],
+                kills_of=(slug, FOREVER_RANK_DIFFICULTY),
+            )
+            ranking = found.raid_rankings.get(slug, {}).get(FOREVER_RANK_DIFFICULTY)
+            rank = (ranking.world or None) if ranking else None  # 0 = not ranked
+            async with session_factory.begin() as session:
+                await save_rank(session, guild_id, slug, rank)
+                unknown = await save_kills(session, guild_id, found.raid_encounters or [])
+            if unknown:
+                logger.warning("Unknown Forever bosses: %s", ", ".join(unknown))
+            ranks.append(rank)
+        return f"ranks {ranks}"
 
     return await _run_bulk(
         session_factory,
@@ -912,39 +918,43 @@ async def sync_forever_bosses(
 ) -> SyncRun:
     """Kills and pulls per boss from raider.io Forever (`client` must point there).
 
-    One request per guild, a second one for the kill times when it has a kill. The bosses must
-    be stored already (`sync_forever_zones`).
+    One request per guild and tier, a second one for the kill times when it has a kill. The bosses
+    must be stored already (`sync_forever_zones`).
     """
     async with session_factory() as session:
         guilds = await list_tracked_guilds(session, game_versions=[GameVersion.FOREVER.value])
+        slugs = await list_tier_slugs(session)
         targets = [(g.id, f"{g.region}/{g.realm_slug}/{g.name}") for g in guilds]
         identity = {g.id: (g.region, g.realm_slug, g.name) for g in guilds}
 
     async def process(guild_id: int) -> str:
         region, realm, name = identity[guild_id]
-        bosses = await fetch_live_raid_progress(
-            client,
-            raid=FOREVER_RAIDERIO_RAID,
-            difficulty=FOREVER_RANK_DIFFICULTY,
-            region=region,
-            realm=realm,
-            guild=name,
-        )
-        kill_times: dict[int, datetime] = {}
-        if any(boss.is_defeated for boss in bosses):
-            kill_times = await fetch_first_kill_times(
+        total = 0
+        for slug in slugs:
+            bosses = await fetch_live_raid_progress(
                 client,
-                raid=FOREVER_RAIDERIO_RAID,
+                raid=slug,
                 difficulty=FOREVER_RANK_DIFFICULTY,
                 region=region,
                 realm=realm,
                 guild=name,
             )
-        async with session_factory.begin() as session:
-            stored, unknown = await save_boss_progress(session, guild_id, bosses, kill_times)
-        if unknown:
-            logger.warning("Unknown Forever bosses: %s", ", ".join(unknown))
-        return f"{stored} bosses"
+            kill_times: dict[int, datetime] = {}
+            if any(boss.is_defeated for boss in bosses):
+                kill_times = await fetch_first_kill_times(
+                    client,
+                    raid=slug,
+                    difficulty=FOREVER_RANK_DIFFICULTY,
+                    region=region,
+                    realm=realm,
+                    guild=name,
+                )
+            async with session_factory.begin() as session:
+                stored, unknown = await save_boss_progress(session, guild_id, bosses, kill_times)
+            if unknown:
+                logger.warning("Unknown Forever bosses: %s", ", ".join(unknown))
+            total += stored
+        return f"{total} bosses"
 
     return await _run_bulk(
         session_factory,

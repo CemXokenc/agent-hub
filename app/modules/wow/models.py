@@ -405,6 +405,16 @@ Index(
 _normalize_realm_slug_on_write(Base.metadata.tables[UwfKill.__tablename__])
 
 
+class ForeverTier(Base):
+    """A tier of WoW Forever raids. Without a raider.io slug it has no world ranks."""
+
+    __tablename__ = "forever_tiers"
+    __table_args__ = (CheckConstraint("number > 0", name="number_positive"),)
+
+    number: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    raiderio_slug: Mapped[str | None] = mapped_column(String(RAID_SLUG_MAX_LENGTH), unique=True)
+
+
 class ForeverRaid(Base):
     """A raid of WoW Forever: one column of the progress table. Filled from Warcraft Logs."""
 
@@ -414,6 +424,8 @@ class ForeverRaid(Base):
     name: Mapped[str] = mapped_column(String(FOREVER_RAID_NAME_MAX_LENGTH), unique=True)
     short_name: Mapped[str] = mapped_column(String(FOREVER_RAID_TITLE_MAX_LENGTH))
     position: Mapped[int]  # column order; may be edited by hand
+    # None: not assigned yet, the raid is not shown and does not count for the cup.
+    tier: Mapped[int | None] = mapped_column(ForeignKey("forever_tiers.number"))
 
 
 class ForeverBoss(Base):

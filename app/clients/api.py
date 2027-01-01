@@ -146,8 +146,9 @@ class ApiClient:
         except ValidationError as error:
             raise ApiError(f"Unexpected response format of {RAIDS_PATH}") from error
 
-    async def forever_progress(self, *, limit: int) -> ForeverProgressRead:
-        payload = await self._get(FOREVER_PROGRESS_PATH, {"limit": limit})
+    async def forever_progress(self, *, limit: int, tier: int | None = None) -> ForeverProgressRead:
+        params = {"limit": limit} if tier is None else {"limit": limit, "tier": tier}
+        payload = await self._get(FOREVER_PROGRESS_PATH, params)
         try:
             return _forever_progress.validate_python(payload)
         except ValidationError as error:

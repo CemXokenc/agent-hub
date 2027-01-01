@@ -343,6 +343,8 @@ class ForeverProgressEntryRead(BaseModel):
 
 
 class ForeverProgressRead(BaseModel):
+    tier: int | None  # the shown tier
+    tiers: list[int]  # every tier that can be asked for
     raids: list[ForeverRaidRead]
     total: int
     updated_at: datetime | None

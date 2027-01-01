@@ -13,7 +13,7 @@ from app.core.database import SessionLocal, engine
 from app.integrations.constants import RAIDER_IO_FOREVER_BASE_URL
 from app.integrations.raider_io import make_client
 from app.integrations.warcraftlogs import WarcraftLogsClient, make_wcl_http
-from app.modules.wow.forever import forget_watermarks, get_progress
+from app.modules.wow.forever import forget_watermarks, get_progress, list_raids
 from app.modules.wow.models import SyncRun
 from app.modules.wow.sync import sync_forever
 
@@ -46,9 +46,14 @@ async def main() -> None:
         else:
             print(f"WCL points left this hour: {wcl.points_left}")
         async with SessionLocal() as session:
-            progress = await get_progress(session, limit=1, offset=0)
-        for raid in progress.raids:
-            print(f"{raid.short_name} = {raid.name}: {raid.bosses} bosses")
+            tiers = (await get_progress(session, limit=1, offset=0)).tiers
+            for tier in tiers:
+                progress = await get_progress(session, limit=1, offset=0, tier=tier)
+                for raid in progress.raids:
+                    print(f"tier {tier}: {raid.short_name} = {raid.name}: {raid.bosses} bosses")
+            for raid_row in await list_raids(session):
+                if raid_row.tier is None:
+                    print(f"NO TIER (see scripts.forever_tiers): {raid_row.name}")
     finally:
         await engine.dispose()
 

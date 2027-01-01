@@ -20,6 +20,7 @@ from app.modules.wow import forever, raid_progress, ranking, service, uwf
 from app.modules.wow.constants import (
     API_MAX_LIMIT,
     DEFAULT_PAGE_SIZE,
+    FOREVER_FIRST_TIER,
     FOREVER_PROGRESS_DEFAULT_LIMIT,
     GUILD_NOT_FOUND_DETAIL,
     RAID_PROGRESS_DEFAULT_LIMIT,
@@ -356,10 +357,16 @@ async def forever_progress(
     db: DbSession,
     limit: Limit = FOREVER_PROGRESS_DEFAULT_LIMIT,
     offset: Offset = 0,
+    tier: Annotated[int | None, Query(ge=FOREVER_FIRST_TIER)] = None,
 ) -> ForeverProgressRead:
-    """WoW Forever guilds: bosses killed per raid, world rank and pulls."""
-    progress = await forever.get_progress(db, limit=limit, offset=offset)
+    """WoW Forever guilds in one tier: bosses killed per raid, world rank and pulls."""
+    try:
+        progress = await forever.get_progress(db, limit=limit, offset=offset, tier=tier)
+    except forever.ForeverTierNotFoundError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
     return ForeverProgressRead(
+        tier=progress.tier,
+        tiers=progress.tiers,
         raids=[ForeverRaidRead.model_validate(raid) for raid in progress.raids],
         total=progress.total,
         updated_at=progress.updated_at,
