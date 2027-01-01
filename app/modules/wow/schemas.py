@@ -339,6 +339,7 @@ class ForeverProgressEntryRead(BaseModel):
     world_rank: int | None
     pulls: int
     pulls_incomplete: bool  # show `*`: a killed boss has no pull data
+    cleared: bool  # every boss of every raid is killed: show the cup
 
 
 class ForeverProgressRead(BaseModel):

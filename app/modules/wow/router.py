@@ -373,6 +373,7 @@ async def forever_progress(
                 world_rank=row.world_rank,
                 pulls=row.pulls,
                 pulls_incomplete=row.pulls_incomplete,
+                cleared=row.cleared,
             )
             for place, row in enumerate(progress.rows, start=offset + 1)
         ],

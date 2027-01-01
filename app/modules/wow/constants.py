@@ -138,3 +138,5 @@ FOREVER_REPORTS_OVERLAP_HOURS = 36
 FOREVER_RAID_NAME_MAX_LENGTH = 100
 FOREVER_RAID_TITLE_MAX_LENGTH = 16
 FOREVER_PROGRESS_DEFAULT_LIMIT = 200
+# A raider.io ruleset slug -> how the site and the bots name it.
+FOREVER_RULESET_LABELS = {"pvp": "PvP", "normal": "PvE", "rp": "RP", "pvp-rp": "RP-PvP"}

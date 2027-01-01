@@ -125,6 +125,8 @@ async def test_order_is_kills_then_time_and_keeps_guilds_without_kills(
     assert [item["guild"] for item in body["items"]] == ["First", "Low", "Second", "Zero"]
     assert body["total"] == 4
     assert body["items"][0]["kills"] == [1, 1]
+    # Every boss of both raids: the cup. "Low" missed Onyxia.
+    assert [item["cleared"] for item in body["items"]][:2] == [True, False]
 
 
 def test_the_wowhub_page_is_read_and_merged() -> None:

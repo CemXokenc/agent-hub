@@ -45,6 +45,7 @@ class ProgressRow:
     world_rank: int | None
     pulls: int
     pulls_incomplete: bool  # a killed boss has no pull data, so `pulls` is too small
+    cleared: bool  # every boss of every raid we know is killed
 
 
 @dataclass(frozen=True)
@@ -67,6 +68,13 @@ def order_key(
         for killed, at in zip(kills, reached, strict=True)
     )
     return raids, name.lower()
+
+
+def is_cleared(kills: Sequence[int], raids: Sequence[Raid]) -> bool:
+    """Every boss of every raid is killed. A new raid in the database takes the cup away."""
+    return bool(raids) and all(
+        killed >= raid.bosses for killed, raid in zip(kills, raids, strict=True)
+    )
 
 
 def _title(name: str) -> str:
@@ -335,14 +343,16 @@ async def get_progress(session: AsyncSession, *, limit: int, offset: int) -> Pro
     for guild in guilds:
         bosses = per_guild.get(guild.id, [])
         times = [[at for raid, at, _ in bosses if raid == r.id and at] for r in raids]
+        kills = [len(of_raid) for of_raid in times]
         rows.append(
             ProgressRow(
                 guild=guild,
-                kills=[len(of_raid) for of_raid in times],
+                kills=kills,
                 reached=[max(of_raid, default=None) for of_raid in times],
                 world_rank=ranks.get(guild.id),
                 pulls=sum(pulls for _, _, pulls in bosses),
                 pulls_incomplete=any(at and not pulls for _, at, pulls in bosses),
+                cleared=is_cleared(kills, raids),
             )
         )
     rows.sort(key=lambda row: order_key(row.kills, row.reached, row.guild.name))
