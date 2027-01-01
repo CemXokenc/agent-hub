@@ -6,12 +6,19 @@
 <h1>Guilds</h1>
 {% include "wow/_versions.html" %}
 <div id="content" hx-target="#content" hx-select="#content" hx-swap="outerHTML" hx-push-url="true">
+  <nav class="tabs" aria-label="Tier">
+    {% for name, current, url in tabs %}
+    <a href="{{ url }}" hx-get="{{ url }}"{% if current %} aria-current="page"{% endif %}>{{ name }}</a>
+    {% endfor %}
+  </nav>
+
   <form class="filters" method="get" action="/wow/guilds">
     <input type="hidden" name="version" value="forever">
+    {% if tier %}<input type="hidden" name="tier" value="{{ tier }}">{% endif %}
     {% if show_all %}<input type="hidden" name="all" value="1">{% endif %}
     <input type="search" name="q" value="{{ search }}" maxlength="100" placeholder="Search a guild"
            aria-label="Search a guild" hx-get="/wow/guilds" hx-trigger="input changed delay:300ms, search"
-           hx-include="[name='version'], [name='all']" hx-target="#table" hx-select="#table">
+           hx-include="[name='version'], [name='tier'], [name='all']" hx-target="#table" hx-select="#table">
     <button type="submit">Search</button>
   </form>
 
@@ -32,7 +39,7 @@
     <p class="note">
       {{ count }} {{ "guild" if count == 1 else "guilds" }}{% if search %} found{% endif %}
       {% if total > shown_count %} · the first {{ shown_count }} of {{ total }} are loaded{% endif %}
-      {% if updated %} · Updated {{ updated }}{% endif %} · {{ top_marker }} every boss of every raid
+      {% if updated %} · Updated {{ updated }}{% endif %} · {{ top_marker }} every boss of the tier
     </p>
   </div>
 </div>

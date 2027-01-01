@@ -5,7 +5,8 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.wow import forever
-from app.modules.wow.models import ForeverBoss, ForeverRaid, Guild, GuildBossProgress
+from app.modules.wow.constants import FOREVER_FIRST_TIER_SLUG
+from app.modules.wow.models import ForeverBoss, ForeverRaid, ForeverTier, Guild, GuildBossProgress
 from app.web.constants import GUILDS_PAGE_SIZE, VERSION_COOKIE
 from tests.web.helpers import (
     RAID,
@@ -101,14 +102,16 @@ async def test_an_unknown_version_cannot_be_chosen() -> None:
 
 
 async def test_the_page_reads_the_real_api(session: AsyncSession, client: AsyncClient) -> None:
-    raid = ForeverRaid(name="Onyxia", short_name="Ony", position=1)
+    session.add(ForeverTier(number=1, raiderio_slug=FOREVER_FIRST_TIER_SLUG))
+    await session.flush()
+    raid = ForeverRaid(name="Onyxia", short_name="Ony", position=1, tier=1)
     guild = Guild(game_version="forever", region="eu", realm_slug="pvp", name="ATB")
     session.add_all([raid, guild])
     await session.flush()
     boss = ForeverBoss(raid_id=raid.id, name="Onyxia")
     session.add(boss)
     await session.flush()
-    await forever.save_rank(session, guild.id, 7)
+    await forever.save_rank(session, guild.id, FOREVER_FIRST_TIER_SLUG, 7)
     session.add(
         GuildBossProgress(guild_id=guild.id, boss_id=boss.id, killed_at=guild.created_at, pulls=3)
     )
@@ -130,3 +133,14 @@ async def test_a_full_clear_has_the_cup_before_the_name() -> None:
     table = page.split("<tbody>")[1].split("</tbody>")[0]
     assert table.count("🏆") == 1
     assert table.index("🏆") < table.index("Done") < table.index("Almost")
+
+
+async def test_the_tier_tabs_keep_the_search_and_the_chosen_tier() -> None:
+    body = {**forever_progress(forever_entry(1, "Alpha")), "tier": 1, "tiers": [1, 2]}
+    async with site_for(routes({"/forever/progress": body})) as site:
+        page = (await site.get("/wow/guilds?version=forever&tier=1&q=al")).text
+        default = (await site.get("/wow/guilds?version=forever&tier=abc")).text
+
+    assert "/wow/guilds?version=forever&amp;tier=2&amp;q=al" in page
+    assert '<input type="hidden" name="tier" value="1">' in page
+    assert 'name="tier" value=' not in default

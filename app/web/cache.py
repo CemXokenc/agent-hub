@@ -61,9 +61,10 @@ class CachedApi:
     async def raids(self) -> list[RaidRead]:
         return await self._cached(("raids",), self._api.raids)
 
-    async def forever_progress(self, *, limit: int) -> ForeverProgressRead:
+    async def forever_progress(self, *, limit: int, tier: int | None = None) -> ForeverProgressRead:
         return await self._cached(
-            ("forever_progress", limit), lambda: self._api.forever_progress(limit=limit)
+            ("forever_progress", limit, tier),
+            lambda: self._api.forever_progress(limit=limit, tier=tier),
         )
 
     async def raid_progress(self, *, raid: str | None, limit: int) -> RaidProgressRead:

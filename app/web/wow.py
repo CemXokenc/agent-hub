@@ -49,6 +49,7 @@ from app.web.forms import (
     parse_guild_search,
     parse_guild_version,
     parse_rank_query,
+    parse_tier,
     parse_tournament_query,
     parse_uwf_query,
 )
@@ -113,6 +114,7 @@ def guilds_url(
     search: str = "",
     page: int = 1,
     show_all: bool = False,
+    tier: int | None = None,
 ) -> str:
     """The address of /wow/guilds with only the parameters that differ from the defaults.
 
@@ -123,6 +125,8 @@ def guilds_url(
         params["version"] = version.value
     if raid:
         params["raid"] = raid
+    if tier is not None:
+        params["tier"] = str(tier)
     if search:
         params["q"] = search
     if show_all:
@@ -251,7 +255,8 @@ class ForeverGuildRow:
 
 async def _forever_guilds(request: Request, api: CachedApi) -> HTMLResponse:
     params = request.query_params
-    progress = await api.forever_progress(limit=GUILDS_LIMIT)
+    tier = parse_tier(params)  # None: the API picks the tier, and the address stays without it
+    progress = await api.forever_progress(limit=GUILDS_LIMIT, tier=tier)
     search = parse_guild_search(params)
     needle = search.casefold()
     rows = [
@@ -272,7 +277,7 @@ async def _forever_guilds(request: Request, api: CachedApi) -> HTMLResponse:
         for entry in progress.items
         if needle in entry.guild.casefold()
     ]
-    url = partial(guilds_url, version=GameVersion.FOREVER, search=search)
+    url = partial(guilds_url, version=GameVersion.FOREVER, search=search, tier=tier)
     pagination = _paginate(rows, params, url)
     return render(
         request,
@@ -281,6 +286,16 @@ async def _forever_guilds(request: Request, api: CachedApi) -> HTMLResponse:
             **pagination,
             "versions": _version_links(GameVersion.FOREVER),
             "raids": progress.raids,
+            # The newest tier first; the tabs keep the search but start from the first page.
+            "tabs": [
+                (
+                    f"Tier {number}",
+                    number == progress.tier,
+                    guilds_url(version=GameVersion.FOREVER, search=search, tier=number),
+                )
+                for number in reversed(progress.tiers)
+            ],
+            "tier": tier,
             "search": search,
             "total": progress.total,
             "shown_count": len(progress.items),

@@ -151,6 +151,13 @@ def parse_guild_version(params: Mapping[str, str], cookies: Mapping[str, str]) -
     return GameVersion.FOREVER if asked == GameVersion.FOREVER.value else DEFAULT_VERSION
 
 
+def parse_tier(params: Mapping[str, str]) -> int | None:
+    """The `tier` of the Forever table. A wrong value is the default tier."""
+    text = (params.get("tier") or "").strip()
+    tier = int(text) if text.isdecimal() and len(text) <= PAGE_DIGITS else 0
+    return tier or None
+
+
 def parse_guild_search(params: Mapping[str, str]) -> str:
     """The text of the search box on /wow/guilds, cut to a sane length."""
     return (params.get("q") or "").strip()[:GUILD_SEARCH_MAX_LENGTH]
