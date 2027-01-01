@@ -960,8 +960,7 @@ Step 2, raider.io per boss (DONE, run by the owner on the VM, 2026-12-31):
   34 guilds in total; the sync showed no "Unknown Forever bosses".
 - Not done: `/forever/progress` is not yet compared with raider.io.
 
-Step 3, part 1: the site switch (DONE, confirmed by the owner 2027-01-01). The bots' version
-option is the next task.
+Step 3, part 1: the site switch (DONE, confirmed by the owner 2027-01-01).
 - `Retail | Forever` above `/wow/guilds`. The links go to `/wow/guilds/version/{version}`, the ONLY
   place that writes the cookie `agent_hub_wow_version` (a year, HttpOnly, Lax, Secure with
   `SITE_HOST`): a polling tab of the other version cannot change the choice.
@@ -983,6 +982,20 @@ above). Columns BD | HS | Ony (migration c3a8f5d1e6b4).
 - The owner's list `scripts/forever_guilds.txt` is removed (the guilds are in the prod DB);
   `scripts.import_forever` needs `--wowhub`. Older notes about the list are history.
 - Not verified on real services: the raid-pulls sync and the order against raider.io's own.
+
+Step 3, part 2b: `version` in the bots' /guilds and the Forever cup (built 2027-01-01, not yet
+confirmed by the owner).
+- `/guilds version=retail|forever` (default retail). Forever: all guilds in the site's order, no
+  rank; `raid` with it is refused; Discord suggests no raids then. /rank, /uwf, /tournament and the
+  assistant stay retail.
+- Cup before the name (bots and site): every boss of EVERY Forever raid in the database is killed
+  (`forever.is_cleared`, API field `cleared`, not stored). A new raid from Warcraft Logs removes it
+  until the new bosses are killed. Retail on the site is unchanged.
+- Open risk for a new raid: raider.io is asked only for `tier-forever-1`; if the new raid gets
+  another slug, add it, or guilds without logs cannot get the cup back. A zone published by WCL
+  before the raid opens removes the cups early.
+- Ruleset labels moved to `modules/wow/constants.FOREVER_RULESET_LABELS`.
+- Not verified: real Discord and Telegram, a browser.
 
 ### Backlog: the new filters in the bots (not agreed; a separate chat)
 - Candidates: a character lookup in /rank (`name`), Cutting Edge and world rank in /guilds.
