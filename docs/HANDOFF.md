@@ -971,6 +971,18 @@ version option is the next task.
 - Not verified: a real browser; that forever.raiderio.com guild links open for names with spaces
   or diacritics.
 
+Step 3, part 2: the ranking (BUILT 2027-01-01, replaces the order and World rank column above).
+- ALL Forever guilds, also with 0 kills. Order (`forever.order_key`, approved): per raid HS, BD,
+  Ony: more kills, then who reached that number first; then the name. No rank on the site.
+- Per-raid world ranks are NOT in the raider.io Forever API (only one for the tier). The website's
+  `/api/guilds/raid-rankings` has them but Cloudflare blocks scripts: do not bypass it.
+- Bug fixed: `pullEndedAt` of raid-progress is the end of the FIRST pull, not the kill. Kill times
+  now come from `live-tracking/guild/raid-pulls` (a second request for a guild with kills).
+  Migration b7e1c4a9d2f3 clears the stored times: run `scripts.sync_forever` right after deploy.
+- The owner's list `scripts/forever_guilds.txt` is removed (the guilds are in the prod DB);
+  `scripts.import_forever` needs `--wowhub`. Older notes about the list are history.
+- Not verified on real services: the raid-pulls sync and the order against raider.io's own.
+
 ### Backlog: the new filters in the bots (not agreed; a separate chat)
 - Candidates: a character lookup in /rank (`name`), Cutting Edge and world rank in /guilds.
   "top N" is not needed there: the bots page through the lists.
