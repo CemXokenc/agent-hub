@@ -955,8 +955,9 @@ Step 2, raider.io per boss (DONE, run by the owner on the VM, 2026-12-31):
   `guild_boss_progress` without pulls, matched by boss name; no extra request, no migration).
   `sync_forever` reads the WCL raids BEFORE the ranks, so the first run can match the kills.
   It lists ranked kills only (ATB: 3 of 23, as `raid_progression`), so it only adds to the other
-  sources. Such a guild shows 0 pulls with `pulls_incomplete`. NOT checked: O Carpe diem O,
-  Third Divisiøn and Forever Green; the boss names on production (log "Unknown Forever bosses").
+  sources. Such a guild shows 0 pulls with `pulls_incomplete`. VERIFIED on production by the
+  owner (2027-01-01, image 9cf2527): all four guilds are in `/forever/progress` with one kill each,
+  34 guilds in total; the sync showed no "Unknown Forever bosses".
 - Not done: `/forever/progress` is not yet compared with raider.io. Then step 3: the site switch
   and the bots option.
 
