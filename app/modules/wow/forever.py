@@ -1,6 +1,6 @@
 """Database service of WoW Forever progress. No commits: the caller owns the transaction."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -41,6 +41,7 @@ class Raid:
 class ProgressRow:
     guild: Guild
     kills: list[int]  # per raid, in the order of the raids
+    reached: list[datetime | None]  # per raid: when that number of kills was reached
     world_rank: int | None
     pulls: int
     pulls_incomplete: bool  # a killed boss has no pull data, so `pulls` is too small
@@ -52,6 +53,20 @@ class Progress:
     rows: list[ProgressRow]
     total: int
     updated_at: datetime | None
+
+
+def order_key(
+    kills: Sequence[int], reached: Sequence[datetime | None], name: str
+) -> tuple[tuple[tuple[int, float], ...], str]:
+    """Raid by raid in the order of the columns: more kills, then who got them first.
+
+    The name settles a full tie.
+    """
+    raids = tuple(
+        (-killed, float("inf") if at is None else at.timestamp())
+        for killed, at in zip(kills, reached, strict=True)
+    )
+    return raids, name.lower()
 
 
 def _title(name: str) -> str:
@@ -124,7 +139,10 @@ async def save_pulls(session: AsyncSession, guild_id: int, pulls: Sequence[Pull]
 
 
 async def save_boss_progress(
-    session: AsyncSession, guild_id: int, bosses: Sequence[RaiderIoLiveBoss]
+    session: AsyncSession,
+    guild_id: int,
+    bosses: Sequence[RaiderIoLiveBoss],
+    kill_times: Mapping[int, datetime],
 ) -> tuple[int, list[str]]:
     """Store the bosses raider.io has a kill or pulls for.
 
@@ -149,7 +167,7 @@ async def save_boss_progress(
         killed_at = None
         if found.is_defeated:
             # The column is also the "killed" flag, so a kill without a date gets the sync time.
-            killed_at = found.pull_ended_at or datetime.now(UTC)
+            killed_at = kill_times.get(found.boss.wow_encounter_id) or datetime.now(UTC)
         statement = insert(GuildBossProgress).values(
             guild_id=guild_id,
             boss_id=boss_id,
@@ -246,8 +264,13 @@ async def list_guilds_for_logs(session: AsyncSession) -> list[Guild]:
     return list(await session.scalars(statement))
 
 
-async def _boss_progress(session: AsyncSession) -> dict[tuple[int, int], tuple[bool, int]]:
-    """(guild, boss) -> (killed, pulls up to the first kill); raider.io wins over the logs."""
+async def _boss_progress(
+    session: AsyncSession,
+) -> dict[tuple[int, int], tuple[datetime | None, int]]:
+    """(guild, boss) -> (first kill, pulls up to it).
+
+    The earliest known kill counts; for the pulls raider.io wins over the logs.
+    """
     first_kill = (
         select(
             ForeverPull.guild_id,
@@ -275,17 +298,18 @@ async def _boss_progress(session: AsyncSession) -> dict[tuple[int, int], tuple[b
         .group_by(ForeverPull.guild_id, ForeverPull.boss_id, first_kill.c.killed_at)
     )
     found = {
-        (guild_id, boss_id): (killed_at is not None, pulls)
+        (guild_id, boss_id): (killed_at, pulls)
         for guild_id, boss_id, killed_at, pulls in await session.execute(statement)
     }
     for row in await session.scalars(select(GuildBossProgress)):
-        killed, pulls = found.get((row.guild_id, row.boss_id), (False, 0))
-        found[row.guild_id, row.boss_id] = (killed or row.killed_at is not None, row.pulls or pulls)
+        logged, pulls = found.get((row.guild_id, row.boss_id), (None, 0))
+        known = [at for at in (logged, row.killed_at) if at is not None]
+        found[row.guild_id, row.boss_id] = (min(known, default=None), row.pulls or pulls)
     return found
 
 
 async def get_progress(session: AsyncSession, *, limit: int, offset: int) -> Progress:
-    """Guilds with at least one kill: most bosses first, then the world rank, then the name."""
+    """Every Forever guild, ordered by `order_key`."""
     boss_rows = await session.execute(select(ForeverBoss.id, ForeverBoss.raid_id))
     raid_of = {boss_id: raid_id for boss_id, raid_id in boss_rows}
     stored = await session.scalars(select(ForeverRaid).order_by(ForeverRaid.position))
@@ -294,14 +318,12 @@ async def get_progress(session: AsyncSession, *, limit: int, offset: int) -> Pro
         for r in stored
     ]
 
-    per_guild: dict[int, list[tuple[int, bool, int]]] = {}
-    for (guild_id, boss_id), (killed, pulls) in (await _boss_progress(session)).items():
-        per_guild.setdefault(guild_id, []).append((raid_of[boss_id], killed, pulls))
+    per_guild: dict[int, list[tuple[int, datetime | None, int]]] = {}
+    for (guild_id, boss_id), (killed_at, pulls) in (await _boss_progress(session)).items():
+        per_guild.setdefault(guild_id, []).append((raid_of[boss_id], killed_at, pulls))
 
     guilds = await session.scalars(
-        select(Guild).where(
-            Guild.game_version == GameVersion.FOREVER.value, Guild.id.in_(per_guild)
-        )
+        select(Guild).where(Guild.game_version == GameVersion.FOREVER.value)
     )
     rank_rows = await session.execute(
         select(ForeverRank.guild_id, ForeverRank.world_rank).where(
@@ -311,26 +333,18 @@ async def get_progress(session: AsyncSession, *, limit: int, offset: int) -> Pro
     ranks = {guild_id: rank for guild_id, rank in rank_rows}
     rows = []
     for guild in guilds:
-        bosses = per_guild[guild.id]
-        kills = [sum(killed for raid, killed, _ in bosses if raid == r.id) for r in raids]
-        if not any(kills):
-            continue
+        bosses = per_guild.get(guild.id, [])
+        times = [[at for raid, at, _ in bosses if raid == r.id and at] for r in raids]
         rows.append(
             ProgressRow(
                 guild=guild,
-                kills=kills,
+                kills=[len(of_raid) for of_raid in times],
+                reached=[max(of_raid, default=None) for of_raid in times],
                 world_rank=ranks.get(guild.id),
                 pulls=sum(pulls for _, _, pulls in bosses),
-                pulls_incomplete=any(killed and not pulls for _, killed, pulls in bosses),
+                pulls_incomplete=any(at and not pulls for _, at, pulls in bosses),
             )
         )
-    rows.sort(
-        key=lambda row: (
-            -sum(row.kills),
-            row.world_rank is None,
-            row.world_rank or 0,
-            row.guild.name.lower(),
-        )
-    )
+    rows.sort(key=lambda row: order_key(row.kills, row.reached, row.guild.name))
     updated_at = await session.scalar(select(func.max(ForeverRank.updated_at)))
     return Progress(raids, rows[offset : offset + limit], len(rows), updated_at)

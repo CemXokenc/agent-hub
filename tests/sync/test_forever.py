@@ -1,5 +1,6 @@
 import json
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import httpx
 import pytest
@@ -18,7 +19,6 @@ from app.modules.wow.forever import (
 from app.modules.wow.forever_list import (
     ForeverEntry,
     merge_entries,
-    parse_owner_list,
     parse_wowhub,
 )
 from app.modules.wow.models import ForeverBoss, ForeverRaid, Guild, GuildBossProgress
@@ -105,9 +105,16 @@ async def test_raider_io_wins_and_missing_pulls_are_marked(session: AsyncSession
     assert (row.kills, row.pulls, row.pulls_incomplete) == ([1, 1], 7, True)
 
 
-async def test_order_is_kills_then_rank(session: AsyncSession, client: httpx.AsyncClient) -> None:
+async def test_order_is_kills_then_time_and_keeps_guilds_without_kills(
+    session: AsyncSession, client: httpx.AsyncClient
+) -> None:
     await save_zones(session, ZONES)
-    for name, rank, kills in (("Low", None, 1), ("Second", 50, 1), ("First", 900, 2), ("No", 1, 0)):
+    for name, rank, kills in (
+        ("Low", None, 1),
+        ("Second", 50, 1),
+        ("First", 900, 2),
+        ("Zero", 1, 0),
+    ):
         guild_id = await add_guild(session, name)
         await save_pulls(session, guild_id, [pull(3337, 0, kills > 0), pull(251084, 0, kills > 1)])
         await save_rank(session, guild_id, rank)
@@ -115,28 +122,24 @@ async def test_order_is_kills_then_rank(session: AsyncSession, client: httpx.Asy
 
     body = (await client.get("/forever/progress")).json()
 
-    assert [item["guild"] for item in body["items"]] == ["First", "Second", "Low"]
-    assert body["total"] == 3
+    assert [item["guild"] for item in body["items"]] == ["First", "Low", "Second", "Zero"]
+    assert body["total"] == 4
     assert body["items"][0]["kills"] == [1, 1]
 
 
-def test_lists_are_read_and_merged() -> None:
-    owner = parse_owner_list("PvP - Will or Death (WOD)\n\nPvE - MOVA\nRP-PvP - Fair\n")
+def test_the_wowhub_page_is_read_and_merged() -> None:
     page = (
         '<a href="https://forever.raiderio.com/guilds/us/normal/mova">x</a>'
         '<a href="https://forever.raider.io/guilds/eu/pvp/Third%20Divisi%C3%B8n">y</a>'
+        '<a href="https://forever.raider.io/guilds/us/normal/MOVA">z</a>'
     )
 
-    merged = merge_entries(parse_wowhub(page), owner)
+    merged = merge_entries(parse_wowhub(page))
 
     assert [(e.region, e.ruleset, e.name) for e in merged] == [
         ("us", "normal", "mova"),
         ("eu", "pvp", "Third Divisiøn"),
-        (None, "pvp", "Will or Death"),
-        (None, "pvp-rp", "Fair"),
     ]
-    with pytest.raises(ValueError, match="Not a guild line"):
-        parse_owner_list("ATB")
 
 
 def raider_io(request: httpx.Request) -> httpx.Response:
@@ -194,7 +197,8 @@ async def test_a_kill_only_in_the_guild_profile_puts_the_guild_in_the_table(
     async with httpx.AsyncClient(base_url="https://x", transport=transport) as http:
         # Without stored raids there is nothing to match a kill to.
         await sync_forever(session_factory, http, None)
-        assert (await get_progress(session, limit=10, offset=0)).rows == []
+        row = (await get_progress(session, limit=10, offset=0)).rows[0]
+        assert row.kills == []
         await save_zones(session, ZONES)
         await session.commit()
         await sync_forever(session_factory, http, None)
@@ -283,8 +287,36 @@ def live_boss(encounter: int, name: str, pulls: int, defeated: bool) -> dict[str
     }
 
 
-def live_tracking(*bosses: dict[str, object]) -> httpx.MockTransport:
-    return httpx.MockTransport(lambda _: httpx.Response(200, json={"bosses": list(bosses)}))
+def live_tracking(
+    *bosses: dict[str, object], pulls: list[dict[str, Any]] | None = None
+) -> httpx.MockTransport:
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("raid-pulls"):
+            return httpx.Response(200, json={"pulls": pulls or []})
+        return httpx.Response(200, json={"bosses": list(bosses)})
+
+    return httpx.MockTransport(answer)
+
+
+async def test_the_kill_time_is_the_first_successful_pull(
+    session_factory: async_sessionmaker[AsyncSession], session: AsyncSession
+) -> None:
+    await save_zones(session, ZONES)
+    await add_guild(session, "ATB")
+    details = [
+        {"is_success": False, "pull_ended_at": "2026-12-12T22:03:37Z"},
+        {"is_success": True, "pull_ended_at": "2026-12-20T20:00:00Z"},
+        {"is_success": True, "pull_ended_at": "2026-12-17T20:09:45Z"},
+    ]
+    pulls = [{"encounter": {"wowEncounterId": 3337}, "details": details}]
+    transport = live_tracking(live_boss(3337, "A", 3, True), pulls=pulls)
+
+    async with httpx.AsyncClient(base_url="https://x", transport=transport) as http:
+        await sync_forever_bosses(session_factory, http)
+
+    async with session_factory() as fresh:
+        killed_at = await fresh.scalar(select(GuildBossProgress.killed_at))
+    assert killed_at == datetime(2026, 12, 17, 20, 9, 45, tzinfo=UTC)
 
 
 async def run_bosses(

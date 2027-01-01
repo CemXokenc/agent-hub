@@ -33,6 +33,7 @@ from app.integrations.raider_io import (
     RaiderIoGuildRaids,
     fetch_boss_attempts,
     fetch_character,
+    fetch_first_kill_times,
     fetch_guild,
     fetch_guild_raids,
     fetch_live_raid_progress,
@@ -911,7 +912,8 @@ async def sync_forever_bosses(
 ) -> SyncRun:
     """Kills and pulls per boss from raider.io Forever (`client` must point there).
 
-    One request per guild. The bosses must be stored already (`sync_forever_zones`).
+    One request per guild, a second one for the kill times when it has a kill. The bosses must
+    be stored already (`sync_forever_zones`).
     """
     async with session_factory() as session:
         guilds = await list_tracked_guilds(session, game_versions=[GameVersion.FOREVER.value])
@@ -928,8 +930,18 @@ async def sync_forever_bosses(
             realm=realm,
             guild=name,
         )
+        kill_times: dict[int, datetime] = {}
+        if any(boss.is_defeated for boss in bosses):
+            kill_times = await fetch_first_kill_times(
+                client,
+                raid=FOREVER_RAIDERIO_RAID,
+                difficulty=FOREVER_RANK_DIFFICULTY,
+                region=region,
+                realm=realm,
+                guild=name,
+            )
         async with session_factory.begin() as session:
-            stored, unknown = await save_boss_progress(session, guild_id, bosses)
+            stored, unknown = await save_boss_progress(session, guild_id, bosses, kill_times)
         if unknown:
             logger.warning("Unknown Forever bosses: %s", ", ".join(unknown))
         return f"{stored} bosses"

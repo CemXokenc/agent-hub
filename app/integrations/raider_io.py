@@ -24,6 +24,7 @@ from app.integrations.constants import (
     GUILD_PROFILE_PATH,
     GUILD_RAID_FIELDS,
     LIVE_RAID_PROGRESS_PATH,
+    LIVE_RAID_PULLS_PATH,
     NOT_FOUND_MESSAGE,
     PRIVATE_PROFILE_MESSAGE,
     RAIDER_IO_BASE_URL,
@@ -203,6 +204,32 @@ class _LiveRaidProgress(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     bosses: list[RaiderIoLiveBoss]
+
+
+class _PullDetail(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    is_success: bool
+    pull_ended_at: AwareDatetime | None = None
+
+
+class _PulledBoss(BaseModel):
+    model_config = ConfigDict(extra="ignore", validate_by_name=True, validate_by_alias=True)
+
+    wow_encounter_id: int = Field(alias="wowEncounterId")
+
+
+class _BossPulls(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    encounter: _PulledBoss
+    details: list[_PullDetail]
+
+
+class _RaidPulls(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    pulls: list[_BossPulls]
 
 
 class _CutoffQuantile(BaseModel):
@@ -502,3 +529,37 @@ async def fetch_live_raid_progress(
         return _LiveRaidProgress.model_validate(payload).bosses
     except ValidationError as error:
         raise RaiderIoError("Unexpected response format from raider.io") from error
+
+
+async def fetch_first_kill_times(
+    client: httpx.AsyncClient,
+    *,
+    raid: str,
+    difficulty: str,
+    region: str,
+    realm: str,
+    guild: str,
+) -> dict[int, datetime]:
+    """When each boss was first killed among the tracked pulls, by WoW encounter id."""
+    payload = await _get_json(
+        client,
+        LIVE_RAID_PULLS_PATH,
+        {
+            "raid": raid,
+            "difficulty": difficulty,
+            "region": region,
+            "realm": realm,
+            "guild": guild,
+        },
+        not_found=GuildNotFoundError(f"Guild {guild!r} ({region}/{realm}) not found"),
+    )
+    try:
+        bosses = _RaidPulls.model_validate(payload).pulls
+    except ValidationError as error:
+        raise RaiderIoError("Unexpected response format from raider.io") from error
+    found: dict[int, datetime] = {}
+    for boss in bosses:
+        kills = [p.pull_ended_at for p in boss.details if p.is_success and p.pull_ended_at]
+        if kills:
+            found[boss.encounter.wow_encounter_id] = min(kills)
+    return found

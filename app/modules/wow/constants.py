@@ -120,8 +120,6 @@ SYNC_KIND_FOREVER_LOGS = "forever_logs"
 FOREVER_RAIDERIO_RAID = "tier-forever-1"  # raider.io keeps all Forever raids under one slug
 FOREVER_RANK_DIFFICULTY = "normal"
 FOREVER_REGIONS = ("eu", "us")  # tried in this order when a list does not name the region
-# Label of the owner's guild list -> raider.io ruleset slug.
-FOREVER_RULESET_LABELS = {"pvp": "pvp", "pve": "normal", "rp": "rp", "rp-pvp": "pvp-rp"}
 # raider.io ruleset slug -> Warcraft Logs server slug.
 FOREVER_WCL_SERVERS = {
     "pvp": "pvp",
