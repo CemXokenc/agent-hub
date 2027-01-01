@@ -938,7 +938,7 @@ BAPTA KOTIB, Molon Labe) are missing from the table until step 2. The table itse
 Step 2, raider.io per boss (DONE, run by the owner on the VM, 2026-12-31):
 - `sync_forever_bosses`: `live-tracking/guild/raid-progress`, one request per guild, fills
   `guild_boss_progress`. No migration, no new dependency or variable.
-- `sync_forever` (sync.py) is the whole run of the worker and the script: raids from WCL, ranks,
+- `sync_forever` (sync.py) is the whole run of the worker and the script: ranks, raids from WCL,
   bosses, logs. One raider.io client for ranks and bosses. No logs when the raids cannot be read.
 - Bosses are matched by `wowEncounterId`, else by name (Onyxia: 1084, the logs have 251084).
 - Stored only with a kill or `pullCount > 0`. A later answer never erases a kill or a pull count.
@@ -949,70 +949,12 @@ Step 2, raider.io per boss (DONE, run by the owner on the VM, 2026-12-31):
   the one sample, ATB's Onyxia, has 1 pull). raider.io showed only Onyxia for ATB, WCL 22 of 23.
 - Production run: ranks, bosses and logs `success`, 86/86; 883 of 1000 WCL points left. Molon Labe
   (not on WCL) got 20 bosses, so it has data now.
-- Ranked kills of the guild profile (BUILT 2027-01-01): BAPTA KOTIB, O Carpe diem O,
-  Third Divisiøn, Forever Green had a world rank but 0 bosses in live-tracking and were not on WCL.
-  The ranks request now also asks `raid_encounters:tier-forever-1:normal` (`save_kills`, into
-  `guild_boss_progress` without pulls, matched by boss name; no extra request, no migration).
-  `sync_forever` reads the WCL raids BEFORE the ranks, so the first run can match the kills.
-  It lists ranked kills only (ATB: 3 of 23, as `raid_progression`), so it only adds to the other
-  sources. Such a guild shows 0 pulls with `pulls_incomplete`. VERIFIED on production by the
-  owner (2027-01-01, image 9cf2527): all four guilds are in `/forever/progress` with one kill each,
-  34 guilds in total; the sync showed no "Unknown Forever bosses".
-- Not done: `/forever/progress` is not yet compared with raider.io.
-
-Step 3, part 1: the site switch (DONE, confirmed by the owner 2027-01-01).
-- `Retail | Forever` above `/wow/guilds`. The links go to `/wow/guilds/version/{version}`, the ONLY
-  place that writes the cookie `agent_hub_wow_version` (a year, HttpOnly, Lax, Secure with
-  `SITE_HOST`): a polling tab of the other version cannot change the choice.
-- Version of a page: `?version=`, else retail when there is `?raid=` (old links), else the cookie.
-- Forever: one table (a column per raid from the API, `*` for missing pull data), rulesets shown as
-  PvP / PvE / RP / RP-PvP (approved) with the region; search and pages as retail. No API change.
-- Not verified: a real browser; that forever.raiderio.com guild links open for names with spaces
-  or diacritics.
-
-Step 3, part 2: the ranking (DONE, confirmed 2027-01-01; replaces the order and World rank column
-above). Columns BD | HS | Ony (migration c3a8f5d1e6b4).
-- ALL Forever guilds, also with 0 kills. Order (`forever.order_key`, approved): per raid BD (the main one, owner 2027-01-01), HS,
-  Ony: more kills, then who reached that number first; then the name. No rank on the site.
-- Per-raid world ranks are NOT in the raider.io Forever API (only one for the tier). The website's
-  `/api/guilds/raid-rankings` has them but Cloudflare blocks scripts: do not bypass it.
-- Bug fixed: `pullEndedAt` of raid-progress is the end of the FIRST pull, not the kill. Kill times
-  now come from `live-tracking/guild/raid-pulls` (a second request for a guild with kills).
-  Migration b7e1c4a9d2f3 clears the stored times: run `scripts.sync_forever` right after deploy.
-- The owner's list `scripts/forever_guilds.txt` is removed (the guilds are in the prod DB);
-  `scripts.import_forever` needs `--wowhub`. Older notes about the list are history.
-- Not verified on real services: the raid-pulls sync and the order against raider.io's own.
-
-Step 3, part 2b: `version` in the bots' /guilds and the Forever cup (DONE, confirmed working by
-the owner 2027-01-01).
-- `/guilds version=retail|forever` (default retail). Forever: all guilds in the site's order, no
-  rank; `raid` with it is refused; Discord suggests no raids then. /rank, /uwf, /tournament and the
-  assistant stay retail.
-- Cup before the name (bots and site): every boss of EVERY Forever raid in the database is killed
-  (`forever.is_cleared`, API field `cleared`, not stored). A new raid from Warcraft Logs removes it
-  until the new bosses are killed. Retail on the site is unchanged.
-- Open risk for a new raid: raider.io is asked only for `tier-forever-1`; if the new raid gets
-  another slug, add it, or guilds without logs cannot get the cup back. A zone published by WCL
-  before the raid opens removes the cups early.
-- Ruleset labels moved to `modules/wow/constants.FOREVER_RULESET_LABELS`.
-- Not verified: real Discord and Telegram, a browser.
-
-### WoW Forever tiers, like retail seasons (BUILT 2027-01-01, waiting for the owner's check)
-Replaces "one table, no tiers" and "every boss of every raid" above. Approved by the owner.
-- `forever_tiers` (number, `raiderio_slug` or NULL) and `forever_raids.tier` (NULL allowed).
-  Migration 7bd67ab95d48: tier 1 = `tier-forever-1` = BD, HS, Onyxia.
-- A NEW raid from Warcraft Logs has no tier: it is not shown and does not touch the cups until
-  `python -m scripts.forever_tiers set-raid "<name>" <tier>` (also `list`, `set-slug <tier> <slug>`).
-  This replaces "a new raid becomes a column by itself". Without a slug a tier has no world ranks.
-- Columns, pulls, order, world rank and cup are per tier. Default tier: the newest one with a kill.
-- No end date: a kill after the next tier starts still counts (owner agreed). Kill times are stored,
-  except raider.io kills without a date (they get the sync time). A closing date can come later.
-- `GET /forever/progress?tier=N` (404 unknown); the answer has `tier` and `tiers`. Site: tier tabs,
-  `?tier=`. Bots: `/guilds version=forever tier=N`. The assistant stays retail.
-- The sync asks raider.io once per guild for EVERY tier with a slug: requests grow with each tier.
-- Boss names are matched across all tiers: a later boss with the same name as an older one would
-  be mismatched when raider.io's id is unknown.
-- Not verified: raider.io's slug and rank for a tier 2, real Discord / Telegram, a browser.
+- Open: BAPTA KOTIB, O Carpe diem O, Third Divisiøn, Forever Green have a world rank but 0 bosses in
+  live-tracking and are not on WCL, so they are missing from the table. To check: whether
+  `guilds/profile?fields=raid_encounters:tier-forever-1:normal` lists their kills per boss on
+  Forever (NOT checked). `raid_progression` gives one count for all 23, not enough for the columns.
+- Not done: `/forever/progress` is not yet compared with raider.io. Then step 3: the site switch
+  and the bots option.
 
 ### Backlog: the new filters in the bots (not agreed; a separate chat)
 - Candidates: a character lookup in /rank (`name`), Cutting Edge and world rank in /guilds.
