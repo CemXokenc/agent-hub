@@ -972,7 +972,7 @@ version option is the next task.
   or diacritics.
 
 Step 3, part 2: the ranking (BUILT 2027-01-01, replaces the order and World rank column above).
-- ALL Forever guilds, also with 0 kills. Order (`forever.order_key`, approved): per raid HS, BD,
+- ALL Forever guilds, also with 0 kills. Order (`forever.order_key`, approved): per raid BD (the main one, owner 2027-01-01), HS,
   Ony: more kills, then who reached that number first; then the name. No rank on the site.
 - Per-raid world ranks are NOT in the raider.io Forever API (only one for the tier). The website's
   `/api/guilds/raid-rankings` has them but Cloudflare blocks scripts: do not bypass it.
