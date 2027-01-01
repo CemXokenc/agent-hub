@@ -958,8 +958,18 @@ Step 2, raider.io per boss (DONE, run by the owner on the VM, 2026-12-31):
   sources. Such a guild shows 0 pulls with `pulls_incomplete`. VERIFIED on production by the
   owner (2027-01-01, image 9cf2527): all four guilds are in `/forever/progress` with one kill each,
   34 guilds in total; the sync showed no "Unknown Forever bosses".
-- Not done: `/forever/progress` is not yet compared with raider.io. Then step 3: the site switch
-  and the bots option.
+- Not done: `/forever/progress` is not yet compared with raider.io.
+
+Step 3, part 1: the site switch (BUILT 2027-01-01, waiting for the owner's check). The bots'
+version option is the next task.
+- `Retail | Forever` above `/wow/guilds`. The links go to `/wow/guilds/version/{version}`, the ONLY
+  place that writes the cookie `agent_hub_wow_version` (a year, HttpOnly, Lax, Secure with
+  `SITE_HOST`): a polling tab of the other version cannot change the choice.
+- Version of a page: `?version=`, else retail when there is `?raid=` (old links), else the cookie.
+- Forever: one table (a column per raid from the API, `*` for missing pull data), rulesets shown as
+  PvP / PvE / RP / RP-PvP (approved) with the region; search and pages as retail. No API change.
+- Not verified: a real browser; that forever.raiderio.com guild links open for names with spaces
+  or diacritics.
 
 ### Backlog: the new filters in the bots (not agreed; a separate chat)
 - Candidates: a character lookup in /rank (`name`), Cutting Edge and world rank in /guilds.
