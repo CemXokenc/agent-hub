@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.clients.api import ApiError
+from app.modules.wow.constants import FOREVER_RULESET_LABELS
 from app.modules.wow.game_versions import DEFAULT_VERSION, GameVersion
 from app.modules.wow.guild_filters import is_cleared
 from app.modules.wow.guild_options import GuildOption, guild_options, progress_text
@@ -32,7 +33,6 @@ from app.web.constants import (
     RANK_MAX_GUILDS,
     RANK_PAGE_SIZE,
     RANK_ROLE_LABELS,
-    RULESET_LABELS,
     TOURNAMENT_CATEGORY_LABELS,
     TOURNAMENT_FORMATS,
     TOURNAMENT_GUILD,
@@ -246,6 +246,7 @@ class ForeverGuildRow:
     kills: list[tuple[int, int]]  # (killed, bosses) per raid
     pulls: int | None
     pulls_incomplete: bool
+    cleared: bool
 
 
 async def _forever_guilds(request: Request, api: CachedApi) -> HTMLResponse:
@@ -258,7 +259,7 @@ async def _forever_guilds(request: Request, api: CachedApi) -> HTMLResponse:
             number=entry.place,
             name=entry.guild,
             url=forever_guild_url(entry.region, entry.ruleset, entry.guild),
-            ruleset=RULESET_LABELS.get(entry.ruleset, entry.ruleset),
+            ruleset=FOREVER_RULESET_LABELS.get(entry.ruleset, entry.ruleset),
             region=entry.region.upper(),
             kills=[
                 (killed, raid.bosses)
@@ -266,6 +267,7 @@ async def _forever_guilds(request: Request, api: CachedApi) -> HTMLResponse:
             ],
             pulls=entry.pulls or None,
             pulls_incomplete=entry.pulls_incomplete,
+            cleared=entry.cleared,
         )
         for entry in progress.items
         if needle in entry.guild.casefold()

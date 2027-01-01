@@ -45,7 +45,6 @@ GUILD_SEARCH_MAX_LENGTH = 100
 VERSION_COOKIE = "agent_hub_wow_version"
 VERSION_COOKIE_MAX_AGE = 365 * 24 * 60 * 60  # seconds
 VERSION_LABELS = (("retail", "Retail"), ("forever", "Forever"))
-RULESET_LABELS = {"pvp": "PvP", "normal": "PvE", "rp": "RP", "pvp-rp": "RP-PvP"}
 
 # /wow/rank
 RANK_PAGE_SIZE = RANKING_DEFAULT_LIMIT

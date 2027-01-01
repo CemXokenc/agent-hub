@@ -118,3 +118,15 @@ async def test_the_page_reads_the_real_api(session: AsyncSession, client: AsyncC
         page = (await site.get("/wow/guilds?version=forever")).text
 
     assert "ATB" in page and "1/1" in page and "Ony</th>" in page
+
+
+async def test_a_full_clear_has_the_cup_before_the_name() -> None:
+    body = forever_progress(
+        forever_entry(1, "Done", kills=[13, 9], cleared=True), forever_entry(2, "Almost")
+    )
+    async with site_for(routes({"/forever/progress": body})) as site:
+        page = (await site.get("/wow/guilds?version=forever")).text
+
+    table = page.split("<tbody>")[1].split("</tbody>")[0]
+    assert table.count("🏆") == 1
+    assert table.index("🏆") < table.index("Done") < table.index("Almost")

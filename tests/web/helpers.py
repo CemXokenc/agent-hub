@@ -94,6 +94,7 @@ def forever_entry(place: int, guild: str, **fields: Any) -> dict[str, Any]:
         "world_rank": 50,
         "pulls": 120,
         "pulls_incomplete": False,
+        "cleared": False,
     }
     return {**row, **fields}
 

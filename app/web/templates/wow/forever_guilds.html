@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Guilds · WoW Forever · {{ site_name }}{% endblock %}
 {% block data_sources %}Data: <a href="https://raider.io">raider.io</a>, <a href="https://www.warcraftlogs.com">Warcraft Logs</a>{% endblock %}
-{% from "wow/_tables.html" import forever_table %}
+{% from "wow/_tables.html" import forever_table with context %}
 {% block content %}
 <h1>Guilds</h1>
 {% include "wow/_versions.html" %}
@@ -32,7 +32,7 @@
     <p class="note">
       {{ count }} {{ "guild" if count == 1 else "guilds" }}{% if search %} found{% endif %}
       {% if total > shown_count %} · the first {{ shown_count }} of {{ total }} are loaded{% endif %}
-      {% if updated %} · Updated {{ updated }}{% endif %}
+      {% if updated %} · Updated {{ updated }}{% endif %} · {{ top_marker }} every boss of every raid
     </p>
   </div>
 </div>

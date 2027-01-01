@@ -35,7 +35,7 @@
       {% for row in rows %}
       <tr>
         <td class="num">{{ row.number }}</td>
-        <td><a class="raider-io" href="{{ row.url }}"><strong>{{ row.name }}</strong></a></td>
+        <td>{% if row.cleared %}{{ top_marker }} {% endif %}<a class="raider-io" href="{{ row.url }}"><strong>{{ row.name }}</strong></a></td>
         <td>{{ row.ruleset }} <span class="muted">{{ row.region }}</span></td>
         {% for killed, bosses in row.kills %}<td class="num">{{ killed }}/{{ bosses }}</td>{% endfor %}
         <td class="num">{{ row.pulls if row.pulls else "" }}{% if row.pulls_incomplete %}*{% endif %}</td>
