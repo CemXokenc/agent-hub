@@ -14,6 +14,10 @@ from discord.utils import escape_markdown
 
 from app.bots.common.constants import (
     ALL_GUILDS_WORD,
+    FOREVER_GUILDS_TITLE,
+    FOREVER_INCOMPLETE_PULLS_NOTE,
+    FOREVER_NO_GUILDS,
+    FOREVER_NO_RAID_OPTION,
     POWERED_BY,
     SILVER_MARKER,
     TOP_MARKER,
@@ -24,6 +28,7 @@ from app.bots.common.helpers import (
     check_class_and_spec,
     cutoff_marker,
     cutoff_summary,
+    forever_details,
     medals_text,
     page_count,
     parse_guilds,
@@ -40,10 +45,12 @@ from app.bots.discord_bot.constants import (
 )
 from app.clients.api import ApiClient
 from app.modules.wow.constants import RANKING_DEFAULT_LIMIT, TOURNAMENT_MIN_SCORE
-from app.modules.wow.game_versions import DEFAULT_VERSION
-from app.modules.wow.raider_io_links import character_url, guild_url
+from app.modules.wow.game_versions import DEFAULT_VERSION, GameVersion
+from app.modules.wow.raider_io_links import character_url, forever_guild_url, guild_url
 from app.modules.wow.raids import LETTER_OF_DIFFICULTY, RaidDifficulty
 from app.modules.wow.schemas import (
+    ForeverProgressEntryRead,
+    ForeverRaidRead,
     RaidProgressEntryRead,
     RankedCharacterRead,
     RankingRead,
@@ -57,8 +64,10 @@ _LINKS = "\n".join(f"{label}: {url}" for label, url in project_links())
 HELP_TEXT = f"""**/guilds** - Raid progress ranking of our guilds: bosses, world rank, pulls, \
 best %. Refreshed every 20 minutes in the evening (20:00-03:00), the rest of the day you see \
 the last result.
-- `raid`: which raid (default: the current one)
-- {TOP_MARKER} marks the guilds that cleared the whole raid on mythic
+- `version`: `retail` (default) or `forever` (WoW Forever: one table for all raids)
+- `raid`: which raid, retail only (default: the current one)
+- {TOP_MARKER} marks the guilds that cleared the whole raid on mythic (Forever: every boss of
+  every raid)
 
 **/uwf** - Ukrainian World First: raid ranking history of Ukrainian guilds.
 - `view`: `results` (default), `champions` (a medal table: how many times a guild finished 1st, \
@@ -135,10 +144,42 @@ def paginate(lines: Sequence[str], *, header: str = "") -> list[str]:
     return [prefix + "\n".join(page) for page in pages]
 
 
+def forever_guild_line(entry: ForeverProgressEntryRead, raids: Sequence[ForeverRaidRead]) -> str:
+    url = forever_guild_url(entry.region, entry.ruleset, entry.guild)
+    marker = f"{TOP_MARKER} " if entry.cleared else ""
+    parts = [f"{entry.place}. {marker}**{link(entry.guild, url)}**"]
+    parts.extend(escape_markdown(part) for part in forever_details(entry, raids))
+    return ", ".join(parts)
+
+
+async def _forever_guilds_reply(api: ApiClient, *, limit: int, now: datetime | None) -> Reply:
+    progress = await api.forever_progress(limit=limit)
+    title = FOREVER_GUILDS_TITLE
+    if not progress.items:
+        return Reply(title, (FOREVER_NO_GUILDS,))
+    lines = [forever_guild_line(entry, progress.raids) for entry in progress.items]
+    footer = [f"Showing {len(lines)} of {progress.total}"] if progress.total > len(lines) else []
+    if progress.updated_at is not None:
+        footer.append(f"Updated {age_text(progress.updated_at, now or datetime.now(UTC))}")
+    if any(entry.pulls and entry.pulls_incomplete for entry in progress.items):
+        footer.append(FOREVER_INCOMPLETE_PULLS_NOTE)
+    summary = " · ".join(footer) or None
+    return Reply(title, tuple(paginate(lines)), summary)
+
+
 async def guilds_reply(
-    api: ApiClient, *, raid: str | None = None, limit: int, now: datetime | None = None
+    api: ApiClient,
+    *,
+    version: str = DEFAULT_VERSION.value,
+    raid: str | None = None,
+    limit: int,
+    now: datetime | None = None,
 ) -> Reply:
     """The raid progress ranking of our guilds (the data is refreshed by the worker)."""
+    if version == GameVersion.FOREVER.value:
+        if raid is not None:
+            return Reply(FOREVER_GUILDS_TITLE, (FOREVER_NO_RAID_OPTION,))
+        return await _forever_guilds_reply(api, limit=limit, now=now)
     result = await api.raid_progress(raid=raid, limit=limit)
     title = f"Guilds · {result.raid.name}"
     if not result.entries:

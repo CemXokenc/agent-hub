@@ -1,5 +1,6 @@
 """Small pure functions that every bot needs. No I/O, nothing platform-specific (no markup)."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -15,8 +16,18 @@ from app.bots.common.constants import (
     TELEGRAM_BOT_URL,
     TOP_MARKER,
 )
-from app.modules.wow.constants import BRONZE_MEDAL, GOLD_MEDAL, SILVER_MEDAL
-from app.modules.wow.schemas import RankedCharacterRead, RankingRead
+from app.modules.wow.constants import (
+    BRONZE_MEDAL,
+    FOREVER_RULESET_LABELS,
+    GOLD_MEDAL,
+    SILVER_MEDAL,
+)
+from app.modules.wow.schemas import (
+    ForeverProgressEntryRead,
+    ForeverRaidRead,
+    RankedCharacterRead,
+    RankingRead,
+)
 from app.modules.wow.specs import (
     CLASS_SPECS,
     UnknownClassError,
@@ -124,3 +135,17 @@ def _with_scores(label: str, cutoffs: dict[str, float]) -> str:
 def page_count(total: int, page_size: int) -> int:
     """How many pages a list of `total` rows takes; an empty list still has one."""
     return max((total + page_size - 1) // page_size, 1)
+
+
+def forever_details(entry: ForeverProgressEntryRead, raids: Sequence[ForeverRaidRead]) -> list[str]:
+    """What follows the name of a WoW Forever guild: plain text, not escaped."""
+    ruleset = FOREVER_RULESET_LABELS.get(entry.ruleset, entry.ruleset)
+    parts = [f"{ruleset} {entry.region.upper()}"]
+    parts.extend(
+        f"{raid.short_name} {killed}/{raid.bosses}"
+        for killed, raid in zip(entry.kills, raids, strict=True)
+    )
+    if entry.pulls:
+        mark = "*" if entry.pulls_incomplete else ""
+        parts.append(f"{entry.pulls}{mark} pulls")
+    return parts

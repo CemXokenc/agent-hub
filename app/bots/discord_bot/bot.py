@@ -47,7 +47,7 @@ from app.clients.orchestrator import OrchestratorClient
 from app.modules.wow.constants import (
     UWF_MAX_SEASON,
 )
-from app.modules.wow.game_versions import DEFAULT_VERSION
+from app.modules.wow.game_versions import DEFAULT_VERSION, GameVersion
 from app.modules.wow.specs import CLASS_NAMES, CLASS_SPECS
 
 logger = logging.getLogger(__name__)
@@ -190,18 +190,29 @@ def _register_commands(tree: app_commands.CommandTree, api: ApiClient, help_text
 
     @tree.command(name="guilds", description="Raid progress ranking of our guilds")
     @app_commands.describe(
-        raid="Which raid (default: the current one)",
+        version="Retail (default) or WoW Forever",
+        raid="Which raid, retail only (default: the current one)",
+    )
+    @app_commands.choices(
+        version=[
+            app_commands.Choice(name="Retail", value=GameVersion.RETAIL.value),
+            app_commands.Choice(name="Forever", value=GameVersion.FOREVER.value),
+        ]
     )
     async def guilds(
         interaction: discord.Interaction,
         raid: app_commands.Range[str, 1, NAME_OPTION_MAX_LENGTH] | None = None,
+        version: str = DEFAULT_VERSION.value,
     ) -> None:
-        await _answer(interaction, guilds_reply(api, raid=raid, limit=GUILDS_MAX_LIMIT))
+        reply = guilds_reply(api, version=version, raid=raid, limit=GUILDS_MAX_LIMIT)
+        await _answer(interaction, reply)
 
     @guilds.autocomplete("raid")
     async def raids(
         interaction: discord.Interaction, current: str
     ) -> list[app_commands.Choice[str]]:
+        if getattr(interaction.namespace, "version", None) == GameVersion.FOREVER.value:
+            return []  # one table for all raids
         try:
             known = await api.raids()
         except ApiError:

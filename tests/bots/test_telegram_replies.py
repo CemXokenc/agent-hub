@@ -11,6 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bots.common.constants import (
     DISCORD_BOT_INVITE_URL,
+    FOREVER_GUILDS_TITLE,
+    FOREVER_INCOMPLETE_PULLS_NOTE,
+    FOREVER_NO_RAID_OPTION,
     POWERED_BY,
     SITE_URL,
     SOURCE_CODE_URL,
@@ -36,6 +39,7 @@ from app.modules.wow.service import upsert_guild
 from app.modules.wow.uwf import import_kills
 from tests.bots.links import plain
 from tests.ranking_data import add_guild, add_player, add_player_with, set_cutoff
+from tests.web.helpers import forever_entry, forever_progress
 
 NOW = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
 RAID = {"slug": "raid", "name": "The Raid", "is_current": True}
@@ -504,3 +508,27 @@ async def test_a_long_ranking_loads_a_page_only_when_asked(
     last = plain(await reply.load_page(2)).splitlines()
     assert len(last) == 6  # the header and the players 41-45
     assert last[1].startswith("41. ") and "Player40" in last[1]
+
+
+def forever_api() -> ApiClient:
+    body = forever_progress(
+        forever_entry(1, "Done", kills=[13, 9], cleared=True),
+        forever_entry(2, "Almost", ruleset="normal", pulls=7, pulls_incomplete=True),
+    )
+    return always(body)
+
+
+async def test_forever_guilds_have_the_cup_before_the_name_only_after_a_full_clear() -> None:
+    reply = await guilds_reply(forever_api(), version="forever", limit=200, now=NOW)
+
+    done, almost = reply.pages[0].split("\n")
+    assert reply.title == FOREVER_GUILDS_TITLE
+    assert done.startswith("1. 🏆 <b>") and "PvP EU, HS 13/13, BD 9/9, 120 pulls" in done
+    assert "🏆" not in almost and "PvE EU, HS 13/13, BD 8/9, 7* pulls" in almost
+    assert reply.summary == FOREVER_INCOMPLETE_PULLS_NOTE
+
+
+async def test_forever_guilds_have_no_raid_option() -> None:
+    reply = await guilds_reply(forever_api(), version="forever", raid="x", limit=200)
+
+    assert reply.pages == (FOREVER_NO_RAID_OPTION,)

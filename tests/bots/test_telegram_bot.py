@@ -34,6 +34,7 @@ from app.bots.telegram_bot.pagination import PageCallback, ReplyStore
 from app.bots.telegram_bot.replies import HELP_TEXT, START_TEXT
 from app.clients.api import ApiClient
 from tests.bots.links import plain
+from tests.web.helpers import forever_progress
 
 NOW = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
 BOT_USERNAME = "hub_bot"
@@ -348,3 +349,18 @@ def test_settings_need_a_token_and_default_to_the_local_api() -> None:
     assert settings.api_url == "http://127.0.0.1:8000"
     with pytest.raises(ValueError, match="telegram_token"):
         BotSettings(_env_file=None)
+
+
+async def test_guilds_version_forever_asks_for_the_forever_progress() -> None:
+    paths: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        return httpx.Response(200, json=forever_progress())
+
+    harness = Harness(handler)
+
+    await harness.send("/guilds version=Forever")
+
+    assert paths == ["/forever/progress"]
+    assert "WoW Forever" in harness.texts[0]

@@ -60,6 +60,7 @@ from app.clients.api import ApiClient, ApiError
 from app.clients.orchestrator import OrchestratorClient, OrchestratorError
 from app.modules.auth.constants import DISPLAY_NAME_MAX_LENGTH
 from app.modules.wow.constants import UWF_MAX_SEASON
+from app.modules.wow.game_versions import DEFAULT_VERSION, GameVersion
 from app.orchestrator.constants import MAX_PROMPT_CHARS
 
 logger = logging.getLogger(__name__)
@@ -93,16 +94,22 @@ class Assistant:
 
 
 # Shown under an argument error.
-_USAGE_GUILDS = "/guilds raid=<name>"
+_USAGE_GUILDS = "/guilds version=forever, or /guilds raid=<name>"
 _USAGE_UWF = "/uwf view=champions"
 _USAGE_RANK = "/rank class=mage spec=frost role=dps guilds=Some Guild,none"
 _USAGE_TOURNAMENT = "/tournament format=4"
 
 
 async def _guilds(api: ApiClient, text: str | None) -> Reply:
-    options = parse_arguments(text, ("raid",))
+    options = parse_arguments(text, ("version", "raid"))
     return await guilds_reply(
         api,
+        version=choice_option(
+            options,
+            "version",
+            choices=[version.value for version in GameVersion],
+            default=DEFAULT_VERSION.value,
+        ),
         raid=text_option(options, "raid", max_length=NAME_OPTION_MAX_LENGTH),
         limit=GUILDS_MAX_LIMIT,
     )

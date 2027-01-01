@@ -10,6 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bots.common.constants import (
     DISCORD_BOT_INVITE_URL,
+    FOREVER_GUILDS_TITLE,
+    FOREVER_INCOMPLETE_PULLS_NOTE,
+    FOREVER_NO_RAID_OPTION,
     POWERED_BY,
     SITE_URL,
     SOURCE_CODE_URL,
@@ -41,6 +44,7 @@ from app.modules.wow.service import track_guilds, upsert_guild
 from app.modules.wow.uwf import import_kills
 from tests.bots.links import plain
 from tests.ranking_data import add_guild, add_player, add_player_with, set_cutoff
+from tests.web.helpers import forever_entry, forever_progress
 
 
 def fake_api(handler: httpx.MockTransport) -> ApiClient:
@@ -526,3 +530,29 @@ async def test_a_long_ranking_loads_a_page_only_when_asked(
 def test_a_page_of_the_api_fits_the_line_limit_of_both_bots() -> None:
     assert RANKING_DEFAULT_LIMIT <= discord_limits.MAX_LINES
     assert RANKING_DEFAULT_LIMIT <= telegram_limits.MAX_LINES
+
+
+def forever_transport() -> httpx.MockTransport:
+    body = forever_progress(
+        forever_entry(1, "Done", kills=[13, 9], cleared=True),
+        forever_entry(2, "Almost", ruleset="normal", pulls=7, pulls_incomplete=True),
+    )
+    return httpx.MockTransport(lambda _: httpx.Response(200, json=body))
+
+
+async def test_forever_guilds_have_the_cup_before_the_name_only_after_a_full_clear() -> None:
+    reply = await guilds_reply(fake_api(forever_transport()), version="forever", limit=200, now=NOW)
+
+    done, almost = reply.pages[0].split("\n")
+    assert reply.title == FOREVER_GUILDS_TITLE
+    assert done.startswith("1. 🏆 ") and "PvP EU, HS 13/13, BD 9/9, 120 pulls" in done
+    assert "🏆" not in almost and "PvE EU, HS 13/13, BD 8/9, 7\\* pulls" in almost
+    assert reply.summary == FOREVER_INCOMPLETE_PULLS_NOTE
+
+
+async def test_forever_guilds_have_no_raid_option() -> None:
+    reply = await guilds_reply(
+        fake_api(forever_transport()), version="forever", raid="x", limit=200
+    )
+
+    assert reply.pages == (FOREVER_NO_RAID_OPTION,)

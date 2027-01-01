@@ -17,6 +17,12 @@ NO_GUILD_WORD = "none"  # in the list of guilds: also characters without a guild
 TOP_MARKER = "🏆"  # at the end of a line: the overall score is in the top 0.1% of the region
 SILVER_MARKER = "🎖️"  # the same for the top 1%; shown only without TOP_MARKER
 
+# /guilds version=forever
+FOREVER_GUILDS_TITLE = "Guilds · WoW Forever"
+FOREVER_NO_GUILDS = "No WoW Forever guilds yet."
+FOREVER_NO_RAID_OPTION = "WoW Forever has one table for all raids: leave out `raid`."
+FOREVER_INCOMPLETE_PULLS_NOTE = "* some killed bosses have no pull data"
+
 
 # /tournament: the only guild that uses it. Identity of a guild = region + realm + name.
 @dataclass(frozen=True)

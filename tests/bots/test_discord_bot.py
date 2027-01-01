@@ -14,6 +14,7 @@ from app.bots.discord_bot.pagination import Paginator, build_embed
 from app.bots.discord_bot.replies import Reply
 from app.bots.discord_bot.roles import RoleAnswer, role_request_answer
 from app.clients.api import ApiError
+from tests.web.helpers import forever_progress
 
 
 def make_bot(status: int = 200) -> Bot:
@@ -295,3 +296,27 @@ async def test_the_paginator_loads_a_page_on_a_click(api_is_down: bool) -> None:
         assert view.page == 4
         embed = interaction.edit_original_response.await_args.kwargs["embed"]
         assert (embed.description, embed.footer.text) == ("page 4", "Page 5/5")
+
+
+async def test_guilds_version_forever_has_no_raid_suggestions() -> None:
+    bot = make_bot()
+    interaction = MagicMock()
+    interaction.namespace.version = "forever"
+    interaction.response.defer = AsyncMock()
+    interaction.followup.send = AsyncMock()
+    paths: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        return httpx.Response(200, json=forever_progress())
+
+    bot.http_client._transport = httpx.MockTransport(handler)
+    try:
+        command: Any = bot.tree.get_command("guilds")
+        suggestions = await command._params["raid"].autocomplete(interaction, "")
+        await command.callback(interaction, version="forever")
+    finally:
+        await bot.close()
+
+    assert suggestions == []
+    assert paths == ["/forever/progress"]
