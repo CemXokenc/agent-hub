@@ -244,7 +244,6 @@ class ForeverGuildRow:
     ruleset: str
     region: str
     kills: list[tuple[int, int]]  # (killed, bosses) per raid
-    world_rank: int | None
     pulls: int | None
     pulls_incomplete: bool
 
@@ -265,7 +264,6 @@ async def _forever_guilds(request: Request, api: CachedApi) -> HTMLResponse:
                 (killed, raid.bosses)
                 for killed, raid in zip(entry.kills, progress.raids, strict=True)
             ],
-            world_rank=entry.world_rank or None,
             pulls=entry.pulls or None,
             pulls_incomplete=entry.pulls_incomplete,
         )
