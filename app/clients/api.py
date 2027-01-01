@@ -7,6 +7,7 @@ import httpx
 from pydantic import TypeAdapter, ValidationError
 
 from app.clients.constants import (
+    FOREVER_PROGRESS_PATH,
     GUILDS_PATH,
     RAID_PROGRESS_PATH,
     RAIDS_PATH,
@@ -15,6 +16,7 @@ from app.clients.constants import (
     UWF_PATH,
 )
 from app.modules.wow.schemas import (
+    ForeverProgressRead,
     GuildRead,
     RaidProgressRead,
     RaidRead,
@@ -25,6 +27,7 @@ from app.modules.wow.schemas import (
 
 _guilds = TypeAdapter(list[GuildRead])
 _raids = TypeAdapter(list[RaidRead])
+_forever_progress = TypeAdapter(ForeverProgressRead)
 _raid_progress = TypeAdapter(RaidProgressRead)
 _kills = TypeAdapter(list[UwfKillRead])
 _ranking = TypeAdapter(RankingRead)
@@ -142,6 +145,13 @@ class ApiClient:
             return _raids.validate_python(payload)
         except ValidationError as error:
             raise ApiError(f"Unexpected response format of {RAIDS_PATH}") from error
+
+    async def forever_progress(self, *, limit: int) -> ForeverProgressRead:
+        payload = await self._get(FOREVER_PROGRESS_PATH, {"limit": limit})
+        try:
+            return _forever_progress.validate_python(payload)
+        except ValidationError as error:
+            raise ApiError(f"Unexpected response format of {FOREVER_PROGRESS_PATH}") from error
 
     async def raid_progress(self, *, raid: str | None, limit: int) -> RaidProgressRead:
         params: dict[str, Any] = {"limit": limit}

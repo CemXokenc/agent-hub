@@ -111,6 +111,7 @@ BRONZE_MEDAL = "🥉"
 
 # The website of raider.io (the API of the integration lives under another path).
 RAIDER_IO_SITE_URL = "https://raider.io"
+FOREVER_RAIDER_IO_SITE_URL = "https://forever.raiderio.com"
 
 # WoW Forever (forever.py). Guild realm = the raider.io ruleset slug.
 SYNC_KIND_FOREVER_RANKS = "forever_ranks"

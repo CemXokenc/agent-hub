@@ -12,6 +12,7 @@ RANKING_PATH = "/characters/ranking"
 TOURNAMENT_PATH = "/tournament"
 RAIDS_PATH = "/raids"
 RAID_PROGRESS_PATH = "/raids/progress"
+FOREVER_PROGRESS_PATH = "/forever/progress"
 
 # The paths of the assistant service (app.orchestrator).
 LOGIN_PATH = "/login"
