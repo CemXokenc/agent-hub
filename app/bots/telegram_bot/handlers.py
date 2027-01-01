@@ -18,7 +18,7 @@ from aiogram.types import CallbackQuery, ErrorEvent, Message
 from aiogram.utils.chat_action import ChatActionSender
 from pydantic import SecretStr
 
-from app.bots.common.constants import ALL_GUILDS_WORD, GUILDS_MAX_LIMIT
+from app.bots.common.constants import ALL_GUILDS_WORD, FOREVER_MAX_TIER_OPTION, GUILDS_MAX_LIMIT
 from app.bots.telegram_bot.answers import build_reply
 from app.bots.telegram_bot.args import (
     ArgumentError,
@@ -94,14 +94,17 @@ class Assistant:
 
 
 # Shown under an argument error.
-_USAGE_GUILDS = "/guilds version=forever, or /guilds raid=<name>"
+_USAGE_GUILDS = "/guilds version=forever tier=1, or /guilds raid=<name>"
 _USAGE_UWF = "/uwf view=champions"
 _USAGE_RANK = "/rank class=mage spec=frost role=dps guilds=Some Guild,none"
 _USAGE_TOURNAMENT = "/tournament format=4"
 
 
 async def _guilds(api: ApiClient, text: str | None) -> Reply:
-    options = parse_arguments(text, ("version", "raid"))
+    options = parse_arguments(text, ("version", "raid", "tier"))
+    tier = None
+    if "tier" in options:
+        tier = int_option(options, "tier", default=1, minimum=1, maximum=FOREVER_MAX_TIER_OPTION)
     return await guilds_reply(
         api,
         version=choice_option(
@@ -111,6 +114,7 @@ async def _guilds(api: ApiClient, text: str | None) -> Reply:
             default=DEFAULT_VERSION.value,
         ),
         raid=text_option(options, "raid", max_length=NAME_OPTION_MAX_LENGTH),
+        tier=tier,
         limit=GUILDS_MAX_LIMIT,
     )
 

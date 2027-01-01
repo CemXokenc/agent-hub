@@ -20,7 +20,9 @@ SILVER_MARKER = "🎖️"  # the same for the top 1%; shown only without TOP_MAR
 # /guilds version=forever
 FOREVER_GUILDS_TITLE = "Guilds · WoW Forever"
 FOREVER_NO_GUILDS = "No WoW Forever guilds yet."
-FOREVER_NO_RAID_OPTION = "WoW Forever has one table for all raids: leave out `raid`."
+FOREVER_NO_RAID_OPTION = "WoW Forever has one table per tier: leave out `raid`, use `tier`."
+FOREVER_ONLY_TIER_OPTION = "`tier` is for WoW Forever: add `version=forever`."
+FOREVER_MAX_TIER_OPTION = 100  # only a bound of the option; the API knows the real tiers
 FOREVER_INCOMPLETE_PULLS_NOTE = "* some killed bosses have no pull data"
 
 

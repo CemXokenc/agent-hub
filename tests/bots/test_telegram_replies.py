@@ -522,7 +522,7 @@ async def test_forever_guilds_have_the_cup_before_the_name_only_after_a_full_cle
     reply = await guilds_reply(forever_api(), version="forever", limit=200, now=NOW)
 
     done, almost = reply.pages[0].split("\n")
-    assert reply.title == FOREVER_GUILDS_TITLE
+    assert reply.title == f"{FOREVER_GUILDS_TITLE} · Tier 1"
     assert done.startswith("1. 🏆 <b>") and "PvP EU, HS 13/13, BD 9/9, 120 pulls" in done
     assert "🏆" not in almost and "PvE EU, HS 13/13, BD 8/9, 7* pulls" in almost
     assert reply.summary == FOREVER_INCOMPLETE_PULLS_NOTE

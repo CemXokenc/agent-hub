@@ -13,6 +13,7 @@ from app.bots.common.constants import (
     FOREVER_GUILDS_TITLE,
     FOREVER_INCOMPLETE_PULLS_NOTE,
     FOREVER_NO_RAID_OPTION,
+    FOREVER_ONLY_TIER_OPTION,
     POWERED_BY,
     SITE_URL,
     SOURCE_CODE_URL,
@@ -544,7 +545,7 @@ async def test_forever_guilds_have_the_cup_before_the_name_only_after_a_full_cle
     reply = await guilds_reply(fake_api(forever_transport()), version="forever", limit=200, now=NOW)
 
     done, almost = reply.pages[0].split("\n")
-    assert reply.title == FOREVER_GUILDS_TITLE
+    assert reply.title == f"{FOREVER_GUILDS_TITLE} · Tier 1"
     assert done.startswith("1. 🏆 ") and "PvP EU, HS 13/13, BD 9/9, 120 pulls" in done
     assert "🏆" not in almost and "PvE EU, HS 13/13, BD 8/9, 7\\* pulls" in almost
     assert reply.summary == FOREVER_INCOMPLETE_PULLS_NOTE
@@ -556,3 +557,26 @@ async def test_forever_guilds_have_no_raid_option() -> None:
     )
 
     assert reply.pages == (FOREVER_NO_RAID_OPTION,)
+
+
+async def test_the_asked_forever_tier_reaches_the_api() -> None:
+    asked: list[str | None] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.params.get("tier"))
+        if asked[-1] == "9":
+            return httpx.Response(404, json={"detail": "Unknown Forever tier: 9"})
+        return httpx.Response(200, json=forever_progress(forever_entry(1, "Done")))
+
+    api = fake_api(httpx.MockTransport(answer))
+    await guilds_reply(api, version="forever", tier=1, limit=200)
+    unknown = await guilds_reply(api, version="forever", tier=9, limit=200)
+
+    assert asked == ["1", "9"]
+    assert unknown.pages == ("Unknown Forever tier: 9",)
+
+
+async def test_retail_guilds_have_no_tier_option() -> None:
+    reply = await guilds_reply(fake_api(forever_transport()), tier=1, limit=200)
+
+    assert reply.pages == (FOREVER_ONLY_TIER_OPTION,)

@@ -7,6 +7,7 @@ Guild and boss names are user-provided data and are always escaped before being 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from http import HTTPStatus
 from itertools import groupby
 from typing import Literal
 
@@ -18,6 +19,7 @@ from app.bots.common.constants import (
     FOREVER_INCOMPLETE_PULLS_NOTE,
     FOREVER_NO_GUILDS,
     FOREVER_NO_RAID_OPTION,
+    FOREVER_ONLY_TIER_OPTION,
     POWERED_BY,
     SILVER_MARKER,
     TOP_MARKER,
@@ -43,7 +45,7 @@ from app.bots.discord_bot.constants import (
     MORE_NOTE_RESERVE,
     UWF_PAD_WIDTH,
 )
-from app.clients.api import ApiClient
+from app.clients.api import ApiClient, ApiError
 from app.modules.wow.constants import RANKING_DEFAULT_LIMIT, TOURNAMENT_MIN_SCORE
 from app.modules.wow.game_versions import DEFAULT_VERSION, GameVersion
 from app.modules.wow.raider_io_links import character_url, forever_guild_url, guild_url
@@ -64,10 +66,11 @@ _LINKS = "\n".join(f"{label}: {url}" for label, url in project_links())
 HELP_TEXT = f"""**/guilds** - Raid progress ranking of our guilds: bosses, world rank, pulls, \
 best %. Refreshed every 20 minutes in the evening (20:00-03:00), the rest of the day you see \
 the last result.
-- `version`: `retail` (default) or `forever` (WoW Forever: one table for all raids)
+- `version`: `retail` (default) or `forever` (WoW Forever: one table per tier)
+- `tier`: WoW Forever only (default: the newest one somebody has a kill in)
 - `raid`: which raid, retail only (default: the current one)
 - {TOP_MARKER} marks the guilds that cleared the whole raid on mythic (Forever: every boss of
-  every raid)
+  the tier)
 
 **/uwf** - Ukrainian World First: raid ranking history of Ukrainian guilds.
 - `view`: `results` (default), `champions` (a medal table: how many times a guild finished 1st, \
@@ -152,9 +155,18 @@ def forever_guild_line(entry: ForeverProgressEntryRead, raids: Sequence[ForeverR
     return ", ".join(parts)
 
 
-async def _forever_guilds_reply(api: ApiClient, *, limit: int, now: datetime | None) -> Reply:
-    progress = await api.forever_progress(limit=limit)
+async def _forever_guilds_reply(
+    api: ApiClient, *, tier: int | None, limit: int, now: datetime | None
+) -> Reply:
+    try:
+        progress = await api.forever_progress(limit=limit, tier=tier)
+    except ApiError as error:
+        if error.status_code != HTTPStatus.NOT_FOUND or error.detail is None:
+            raise
+        return Reply(FOREVER_GUILDS_TITLE, (error.detail,))
     title = FOREVER_GUILDS_TITLE
+    if progress.tier is not None:
+        title = f"{title} · Tier {progress.tier}"
     if not progress.items:
         return Reply(title, (FOREVER_NO_GUILDS,))
     lines = [forever_guild_line(entry, progress.raids) for entry in progress.items]
@@ -172,6 +184,7 @@ async def guilds_reply(
     *,
     version: str = DEFAULT_VERSION.value,
     raid: str | None = None,
+    tier: int | None = None,
     limit: int,
     now: datetime | None = None,
 ) -> Reply:
@@ -179,7 +192,9 @@ async def guilds_reply(
     if version == GameVersion.FOREVER.value:
         if raid is not None:
             return Reply(FOREVER_GUILDS_TITLE, (FOREVER_NO_RAID_OPTION,))
-        return await _forever_guilds_reply(api, limit=limit, now=now)
+        return await _forever_guilds_reply(api, tier=tier, limit=limit, now=now)
+    if tier is not None:
+        return Reply("Guilds", (FOREVER_ONLY_TIER_OPTION,))
     result = await api.raid_progress(raid=raid, limit=limit)
     title = f"Guilds · {result.raid.name}"
     if not result.entries:

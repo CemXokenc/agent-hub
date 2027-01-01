@@ -13,6 +13,7 @@ from discord import app_commands
 
 from app.bots.common.constants import (
     ALL_GUILDS_WORD,
+    FOREVER_MAX_TIER_OPTION,
     GUILDS_MAX_LIMIT,
     TOURNAMENT_GUILD,
 )
@@ -192,6 +193,7 @@ def _register_commands(tree: app_commands.CommandTree, api: ApiClient, help_text
     @app_commands.describe(
         version="Retail (default) or WoW Forever",
         raid="Which raid, retail only (default: the current one)",
+        tier="Which tier, Forever only (default: the newest one with a kill)",
     )
     @app_commands.choices(
         version=[
@@ -203,8 +205,9 @@ def _register_commands(tree: app_commands.CommandTree, api: ApiClient, help_text
         interaction: discord.Interaction,
         raid: app_commands.Range[str, 1, NAME_OPTION_MAX_LENGTH] | None = None,
         version: str = DEFAULT_VERSION.value,
+        tier: app_commands.Range[int, 1, FOREVER_MAX_TIER_OPTION] | None = None,
     ) -> None:
-        reply = guilds_reply(api, version=version, raid=raid, limit=GUILDS_MAX_LIMIT)
+        reply = guilds_reply(api, version=version, raid=raid, tier=tier, limit=GUILDS_MAX_LIMIT)
         await _answer(interaction, reply)
 
     @guilds.autocomplete("raid")
@@ -212,7 +215,7 @@ def _register_commands(tree: app_commands.CommandTree, api: ApiClient, help_text
         interaction: discord.Interaction, current: str
     ) -> list[app_commands.Choice[str]]:
         if getattr(interaction.namespace, "version", None) == GameVersion.FOREVER.value:
-            return []  # one table for all raids
+            return []  # Forever has tiers, not raids
         try:
             known = await api.raids()
         except ApiError:
