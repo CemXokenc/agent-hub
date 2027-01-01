@@ -938,7 +938,7 @@ BAPTA KOTIB, Molon Labe) are missing from the table until step 2. The table itse
 Step 2, raider.io per boss (DONE, run by the owner on the VM, 2026-12-31):
 - `sync_forever_bosses`: `live-tracking/guild/raid-progress`, one request per guild, fills
   `guild_boss_progress`. No migration, no new dependency or variable.
-- `sync_forever` (sync.py) is the whole run of the worker and the script: ranks, raids from WCL,
+- `sync_forever` (sync.py) is the whole run of the worker and the script: raids from WCL, ranks,
   bosses, logs. One raider.io client for ranks and bosses. No logs when the raids cannot be read.
 - Bosses are matched by `wowEncounterId`, else by name (Onyxia: 1084, the logs have 251084).
 - Stored only with a kill or `pullCount > 0`. A later answer never erases a kill or a pull count.
@@ -949,10 +949,14 @@ Step 2, raider.io per boss (DONE, run by the owner on the VM, 2026-12-31):
   the one sample, ATB's Onyxia, has 1 pull). raider.io showed only Onyxia for ATB, WCL 22 of 23.
 - Production run: ranks, bosses and logs `success`, 86/86; 883 of 1000 WCL points left. Molon Labe
   (not on WCL) got 20 bosses, so it has data now.
-- Open: BAPTA KOTIB, O Carpe diem O, Third Divisiøn, Forever Green have a world rank but 0 bosses in
-  live-tracking and are not on WCL, so they are missing from the table. To check: whether
-  `guilds/profile?fields=raid_encounters:tier-forever-1:normal` lists their kills per boss on
-  Forever (NOT checked). `raid_progression` gives one count for all 23, not enough for the columns.
+- Ranked kills of the guild profile (BUILT 2027-01-01): BAPTA KOTIB, O Carpe diem O,
+  Third Divisiøn, Forever Green had a world rank but 0 bosses in live-tracking and were not on WCL.
+  The ranks request now also asks `raid_encounters:tier-forever-1:normal` (`save_kills`, into
+  `guild_boss_progress` without pulls, matched by boss name; no extra request, no migration).
+  `sync_forever` reads the WCL raids BEFORE the ranks, so the first run can match the kills.
+  It lists ranked kills only (ATB: 3 of 23, as `raid_progression`), so it only adds to the other
+  sources. Such a guild shows 0 pulls with `pulls_incomplete`. NOT checked: O Carpe diem O,
+  Third Divisiøn and Forever Green; the boss names on production (log "Unknown Forever bosses").
 - Not done: `/forever/progress` is not yet compared with raider.io. Then step 3: the site switch
   and the bots option.
 
