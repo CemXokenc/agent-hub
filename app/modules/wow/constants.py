@@ -130,7 +130,7 @@ FOREVER_WCL_SERVERS = {
 # Warcraft Logs zones that are not raids, or repeat a whole raid as one encounter.
 FOREVER_SKIPPED_ZONES = ("Dungeons", "Complete Raid")
 # Column order and titles of the first raids; a new raid goes to the end, titled by its initials.
-FOREVER_RAID_TITLES = {"Hyjal Summit": "HS", "Barrow Deeps": "BD", "Onyxia": "Ony"}
+FOREVER_RAID_TITLES = {"Barrow Deeps": "BD", "Hyjal Summit": "HS", "Onyxia": "Ony"}
 # Two players log the same pull: the starts differ by less than this.
 FOREVER_SAME_PULL_SECONDS = 30
 # Reports are read again this far back: logs are uploaded late and grow during a raid.
