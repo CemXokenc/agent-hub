@@ -33,7 +33,7 @@ The bots send free text to `/bot/chat`: Telegram private chats; Discord DMs and 
 | /rank and /tournament queries | app/modules/wow/ranking.py, rank_filters.py (class/spec/role selection), specs.py |
 | Game week start (weekly reset per region) | app/modules/wow/weeks.py |
 | Raid progress | app/modules/wow/raid_progress.py, raids.py; history: backfill in sync.py, scripts/backfill_raid_history.py |
-| WoW Forever: tables, progress query and per-boss upsert (sync order: `sync_forever` in sync.py); guild list parsing (pure) | app/modules/wow/forever.py, forever_list.py; app/integrations/warcraftlogs.py; scripts/import_forever.py, scripts/sync_forever.py |
+| WoW Forever: tables, tiers, progress query and per-boss upsert (sync order: `sync_forever` in sync.py); guild list parsing (pure) | app/modules/wow/forever.py, forever_list.py; app/integrations/warcraftlogs.py; scripts/import_forever.py, scripts/sync_forever.py, scripts/forever_tiers.py (which tier a raid belongs to) |
 | UWF history (entered by hand) | app/modules/wow/uwf.py; the guild tables built from it (placements, medal table, statistics: pure, shared by the site and both bots) app/modules/wow/uwf_views.py |
 | Guild list of the /rank filter (pure: order by raid progress, one option per name) | app/modules/wow/guild_options.py |
 | Filters of the guild ranking: names, Cutting Edge, world rank (pure; used by the chat) | app/modules/wow/guild_filters.py |

@@ -997,12 +997,22 @@ the owner 2027-01-01).
 - Ruleset labels moved to `modules/wow/constants.FOREVER_RULESET_LABELS`.
 - Not verified: real Discord and Telegram, a browser.
 
-### Next: WoW Forever tiers, like retail seasons (owner's idea 2027-01-01, not designed)
-- Tier 1 = BD / HS / Ony. Each tier is viewed separately (site and bots), so the table does not grow
-  too wide over the years.
-- The cup is then for all bosses of a tier (replaces "every boss of every raid").
-- To decide: where a raid's tier comes from (a new raid must not land in the wrong tier), the
-  default tier, the raider.io slug per tier, the tier option in the bots and on the site.
+### WoW Forever tiers, like retail seasons (BUILT 2027-01-01, waiting for the owner's check)
+Replaces "one table, no tiers" and "every boss of every raid" above. Approved by the owner.
+- `forever_tiers` (number, `raiderio_slug` or NULL) and `forever_raids.tier` (NULL allowed).
+  Migration 7bd67ab95d48: tier 1 = `tier-forever-1` = BD, HS, Onyxia.
+- A NEW raid from Warcraft Logs has no tier: it is not shown and does not touch the cups until
+  `python -m scripts.forever_tiers set-raid "<name>" <tier>` (also `list`, `set-slug <tier> <slug>`).
+  This replaces "a new raid becomes a column by itself". Without a slug a tier has no world ranks.
+- Columns, pulls, order, world rank and cup are per tier. Default tier: the newest one with a kill.
+- No end date: a kill after the next tier starts still counts (owner agreed). Kill times are stored,
+  except raider.io kills without a date (they get the sync time). A closing date can come later.
+- `GET /forever/progress?tier=N` (404 unknown); the answer has `tier` and `tiers`. Site: tier tabs,
+  `?tier=`. Bots: `/guilds version=forever tier=N`. The assistant stays retail.
+- The sync asks raider.io once per guild for EVERY tier with a slug: requests grow with each tier.
+- Boss names are matched across all tiers: a later boss with the same name as an older one would
+  be mismatched when raider.io's id is unknown.
+- Not verified: raider.io's slug and rank for a tier 2, real Discord / Telegram, a browser.
 
 ### Backlog: the new filters in the bots (not agreed; a separate chat)
 - Candidates: a character lookup in /rank (`name`), Cutting Edge and world rank in /guilds.
