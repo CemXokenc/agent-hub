@@ -983,8 +983,8 @@ above). Columns BD | HS | Ony (migration c3a8f5d1e6b4).
   `scripts.import_forever` needs `--wowhub`. Older notes about the list are history.
 - Not verified on real services: the raid-pulls sync and the order against raider.io's own.
 
-Step 3, part 2b: `version` in the bots' /guilds and the Forever cup (built 2027-01-01, not yet
-confirmed by the owner).
+Step 3, part 2b: `version` in the bots' /guilds and the Forever cup (DONE, confirmed working by
+the owner 2027-01-01).
 - `/guilds version=retail|forever` (default retail). Forever: all guilds in the site's order, no
   rank; `raid` with it is refused; Discord suggests no raids then. /rank, /uwf, /tournament and the
   assistant stay retail.
@@ -996,6 +996,13 @@ confirmed by the owner).
   before the raid opens removes the cups early.
 - Ruleset labels moved to `modules/wow/constants.FOREVER_RULESET_LABELS`.
 - Not verified: real Discord and Telegram, a browser.
+
+### Next: WoW Forever tiers, like retail seasons (owner's idea 2027-01-01, not designed)
+- Tier 1 = BD / HS / Ony. Each tier is viewed separately (site and bots), so the table does not grow
+  too wide over the years.
+- The cup is then for all bosses of a tier (replaces "every boss of every raid").
+- To decide: where a raid's tier comes from (a new raid must not land in the wrong tier), the
+  default tier, the raider.io slug per tier, the tier option in the bots and on the site.
 
 ### Backlog: the new filters in the bots (not agreed; a separate chat)
 - Candidates: a character lookup in /rank (`name`), Cutting Edge and world rank in /guilds.
