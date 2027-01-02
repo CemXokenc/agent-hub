@@ -75,6 +75,11 @@ CASES: tuple[EvalCase, ...] = (
     EvalCase("топ анхоліків", RankRequest(class_names=_DK, specs=_UNHOLY)),
     EvalCase("скільки ріо у Скемі", RankRequest(character_names=("Skemy",))),
     EvalCase("гільдії з кромкою", GuildsRequest(cutting_edge=True)),
+    EvalCase("хто найкращий монк", RankRequest(class_names=("Monk",), best_only=True)),
+    EvalCase(
+        "в кого більше ріо, Kodidru чи Яландо",
+        RankRequest(character_names=("Kodidru", "Yaland"), best_only=True),
+    ),
     EvalCase(
         "хто взяв кромку в Андермайні",
         GuildsRequest("liberation-of-undermine", cutting_edge=True),

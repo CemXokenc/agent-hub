@@ -51,6 +51,7 @@ class RankRequest:
     character_names: tuple[str, ...] = ()  # the asked players, as written
     limit: int | None = None
     best_per_class: bool = False
+    best_only: bool = False  # only whoever has the highest score
 
 
 @dataclass(frozen=True)
@@ -232,8 +233,8 @@ def wow_rank(
     character_names: Annotated[
         list[str] | None,
         Field(
-            description="Only when asked about one player (his score, ріо у X). The name as "
-            "the user wrote it, in the nominative; never translate it"
+            description="Only when asked about particular players (ріо у X, X чи Y). Names as "
+            "the user wrote them, in the nominative; never translate them"
         ),
     ] = None,
     limit: Annotated[
@@ -247,6 +248,13 @@ def wow_rank(
         bool | None,
         Field(description="Only for the best player of EVERY class (кращий кожного класу)"),
     ] = None,
+    best_only: Annotated[
+        bool | None,
+        Field(
+            description="Only when ONE winner is asked (хто найкращий монк, в кого більше ріо: "
+            "X чи Y); not for a list (найкращі, топ)"
+        ),
+    ] = None,
 ) -> RankRequest:
     """Mythic+ rating (rio) of characters (players): a ranking with filters, or one player."""
     try:
@@ -254,6 +262,7 @@ def wow_rank(
         chosen = parse_rank_filter(classes, resolved, roles or ())
     except ValueError as error:  # an unknown class or spec, or a spec without its class
         raise ToolArgumentError(str(error)) from error
+    winner_only = bool(best_only) and not best_per_class
     return RankRequest(
         guilds=_names(guilds),
         guildless=bool(include_guildless),
@@ -261,11 +270,13 @@ def wow_rank(
         specs=tuple(f"{owner}{SPEC_SEPARATOR}{spec}" for owner, spec in chosen.specs),
         roles=tuple(role.value for role in chosen.roles),
         character_names=_names(character_names)[:RANKING_MAX_NAMES],
-        # One row per class is everything there is: asking for that many is no limit.
+        # One row per class is everything there is: asking for that many is no limit. The
+        # winner is chosen among all found, so a limit would only hide who else was compared.
         limit=None
-        if best_per_class and (limit or 0) >= len(CLASS_NAMES)
+        if winner_only or (best_per_class and (limit or 0) >= len(CLASS_NAMES))
         else _limit(limit, RANKING_DEFAULT_LIMIT),
         best_per_class=bool(best_per_class),
+        best_only=winner_only,
     )
 
 

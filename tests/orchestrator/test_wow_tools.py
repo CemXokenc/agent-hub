@@ -134,3 +134,10 @@ def test_stored_fields_are_arguments_of_their_tool(tool: Callable[..., WowReques
     stored = dict.fromkeys((field.name for field in fields(tool())), "set")
 
     assert set(tool_arguments(stored)) <= set(signature(tool).parameters)
+
+
+def test_the_winner_is_chosen_among_everybody_found() -> None:
+    request = wow_rank(class_names=["Monk"], limit=1, best_only=True)
+
+    assert (request.best_only, request.limit) == (True, None)
+    assert wow_rank(best_per_class=True, best_only=True).best_only is False
