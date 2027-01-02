@@ -327,3 +327,22 @@ async def test_the_best_of_every_class_follows_the_other_filters(
 
     assert names(in_guild) == ["Aaa", "Hybrid", "Bbb", "Low"]
     assert names(tanks) == ["Ccc"]
+
+
+async def test_the_ranking_of_one_realm(client: AsyncClient, session: AsyncSession) -> None:
+    await seed(session)
+    for name, realm in (("Aaa", "tarren-mill"), ("Ddd", "quelthalas")):
+        await session.execute(
+            update(Character).where(Character.name == name).values(realm_slug=realm)
+        )
+    await session.commit()
+
+    assert names(await ranking(client, realm="Tarren Mill")) == ["Aaa"]
+    both = await ranking(client, realm=["tarren-mill", "Quel'Thalas"])
+    assert names(both) == ["Aaa", "Ddd"]
+    assert both["total"] == 2
+    assert names(await ranking(client, realm="tarren-mill", class_name="Warrior")) == []
+    assert names(await ranking(client, realm="quelthalas", best_per_class=True)) == ["Ddd"]
+    # A similar name is looked for on the asked realm only: "Aab" is not "Aaa" of another one.
+    assert names(await ranking(client, realm="quelthalas", name="Dddd")) == ["Ddd"]
+    assert names(await ranking(client, realm="nowhere")) == []

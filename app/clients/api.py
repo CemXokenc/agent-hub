@@ -104,6 +104,7 @@ class ApiClient:
         offset: int = 0,
         names: Sequence[str] = (),
         best_per_class: bool = False,
+        realms: Sequence[str] = (),
     ) -> RankingRead:
         params: dict[str, Any] = {
             "guild": list(guilds),
@@ -112,6 +113,7 @@ class ApiClient:
             "spec": list(specs),
             "role": list(roles),
             "name": list(names),
+            "realm": list(realms),
             "best_per_class": best_per_class,
             "limit": limit,
             "offset": offset,

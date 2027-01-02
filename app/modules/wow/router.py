@@ -181,6 +181,8 @@ async def character_ranking(
     # Repeatable: only these characters; a similar name when nobody is called exactly so.
     name: Annotated[list[str] | None, Query(max_length=RANKING_MAX_NAMES)] = None,
     best_per_class: bool = False,  # only the best matching character of every class
+    # Repeatable: only characters of these realms (a name or a slug), in any region.
+    realm: Annotated[list[str] | None, Query(max_length=RANKING_MAX_FILTER_VALUES)] = None,
     limit: Annotated[int, Query(ge=1, le=RANKING_MAX_LIMIT)] = RANKING_DEFAULT_LIMIT,
     offset: Annotated[int, Query(ge=0, le=RANKING_MAX_OFFSET)] = 0,
 ) -> RankingRead:
@@ -207,6 +209,7 @@ async def character_ranking(
             specs=spec or [],
             roles=role or [],
             names=name or [],
+            realms=realm or [],
             best_per_class=best_per_class,
             limit=limit,
             offset=offset,
