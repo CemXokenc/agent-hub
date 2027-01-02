@@ -38,8 +38,8 @@ _STATUS_OF: dict[type[chat.ChatError], int] = {
 }
 
 
-def get_agent(request: Request) -> Agent[None, Any]:
-    agent: Agent[None, Any] = request.app.state.agent
+def get_agent(request: Request) -> Agent[Channel, Any]:
+    agent: Agent[Channel, Any] = request.app.state.agent
     return agent
 
 
@@ -94,7 +94,7 @@ async def post_chat(
     body: ChatRequest,
     db: DbSession,
     credentials: Credentials,
-    agent: Annotated[Agent[None, Any], Depends(get_agent)],
+    agent: Annotated[Agent[Channel, Any], Depends(get_agent)],
     api: Annotated[ApiClient, Depends(get_api)],
 ) -> ChatResponse:
     user = await auth.find_session_user(db, credentials.credentials) if credentials else None
@@ -119,7 +119,7 @@ async def post_bot_chat(
     body: BotChatRequest,
     db: DbSession,
     channel: Annotated[Channel, Depends(get_bot_channel)],
-    agent: Annotated[Agent[None, Any], Depends(get_agent)],
+    agent: Annotated[Agent[Channel, Any], Depends(get_agent)],
     api: Annotated[ApiClient, Depends(get_api)],
 ) -> BotChatResponse:
     try:

@@ -9,6 +9,7 @@ from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
+from app.modules.assistant.constants import Channel
 from app.orchestrator.agent import build_agent, run_turn
 from app.orchestrator.history import build_history
 from tests.orchestrator.test_history import Stored
@@ -31,7 +32,7 @@ async def test_no_message_of_the_history_has_null_content() -> None:
     stored = [Stored("user", "q"), Stored("assistant", "summary", "wow_rank", {})]
 
     with pytest.raises(ModelAPIError):
-        await run_turn(agent, "next", build_history(stored))
+        await run_turn(agent, "next", build_history(stored), channel=Channel.WEB)
 
     assert [message["role"] for message in sent] == [
         "system", "user", "assistant", "tool", "user",

@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
 from pydantic_ai.messages import ModelMessage
 
-from app.modules.assistant.constants import MessageRole
+from app.modules.assistant.constants import Channel, MessageRole
 from app.orchestrator.agent import TextReply, build_agent, run_turn
 from app.orchestrator.config import OrchestratorSettings
 from app.orchestrator.constants import CLOUDFLARE_MODEL, EVAL_DELAY_SECONDS, MAX_OUTPUT_TOKENS
@@ -77,7 +77,7 @@ async def evaluate(
         if number > 1:
             await asyncio.sleep(delay)
         try:
-            result = await run_turn(agent, case.phrase, _history(case))
+            result = await run_turn(agent, case.phrase, _history(case), channel=Channel.WEB)
         except ModelAPIError as error:
             print(f"ERR  {case.phrase}\n     {error}")
             if (

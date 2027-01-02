@@ -10,6 +10,7 @@ import pytest
 from openai import AsyncOpenAI
 from pydantic_ai.exceptions import FallbackExceptionGroup
 
+from app.modules.assistant.constants import Channel
 from app.orchestrator import llm
 from app.orchestrator.agent import NOT_UNDERSTOOD, Rejected, TextReply, build_agent, run_turn
 from app.orchestrator.config import OrchestratorSettings
@@ -72,7 +73,9 @@ async def test_the_next_provider_answers_after_an_error(monkeypatch: pytest.Monk
 
     fake_providers(monkeypatch, handler)
 
-    result = await run_turn(build_agent(llm.build_model_chain(settings())), "hello")
+    result = await run_turn(
+        build_agent(llm.build_model_chain(settings())), "hello", channel=Channel.WEB
+    )
 
     assert asked == ["main", CLOUDFLARE_MODEL]
     assert result.outcome == TextReply("hi")
@@ -92,7 +95,7 @@ async def test_without_a_cloudflare_key_it_is_skipped_and_nothing_is_retried(
     chain = llm.build_model_chain(settings(cloudflare_api_token=None))
 
     with pytest.raises(FallbackExceptionGroup):
-        await run_turn(build_agent(chain), "hello")
+        await run_turn(build_agent(chain), "hello", channel=Channel.WEB)
 
     assert asked == ["main", QWEN_MODEL, "backup"]
 
@@ -106,7 +109,9 @@ async def test_a_bad_tool_call_does_not_fall_back(monkeypatch: pytest.MonkeyPatc
 
     fake_providers(monkeypatch, handler)
 
-    result = await run_turn(build_agent(llm.build_model_chain(settings())), "hello")
+    result = await run_turn(
+        build_agent(llm.build_model_chain(settings())), "hello", channel=Channel.WEB
+    )
 
     assert asked == ["main"]
     assert result.outcome == Rejected(NOT_UNDERSTOOD)
@@ -128,7 +133,7 @@ async def test_only_qwen_is_asked_for_less_output(monkeypatch: pytest.MonkeyPatc
     fake_providers(monkeypatch, handler)
 
     with pytest.raises(FallbackExceptionGroup):
-        await run_turn(build_agent(llm.build_model_chain(settings())), "hello")
+        await run_turn(build_agent(llm.build_model_chain(settings())), "hello", channel=Channel.WEB)
 
     assert limits == {
         "main": MAX_OUTPUT_TOKENS,

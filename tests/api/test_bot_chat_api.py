@@ -95,6 +95,22 @@ async def test_the_channel_comes_from_the_secret(
     assert list(channels) == ["telegram", "discord"]
 
 
+async def test_each_channel_gets_its_own_pointer_to_help(
+    http: httpx.AsyncClient, session: AsyncSession, fakes: Fakes
+) -> None:
+    await say(http)
+    await say(http, secret=DISCORD_SECRET)
+    code = await auth.create_login_code(session, "friend")
+    await session.commit()
+    token = (await http.post("/login", json={"code": code})).json()["token"]
+    await http.post("/chat", json={"message": "hi"}, headers={"Authorization": f"Bearer {token}"})
+
+    telegram, discord, web = fakes.instructions
+    assert "/help" in telegram and "How to use" not in telegram
+    assert "/help" in discord and "How to use" not in discord
+    assert "How to use" in web and "/help" not in web
+
+
 async def test_a_messenger_name_never_links_to_a_user(
     http: httpx.AsyncClient, session: AsyncSession
 ) -> None:

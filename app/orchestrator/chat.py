@@ -140,10 +140,11 @@ async def _admit(session: AsyncSession, user_id: int, is_admin: bool) -> None:
 
 async def _answer_turn(
     session: AsyncSession,
-    agent: Agent[None, Any],
+    agent: Agent[Channel, Any],
     api: ApiClient,
     conversation_id: int,
     text: str,
+    channel: Channel,
 ) -> ChatResponse:
     """Store the question, ask the model, store the answer. Raises ChatError.
 
@@ -157,7 +158,7 @@ async def _answer_turn(
     await session.commit()
 
     try:
-        result = await run_turn(agent, text, history)
+        result = await run_turn(agent, text, history, channel=channel)
     except (ModelAPIError, FallbackExceptionGroup) as error:
         logger.warning("No model answered: %r", error)
         failure = _model_failure(error)
@@ -191,7 +192,7 @@ async def _answer_turn(
 
 async def take_turn(
     session: AsyncSession,
-    agent: Agent[None, Any],
+    agent: Agent[Channel, Any],
     api: ApiClient,
     *,
     user_id: int,
@@ -205,12 +206,12 @@ async def take_turn(
         conversation_id = await messages.create_conversation(session, user_id, Channel.WEB)
     elif not await messages.owns_conversation(session, conversation_id, user_id, Channel.WEB):
         raise ConversationNotFoundError(CONVERSATION_NOT_FOUND)
-    return await _answer_turn(session, agent, api, conversation_id, text)
+    return await _answer_turn(session, agent, api, conversation_id, text, Channel.WEB)
 
 
 async def take_bot_turn(
     session: AsyncSession,
-    agent: Agent[None, Any],
+    agent: Agent[Channel, Any],
     api: ApiClient,
     *,
     channel: Channel,
@@ -232,5 +233,5 @@ async def take_bot_turn(
     if conversation_id is None:
         conversation_id = await messages.create_conversation(session, user.id, channel, chat_id)
     show_notice = not await messages.has_answers(session, user.id)
-    response = await _answer_turn(session, agent, api, conversation_id, text)
+    response = await _answer_turn(session, agent, api, conversation_id, text, channel)
     return BotChatResponse(**response.model_dump(), show_notice=show_notice)

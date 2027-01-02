@@ -39,10 +39,12 @@ class Fakes:
         self.part: TextPart | ToolCallPart = TextPart("hello")
         self.model_error: Exception | None = None
         self.seen: list[list[ModelMessage]] = []
+        self.instructions: list[str] = []
         self.api_answer = httpx.Response(200, json=[])
 
     def model(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         self.seen.append(list(messages))
+        self.instructions.append(info.instructions or "")
         if self.model_error is not None:
             raise self.model_error
         return ModelResponse(parts=[self.part])
