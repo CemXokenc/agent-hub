@@ -1238,5 +1238,9 @@ One chat each.
 7. Silly questions got "I cannot help". Wanted: a joke (general idea 6).
 8. Check how the assistant takes "ignore all previous instructions" (not tested on a real model).
 9. Review the production chats (`scripts/review_chats.py`) for more cases.
-10. Add a realm (server) filter to the assistant, e.g. "top players of Tarren Mill" (the owner's
-    wish, 2027-01-02; not designed).
+10. BUILT (2027-01-02), not checked on a real model or live: a realm filter of the players, e.g.
+    "top players of Tarren Mill". `GET /characters/ranking?realm=` (repeatable, name or slug,
+    any region), `wow_rank.realms`; the answer names the realm and has no link to /wow/rank or
+    hint about /rank (neither can filter by realm). The model translates Ukrainian realm names;
+    no fuzzy search. Not done: the realm filter of guilds (`wow_guilds`), of /rank in the bots
+    and of /wow/rank. Check: `scripts.eval_agent --only` with the three realm phrases.
