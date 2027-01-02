@@ -190,6 +190,10 @@ class RankingRead(BaseModel):
     # The same for the top 1% (in_silver_cutoff).
     silver_cutoffs: dict[str, float] = Field(default_factory=dict)
 
+    def leaders(self) -> list[RankedCharacterRead]:
+        """The entries that share the highest score. `entries` are sorted by it."""
+        return [entry for entry in self.entries if entry.score == self.entries[0].score]
+
 
 class TournamentCategoryRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
