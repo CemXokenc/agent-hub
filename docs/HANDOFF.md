@@ -787,6 +787,8 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
     name on its own; the similar searches are shared by the unmatched names. The model only
     passes the names. A similar name and a name without a result are said (`name_notes`).
     Cost and request size are bounded.
+  - `wow_rank` has `best_only` ("who is the best monk", "X or Y"): the code shows only the top
+    score of all found (all of them when equal), `RankingRead.leaders()`.
   - A class without the asked role (a mage tank) gets a sentence. The eval case that asked for
     it was wrong and now uses a paladin.
 - 2026-12-26, later: Cloudflare refused every follow-up turn (400: it wants a string where the
@@ -1221,7 +1223,7 @@ One chat each.
    for every channel.
 2. FIXED: "who has more rio, Kodidru or Яландо" showed only Kodidru. `matching_names` now
    matches each name on its own (the player is Yaland, also called Яланд and Яландо). Not yet
-   confirmed in production.
+   confirmed in production. `best_only` needs an eval run on the live models.
 3. Skip the first N rows ("without the first 2"): the assistant says it cannot. The ranking API
    already has `offset`; the tool `wow_rank` has no such argument. To implement.
 4. Admin: show how much of the daily limit is used. Open: whose limit (a user's own, or the shared
