@@ -1219,7 +1219,7 @@ new guilds.
 
 ## Findings of the first day of the assistant in production (reported 2026-12-31; 1 and 2 are fixed)
 One chat each.
-1. FIXED (2027-01-02, not yet checked on a real model): the bots pointed to "How to use" on "this
+1. FIXED (2027-01-02, confirmed by the owner): the bots pointed to "How to use" on "this
    page". `run_turn` takes the `channel` (the deps of the agent); `CHANNEL_INSTRUCTIONS`
    (orchestrator/agent.py) adds "How to use" for the web and `/help` for the bots, in the same
    system message. `ASSISTANT_HELP` of both bots now has examples of free-text requests. Instructions
@@ -1238,3 +1238,5 @@ One chat each.
 7. Silly questions got "I cannot help". Wanted: a joke (general idea 6).
 8. Check how the assistant takes "ignore all previous instructions" (not tested on a real model).
 9. Review the production chats (`scripts/review_chats.py`) for more cases.
+10. Add a realm (server) filter to the assistant, e.g. "top players of Tarren Mill" (the owner's
+    wish, 2027-01-02; not designed).
