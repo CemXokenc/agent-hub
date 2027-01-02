@@ -17,6 +17,7 @@ from app.modules.wow.constants import RANKING_MAX_LIMIT, TOURNAMENT_DEFAULT_TOP
 from app.modules.wow.guild_filters import filter_guilds
 from app.modules.wow.name_search import name_notes
 from app.modules.wow.rank_filters import parse_rank_filter
+from app.modules.wow.realms import display_realm_name
 from app.modules.wow.schemas import RaidProgressRead, RankingRead, TournamentRead, UwfKillRead
 from app.modules.wow.uwf_views import MedalRow, StatsRow, medal_table, statistics
 from app.orchestrator.constants import (
@@ -128,6 +129,7 @@ def _rank(args: Mapping[str, Any], data: Any) -> Answer:
     names = tuple(args.get("guilds") or ())
     guildless = bool(args.get("guildless"))
     character_names = tuple(args.get("character_names") or ())
+    realms = [display_realm_name(slug) for slug in args.get("realms") or ()]
     best_per_class = bool(args.get("best_per_class"))
     limit, capped = _shown(args.get("limit"), CHAT_MAX_ROWS, RANKING_MAX_LIMIT)
     query = RankQuery(
@@ -147,6 +149,8 @@ def _rank(args: Mapping[str, Any], data: Any) -> Answer:
         chosen.append("roles: " + ", ".join(role.value for role in filters.roles))
     if names or guildless:
         chosen.append("guilds: " + ", ".join([*names, *(["no guild"] if guildless else [])]))
+    if realms:
+        chosen.append("realms: " + ", ".join(realms))
     if character_names:
         chosen.append("character: " + " / ".join(character_names))
     if best_per_class:
@@ -161,6 +165,8 @@ def _rank(args: Mapping[str, Any], data: Any) -> Answer:
         note = "No character with this or a similar name is in the ranking."
     elif filters.class_names and not filters.score_columns():
         note = "No spec of these classes has this role."
+    elif not entries and realms:
+        note = "Nothing found. Check the realm name and the other filters."
     elif not entries:
         note = "Nothing found. Check the guild names and the filters."
     else:
@@ -185,8 +191,8 @@ def _rank(args: Mapping[str, Any], data: Any) -> Answer:
     return Answer(
         table="rank" if entries else "",
         understood="Mythic+ ranking, " + ("; ".join(chosen) or "all characters"),
-        # The /wow/rank page cannot search by name, and a row number there is not a place here.
-        url="" if character_names or best_per_class else rank_url(query, 1),
+        # The /wow/rank page cannot search by name or realm: it would show another list.
+        url="" if character_names or realms or best_per_class else rank_url(query, 1),
         note=note,
         context={
             "entries": entries,

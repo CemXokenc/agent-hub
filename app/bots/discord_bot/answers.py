@@ -33,6 +33,7 @@ from app.bots.discord_bot.replies import (
 from app.modules.wow.guild_filters import filter_guilds
 from app.modules.wow.name_search import name_notes
 from app.modules.wow.rank_filters import RankFilter, parse_rank_filter
+from app.modules.wow.realms import display_realm_name
 from app.modules.wow.schemas import RaidProgressRead, RankingRead, TournamentRead, UwfKillRead
 from app.modules.wow.uwf_views import medal_table, statistics
 from app.orchestrator.constants import (
@@ -128,6 +129,7 @@ def _rank(args: Mapping[str, Any], data: Any) -> Reply:
     if args.get("guildless"):
         guilds.append("no guild")
     character_names = tuple(args.get("character_names") or ())
+    realms = [display_realm_name(slug) for slug in args.get("realms") or ()]
     limit: int | None = args.get("limit")
     chosen = []
     if filters.class_names:
@@ -138,6 +140,8 @@ def _rank(args: Mapping[str, Any], data: Any) -> Reply:
         chosen.append("roles: " + ", ".join(role.value for role in filters.roles))
     if guilds:
         chosen.append("guilds: " + ", ".join(guilds))
+    if realms:
+        chosen.append("realms: " + ", ".join(realms))
     if character_names:
         chosen.append("character: " + " / ".join(character_names))
     if args.get("best_per_class"):
@@ -154,14 +158,17 @@ def _rank(args: Mapping[str, Any], data: Any) -> Reply:
             text = "No character with this or a similar name is in the ranking."
         elif filters.class_names and not filters.score_columns():
             text = "No spec of these classes has this role."
+        elif realms:
+            text = "Nothing found. Check the realm name and the other filters."
         else:
             text = "Nothing found. Check the guild names and the filters."
         return _message(title, text)
 
     counted = "the highest score of" if best_only else f"{len(entries)} of"
     footer = [f"{counted} {result.total} characters"]
-    # A row of a search by name is not a place in the ranking, and /rank cannot search by name.
-    if result.total > len(entries) and not character_names and not args.get("best_per_class"):
+    # /rank cannot search by name or realm, and it has no "best of every class".
+    unsupported = character_names or realms or args.get("best_per_class")
+    if result.total > len(entries) and not unsupported:
         footer.append("/rank pages through the whole ranking")
     if character_names:
         # Everyone who was compared, not only the winner.

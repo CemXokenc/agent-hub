@@ -562,3 +562,15 @@ async def test_a_role_the_class_does_not_have_is_said(
     assistant.tool("wow_rank", {"class_names": ["Mage"], "roles": ["tank"]}, data)
 
     assert "No spec of these classes has this role." in (await ask(site)).text
+
+
+async def test_a_realm_is_said_and_has_no_full_page(
+    site: httpx.AsyncClient, assistant: Assistant
+) -> None:
+    data = {"season": "Season 1", "total": 1, "entries": [ranked("Frosty")]}
+    assistant.tool("wow_rank", {"realms": ["tarren-mill"]}, data)
+
+    page = (await ask(site)).text
+
+    assert "realms: Tarren Mill" in page
+    assert "Open the full page" not in page

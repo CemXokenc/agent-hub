@@ -229,3 +229,12 @@ def test_equal_scores_are_all_winners() -> None:
     reply = shown("wow_rank", {"best_only": True}, ranking("Aaa", "Bbb", total=2))
 
     assert "Aaa" in reply.pages[0] and "Bbb" in reply.pages[0]
+
+
+def test_the_realm_is_said_and_rank_is_not_offered_for_it() -> None:
+    args = {"realms": ["tarren-mill"]}
+
+    reply = shown("wow_rank", args, ranking("Aaa"))
+    assert "realms: Tarren Mill" in reply.title
+    assert "/rank" not in (reply.summary or "")
+    assert "Check the realm name" in shown("wow_rank", args, ranking(total=0)).pages[0]

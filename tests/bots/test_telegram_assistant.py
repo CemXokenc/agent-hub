@@ -238,3 +238,12 @@ def test_only_the_winner_is_shown() -> None:
     assert "<b>Bbb</b>" not in text
     assert "the highest score of 2 characters" in text
     assert "Not in these results: Zzzzz" in text
+
+
+def test_the_realm_is_said_and_rank_is_not_offered_for_it() -> None:
+    args = {"realms": ["tarren-mill"]}
+
+    text = text_of(shown("wow_rank", args, ranking("Aaa")))
+    assert "realms: Tarren Mill" in text
+    assert "/rank" not in text
+    assert "Check the realm name" in text_of(shown("wow_rank", args, ranking(total=0)))
