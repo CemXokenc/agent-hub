@@ -293,6 +293,14 @@ async def test_a_similar_or_cyrillic_name_is_found(
     assert names(await ranking(client, name="Уса")) == ["Usa"]
 
 
+async def test_an_exact_name_does_not_hide_the_other_one(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    await seed(session)
+
+    assert names(await ranking(client, name=["aaa", "Уса"])) == ["Usa", "Aaa"]
+
+
 async def test_too_many_names_are_refused(client: AsyncClient) -> None:
     response = await client.get("/characters/ranking", params={"name": ["a"] * 6})
 

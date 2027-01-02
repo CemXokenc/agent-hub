@@ -37,19 +37,56 @@ def spellings(names: Sequence[str]) -> list[str]:
 
 
 def matching_names(names: Sequence[str], known: Sequence[str]) -> list[str]:
-    """The names of `known` (lower case) that `names` mean.
+    """The names of `known` (lower case) that `names` mean. Every name is matched on its own.
 
-    The ones written exactly so, if there are any; else the exact transliterations; else the
+    The one written exactly so, if there is one; else the exact transliterations; else the
     similar ones: at least NAME_SIMILARITY by difflib's ratio (one wrong letter in five passes).
+    The searches for similar names are shared evenly by the names that need them.
     """
-    wanted = spellings(names)
-    for exact in ({name.lower() for name in names}, set(wanted)):
-        if found := exact & set(known):
-            return sorted(found)
+    everybody = set(known)
+    found: set[str] = set()
+    unmatched: list[list[str]] = []
+    for name in dict.fromkeys(name.lower() for name in names):
+        wanted = spellings([name])
+        if exact := ({name} & everybody) or (set(wanted) & everybody):
+            found |= exact
+        else:
+            # Latin spellings first: nearly every character name is Latin.
+            unmatched.append([*wanted[1:], wanted[0]])
+    if unmatched:
+        searches = max(1, SIMILAR_MAX_SEARCHES // len(unmatched))
+        for wanted in unmatched:
+            searched = [spelling for spelling in wanted if len(spelling) <= SIMILAR_MAX_LENGTH]
+            for spelling in searched[:searches]:
+                found.update(
+                    get_close_matches(
+                        spelling, known, n=SIMILAR_NAMES_LIMIT, cutoff=NAME_SIMILARITY
+                    )
+                )
+    return sorted(found)
+
+
+def name_notes(asked: Sequence[str], shown: Sequence[str], *, complete: bool) -> list[str]:
+    """What to tell the user about a search by name: similar names and names without a result.
+
+    `shown` are the names of the results. `complete` means they are all the results: without
+    that a name may only be cut off, so it is not reported as missing.
+    """
+    by_lower = {name.lower(): name for name in shown}
+    exact: set[str] = set()
     similar: set[str] = set()
-    searched = [spelling for spelling in wanted if len(spelling) <= SIMILAR_MAX_LENGTH]
-    for spelling in searched[:SIMILAR_MAX_SEARCHES]:
-        similar.update(
-            get_close_matches(spelling, known, n=SIMILAR_NAMES_LIMIT, cutoff=NAME_SIMILARITY)
-        )
-    return sorted(similar)
+    missing: list[str] = []
+    for name in asked:
+        found = set(matching_names([name], list(by_lower)))
+        if not found:
+            missing.append(name)
+        elif written := found & set(spellings([name])):
+            exact |= written
+        else:
+            similar |= found
+    notes = []
+    if only_similar := sorted(similar - exact):
+        notes.append("Similar name, not exact: " + ", ".join(by_lower[n] for n in only_similar))
+    if missing and complete:
+        notes.append("Not in these results: " + ", ".join(missing))
+    return notes
