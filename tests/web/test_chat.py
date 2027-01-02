@@ -552,7 +552,7 @@ async def test_a_similar_name_is_said_to_be_one(
 
     page = (await ask(site)).text
 
-    assert ("these have a similar one" in page) is similar
+    assert ("Similar name, not exact" in page) is similar
 
 
 async def test_a_role_the_class_does_not_have_is_said(
