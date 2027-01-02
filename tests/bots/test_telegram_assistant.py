@@ -225,3 +225,16 @@ def test_the_assistant_settings_are_read_without_the_bot_prefix(
     assert settings.orchestrator_url == "http://orchestrator:8000"
     assert settings.assistant_secret is not None
     assert settings.assistant_secret.get_secret_value() == SECRET
+
+
+def test_only_the_winner_is_shown() -> None:
+    data = ranking("Aaa", "Bbb", total=2)
+    data["entries"][1]["score"] = 1000
+    args = {"character_names": ["Aaa", "Bbb", "Zzzzz"], "best_only": True}
+
+    text = text_of(shown("wow_rank", args, data))
+
+    assert "<b>Aaa</b>" in text
+    assert "<b>Bbb</b>" not in text
+    assert "the highest score of 2 characters" in text
+    assert "Not in these results: Zzzzz" in text

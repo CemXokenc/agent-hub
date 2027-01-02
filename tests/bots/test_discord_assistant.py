@@ -223,3 +223,9 @@ def test_a_similar_name_and_a_missing_one_are_said() -> None:
     assert summary is not None
     assert "Similar name, not exact: Aaa" in summary
     assert "Not in these results: Zzzzz" in summary
+
+
+def test_equal_scores_are_all_winners() -> None:
+    reply = shown("wow_rank", {"best_only": True}, ranking("Aaa", "Bbb", total=2))
+
+    assert "Aaa" in reply.pages[0] and "Bbb" in reply.pages[0]

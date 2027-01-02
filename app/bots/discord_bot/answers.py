@@ -144,8 +144,11 @@ def _rank(args: Mapping[str, Any], data: Any) -> Reply:
         chosen.append("the best of every class")
     if limit is not None:
         chosen.append(f"top {limit}")
+    best_only = bool(args.get("best_only"))
+    if best_only:
+        chosen.append("the highest score only")
     title = "Mythic+ ranking · " + ("; ".join(chosen) or "all characters")
-    entries = result.entries[:limit]
+    entries = result.leaders() if best_only else result.entries[:limit]
     if not entries:
         if character_names:
             text = "No character with this or a similar name is in the ranking."
@@ -155,13 +158,16 @@ def _rank(args: Mapping[str, Any], data: Any) -> Reply:
             text = "Nothing found. Check the guild names and the filters."
         return _message(title, text)
 
-    footer = [f"{len(entries)} of {result.total} characters"]
+    counted = "the highest score of" if best_only else f"{len(entries)} of"
+    footer = [f"{counted} {result.total} characters"]
     # A row of a search by name is not a place in the ranking, and /rank cannot search by name.
     if result.total > len(entries) and not character_names and not args.get("best_per_class"):
         footer.append("/rank pages through the whole ranking")
     if character_names:
-        shown = [entry.name for entry in entries]
-        notes = name_notes(character_names, shown, complete=result.total <= len(entries))
+        # Everyone who was compared, not only the winner.
+        searched = result.entries if best_only else entries
+        shown = [entry.name for entry in searched]
+        notes = name_notes(character_names, shown, complete=result.total <= len(searched))
         footer.extend(notes)
     summary = "\n".join([" · ".join(footer), cutoff_summary(result)])
     score = _shown_score(filters)
