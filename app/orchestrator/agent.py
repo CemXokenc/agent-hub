@@ -6,14 +6,16 @@ fitting tool the model answers in text.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
-from pydantic_ai import Agent, ToolOutput
+from pydantic_ai import Agent, RunContext, ToolOutput
+from pydantic_ai.capabilities import PrepareOutputTools
 from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
+from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.usage import UsageLimits
 
 from app.orchestrator.constants import (
@@ -77,6 +79,27 @@ def instructions_for(modules: Sequence[AssistantModule]) -> str:
     return f"{BASE_INSTRUCTIONS}\nModules:\n{sections}"
 
 
+def _require_args(
+    modules: Sequence[AssistantModule],
+) -> PrepareOutputTools[None]:
+    """Add `required_args` of the modules to the schemas the model sees."""
+    required = {name: args for module in modules for name, args in module.required_args.items()}
+
+    async def prepare(
+        ctx: RunContext[None], tool_defs: list[ToolDefinition]
+    ) -> list[ToolDefinition]:
+        prepared = []
+        for tool in tool_defs:
+            if names := required.get(tool.name):
+                schema = tool.parameters_json_schema
+                listed = [*schema.get("required", ()), *names]
+                tool = replace(tool, parameters_json_schema={**schema, "required": listed})
+            prepared.append(tool)
+        return prepared
+
+    return PrepareOutputTools(prepare)
+
+
 def build_agent(
     model: Model,
     modules: Sequence[AssistantModule] = MODULES,
@@ -96,6 +119,7 @@ def build_agent(
         model_settings=ModelSettings(temperature=LLM_TEMPERATURE, max_tokens=max_tokens),
         retries=0,  # a second model call costs quota: tell the user instead
         end_strategy="early",  # if the model calls two tools, only the first one counts
+        capabilities=[_require_args(modules)],
     )
 
 

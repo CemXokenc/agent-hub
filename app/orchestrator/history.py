@@ -49,7 +49,12 @@ def tool_summary(tool_name: str, args: dict[str, Any]) -> str:
 
 def tool_arguments(args: dict[str, Any]) -> dict[str, Any]:
     """The stored fields of a request as the arguments the model would send."""
-    return {_ARGUMENT_NAMES.get(key, key): value for key, value in _given(args).items()}
+    given = {_ARGUMENT_NAMES.get(key, key): value for key, value in _given(args).items()}
+    # `wow_rank` takes `answer`, which is required: the replayed calls show it being given.
+    given.pop("best_only", None)
+    if "best_only" in args:
+        given["answer"] = "winner" if args["best_only"] else "list"
+    return given
 
 
 def _answer(message: StoredMessage, call_id: str) -> list[ModelMessage]:

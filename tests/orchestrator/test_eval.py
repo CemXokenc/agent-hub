@@ -40,7 +40,7 @@ def test_expected_requests_are_what_the_tools_can_return(case: EvalCase) -> None
                 list(expected.character_names),
                 expected.limit,
                 expected.best_per_class,
-                expected.best_only,
+                "winner" if expected.best_only else None,
             )
         case CutoffsRequest():
             assert expected == wow_cutoffs()

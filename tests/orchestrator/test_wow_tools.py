@@ -137,7 +137,20 @@ def test_stored_fields_are_arguments_of_their_tool(tool: Callable[..., WowReques
 
 
 def test_the_winner_is_chosen_among_everybody_found() -> None:
-    request = wow_rank(class_names=["Monk"], limit=1, best_only=True)
+    request = wow_rank(class_names=["Monk"], limit=1, answer="winner")
 
     assert (request.best_only, request.limit) == (True, None)
-    assert wow_rank(best_per_class=True, best_only=True).best_only is False
+    assert wow_rank(best_per_class=True, answer="winner").best_only is False
+
+
+def test_the_best_of_every_class_of_one_class_is_a_winner() -> None:
+    request = wow_rank(class_names=["Monk"], best_per_class=True, answer="list")
+
+    assert (request.best_only, request.best_per_class) == (True, False)
+
+
+@pytest.mark.parametrize(("best_only", "answer"), [(True, "winner"), (False, "list")])
+def test_a_replayed_ranking_call_says_what_answer_it_asked_for(
+    best_only: bool, answer: str
+) -> None:
+    assert tool_arguments({"best_only": best_only}) == {"answer": answer}

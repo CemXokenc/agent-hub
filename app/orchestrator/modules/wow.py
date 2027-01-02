@@ -30,6 +30,7 @@ from app.orchestrator.modules import AssistantModule, ToolArgumentError
 TournamentFormatChoice = Literal["three_roles", "four_roles"]
 UwfView = Literal["results", "champions", "stats"]
 RoleChoice = Literal["tank", "healer", "dps"]
+AnswerChoice = Literal["list", "winner"]
 
 
 @dataclass(frozen=True)
@@ -248,12 +249,11 @@ def wow_rank(
         bool | None,
         Field(description="Only for the best player of EVERY class (кращий кожного класу)"),
     ] = None,
-    best_only: Annotated[
-        bool | None,
+    answer: Annotated[
+        AnswerChoice | None,
         Field(
-            description="true whenever the answer is ONE player: a comparison of players "
-            "(в кого більше ріо, X чи Y; хто вище) or хто найкращий монк. Not for a list "
-            "(найкращі, топ)"
+            description="winner: the answer is ONE player (в кого більше ріо, X чи Y; хто "
+            "найкращий монк). list: everything else (топ, найкращі, рейтинг, ріо у X)"
         ),
     ] = None,
 ) -> RankRequest:
@@ -263,7 +263,10 @@ def wow_rank(
         chosen = parse_rank_filter(classes, resolved, roles or ())
     except ValueError as error:  # an unknown class or spec, or a spec without its class
         raise ToolArgumentError(str(error)) from error
-    winner_only = bool(best_only) and not best_per_class
+    # "The best of every class" of one class is one winner, whatever the model called it.
+    of_one_class = bool(best_per_class) and len(chosen.class_names) == 1
+    best_per_class = bool(best_per_class) and not of_one_class
+    winner_only = of_one_class or (answer == "winner" and not best_per_class)
     return RankRequest(
         guilds=_names(guilds),
         guildless=bool(include_guildless),
@@ -276,7 +279,7 @@ def wow_rank(
         limit=None
         if winner_only or (best_per_class and (limit or 0) >= len(CLASS_NAMES))
         else _limit(limit, RANKING_DEFAULT_LIMIT),
-        best_per_class=bool(best_per_class),
+        best_per_class=best_per_class,
         best_only=winner_only,
     )
 
@@ -340,4 +343,5 @@ WOW_MODULE = AssistantModule(
     name="World of Warcraft",
     description="Data about Ukrainian WoW guilds and their characters, not the whole world.",
     tools=(wow_guilds, wow_rank, wow_tournament, wow_uwf, wow_cutoffs),
+    required_args={wow_rank.__name__: ("answer",)},
 )

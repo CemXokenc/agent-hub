@@ -168,3 +168,14 @@ async def test_provider_errors_reach_the_caller() -> None:
 
     with pytest.raises(ModelHTTPError):
         await run_turn(build_agent(FunctionModel(fail)), "топ")
+
+
+async def test_the_answer_kind_is_required_from_the_model_but_not_from_the_call() -> None:
+    model = FakeModel(tool("wow_rank"))
+
+    result = await run_turn(build_agent(model.model), "топ")
+
+    [info] = model.calls
+    [rank] = [output for output in info.output_tools if output.name == "wow_rank"]
+    assert rank.parameters_json_schema["required"] == ["answer"]
+    assert isinstance(result.outcome, ToolCall)
