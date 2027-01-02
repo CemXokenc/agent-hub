@@ -1217,11 +1217,13 @@ new guilds.
 8. Guild M+ ranking: sum of Raider.IO scores of the top N players (5/10/20), for chosen guilds or
    all by default. Open: guilds with fewer than N scored players.
 
-## Findings of the first day of the assistant in production (reported 2026-12-31; only 2 is fixed)
+## Findings of the first day of the assistant in production (reported 2026-12-31; 1 and 2 are fixed)
 One chat each.
-1. BUG: Discord answers point to "How to use" "on this page" (the Telegram bot probably too). The
-   section exists only on the site. Cause: `BASE_INSTRUCTIONS` (orchestrator/agent.py) is the same
-   for every channel.
+1. FIXED (2027-01-02, not yet checked on a real model): the bots pointed to "How to use" on "this
+   page". `run_turn` takes the `channel` (the deps of the agent); `CHANNEL_INSTRUCTIONS`
+   (orchestrator/agent.py) adds "How to use" for the web and `/help` for the bots, in the same
+   system message. `ASSISTANT_HELP` of both bots now has examples of free-text requests. Instructions
+   passed to `agent.run` were rejected: they go as a second system message.
 2. FIXED: "who has more rio, Kodidru or Яландо" showed only Kodidru. `matching_names` now
    matches each name on its own (the player is Yaland, also called Яланд and Яландо), and only
    the winner is shown (`answer`). Confirmed in production by the owner (2027-01-02).
