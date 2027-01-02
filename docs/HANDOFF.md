@@ -787,7 +787,8 @@ recreated). Run `deploy/backup.sh` first. Not tried by the owner yet.
     name on its own; the similar searches are shared by the unmatched names. The model only
     passes the names. A similar name and a name without a result are said (`name_notes`).
     Cost and request size are bounded.
-  - `wow_rank` has `best_only` ("who is the best monk", "X or Y"): the code shows only the top
+  - `wow_rank` has the argument `answer` (required only in the schema the model sees,
+    `required_args`) and the request has `best_only` ("who is the best monk", "X or Y"): the code shows only the top
     score of all found (all of them when equal), `RankingRead.leaders()`.
   - A class without the asked role (a mage tank) gets a sentence. The eval case that asked for
     it was wrong and now uses a paladin.
