@@ -153,7 +153,10 @@ def _rank(args: Mapping[str, Any], data: Any) -> Answer:
         chosen.append("the best of every class")
     if args.get("limit") is not None:
         chosen.append(f"top {limit}")
-    entries = result.entries[:limit]
+    best_only = bool(args.get("best_only"))
+    if best_only:
+        chosen.append("the highest score only")
+    entries = result.leaders() if best_only else result.entries[:limit]
     if not entries and character_names:
         note = "No character with this or a similar name is in the ranking."
     elif filters.class_names and not filters.score_columns():
@@ -161,7 +164,10 @@ def _rank(args: Mapping[str, Any], data: Any) -> Answer:
     elif not entries:
         note = "Nothing found. Check the guild names and the filters."
     else:
-        note = f"{len(entries)} of {result.total} characters, {result.season}."
+        counted = f"{len(entries)} of"
+        if best_only:
+            counted = "The highest score of"
+        note = f"{counted} {result.total} characters, {result.season}."
         for marker_note, cutoffs in (
             ("top 0.1%", result.cutoffs),
             ("top 1%", result.silver_cutoffs),
@@ -171,8 +177,10 @@ def _rank(args: Mapping[str, Any], data: Any) -> Answer:
     if capped:
         note = f"{capped} {note}"
     if character_names and entries:
-        shown = [entry.name for entry in entries]
-        notes = name_notes(character_names, shown, complete=result.total <= len(entries))
+        # Everyone who was compared, not only the winner.
+        searched = result.entries if best_only else entries
+        shown = [entry.name for entry in searched]
+        notes = name_notes(character_names, shown, complete=result.total <= len(searched))
         note = " ".join([*(f"{line}." for line in notes), note])
     return Answer(
         table="rank" if entries else "",
