@@ -103,6 +103,13 @@ ASSISTANT_NOTICE = (
 ASSISTANT_HELP = f"""**Free text** - ask in your own words, in Ukrainian too, without commands.
 - In a direct message to me: just write.
 - On a server: mention me (@) in the message. Only members with certain roles can do that.
+You can ask about:
+- Mythic+ ranking by class, spec, role, guild or character name: `топ 10 анхолі дк`
+- The score needed for the top 0.1% and 1%: `який катоф на 0.1?`
+- Raid progress of guilds, Cutting Edge, world rank: `гільдії з кромкою`
+- The tournament of our guild: `топ 3 кожної ролі в турнірі`
+- Ukrainian World First history: `хто найчастіше вигравав UWF?`
+Current season only, no filter by realm or region.
 {ASSISTANT_NOTICE}"""
 
 UwfView = Literal["results", "champions", "stats"]

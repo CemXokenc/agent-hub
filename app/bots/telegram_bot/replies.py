@@ -529,7 +529,13 @@ ASSISTANT_NOTICE = (
     "<i>Your messages to the assistant are processed by cloud AI models and are stored.</i>"
 )
 ASSISTANT_HELP = f"""<b>Free text</b> - in this private chat you can ask in your own words, \
-in Ukrainian too, without commands.
+in Ukrainian too, without commands. You can ask about:
+- Mythic+ ranking by class, spec, role, guild or character name: <code>топ 10 анхолі дк</code>
+- The score needed for the top 0.1% and 1%: <code>який катоф на 0.1?</code>
+- Raid progress of guilds, Cutting Edge, world rank: <code>гільдії з кромкою</code>
+- The tournament of our guild: <code>топ 3 кожної ролі в турнірі</code>
+- Ukrainian World First history: <code>хто найчастіше вигравав UWF?</code>
+Current season only, no filter by realm or region.
 {ASSISTANT_NOTICE}"""
 
 _TOURNAMENT_LABELS = {
