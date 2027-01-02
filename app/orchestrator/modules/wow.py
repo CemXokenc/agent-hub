@@ -251,12 +251,13 @@ def wow_rank(
     best_only: Annotated[
         bool | None,
         Field(
-            description="Only when ONE winner is asked (хто найкращий монк, в кого більше ріо: "
-            "X чи Y); not for a list (найкращі, топ)"
+            description="true whenever the answer is ONE player: a comparison of players "
+            "(в кого більше ріо, X чи Y; хто вище) or хто найкращий монк. Not for a list "
+            "(найкращі, топ)"
         ),
     ] = None,
 ) -> RankRequest:
-    """Mythic+ rating (rio) of characters (players): a ranking with filters, or one player."""
+    """Mythic+ rating (rio) of players: a ranking with filters, particular players, the best one."""
     try:
         classes, resolved = _classes_of_specs(class_names or [], specs or [])
         chosen = parse_rank_filter(classes, resolved, roles or ())
