@@ -31,7 +31,7 @@ from app.bots.discord_bot.replies import (
     tournament_page,
 )
 from app.modules.wow.guild_filters import filter_guilds
-from app.modules.wow.name_search import spellings
+from app.modules.wow.name_search import name_notes
 from app.modules.wow.rank_filters import RankFilter, parse_rank_filter
 from app.modules.wow.schemas import RaidProgressRead, RankingRead, TournamentRead, UwfKillRead
 from app.modules.wow.uwf_views import medal_table, statistics
@@ -159,9 +159,10 @@ def _rank(args: Mapping[str, Any], data: Any) -> Reply:
     # A row of a search by name is not a place in the ranking, and /rank cannot search by name.
     if result.total > len(entries) and not character_names and not args.get("best_per_class"):
         footer.append("/rank pages through the whole ranking")
-    wanted = set(spellings(character_names))
-    if character_names and not any(e.name.lower() in wanted for e in entries):
-        footer.append("no character has exactly this name, these have a similar one")
+    if character_names:
+        shown = [entry.name for entry in entries]
+        notes = name_notes(character_names, shown, complete=result.total <= len(entries))
+        footer.extend(notes)
     summary = "\n".join([" · ".join(footer), cutoff_summary(result)])
     score = _shown_score(filters)
     lines = [ranked_line(number, entry, score) for number, entry in enumerate(entries, start=1)]

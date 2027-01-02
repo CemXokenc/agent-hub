@@ -165,9 +165,9 @@ def test_the_ranking_says_what_was_understood_and_what_is_left_out() -> None:
 
 
 def test_a_similar_name_is_said_to_be_one() -> None:
-    text = text_of(shown("wow_rank", {"character_names": ["Aab"]}, ranking("Aaa", total=1)))
+    text = text_of(shown("wow_rank", {"character_names": ["Aaaa"]}, ranking("Aaa", total=1)))
 
-    assert "these have a similar one" in text
+    assert "Similar name, not exact" in text
     assert "/rank" not in text
 
 

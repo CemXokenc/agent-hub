@@ -213,3 +213,13 @@ def test_a_long_title_is_cut_and_a_broken_answer_says_so() -> None:
 
     assert len(shown("wow_guilds", {"guilds": names}, progress(guilds=1)).title) <= MAX_TITLE
     assert shown("wow_rank", {}, {"nope": 1}).pages == (UNREADABLE_ANSWER,)
+
+
+def test_a_similar_name_and_a_missing_one_are_said() -> None:
+    args = {"character_names": ["Aaaa", "Zzzzz"]}
+
+    summary = shown("wow_rank", args, ranking("Aaa", total=1)).summary
+
+    assert summary is not None
+    assert "Similar name, not exact: Aaa" in summary
+    assert "Not in these results: Zzzzz" in summary
