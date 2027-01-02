@@ -65,3 +65,8 @@ class TournamentGuild:
 
 
 TOURNAMENT_GUILD = TournamentGuild(region="eu", realm="howling-fjord", name="Фортеця")
+
+# Slang the model may leave untranslated -> the spec it means.
+SPEC_ALIASES: dict[str, str] = dict.fromkeys(
+    ("ретри", "ретрі", "ретро", "ретрик", "рпал"), "Retribution"
+)

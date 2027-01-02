@@ -52,5 +52,17 @@ def test_a_tool_turn_is_replayed_as_the_call_without_data() -> None:
     (text, call), (returned,) = response.parts, result.parts
     assert isinstance(text, TextPart) and text.content == ""
     assert isinstance(call, ToolCallPart) and isinstance(returned, ToolReturnPart)
-    assert call.args == {"class_names": ["Mage"], "include_guildless": True}
+    assert call.args == {"class_names": ["Mage"], "include_guildless": True, "answer": "list"}
     assert (returned.content, returned.tool_call_id) == (TOOL_RESULT, call.tool_call_id)
+
+
+def test_an_old_ranking_call_is_replayed_with_the_required_answer() -> None:
+    history = build_history(
+        [
+            Stored("user", "топ магів"),
+            Stored("assistant", "...", "wow_rank", {"class_names": ["Mage"]}),
+        ]
+    )
+
+    [call] = [part for item in history for part in item.parts if isinstance(part, ToolCallPart)]
+    assert call.args == {"class_names": ["Mage"], "answer": "list"}

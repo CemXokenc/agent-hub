@@ -19,7 +19,7 @@ from pydantic_ai.messages import (
 )
 
 from app.modules.assistant.constants import MessageRole
-from app.orchestrator.constants import HISTORY_TURNS
+from app.orchestrator.constants import HISTORY_TURNS, TOOL_RANK
 
 TOOL_RESULT = "Shown to the user."
 # A field of a request dataclass -> the argument of its tool, where the names differ.
@@ -60,7 +60,12 @@ def tool_arguments(args: dict[str, Any]) -> dict[str, Any]:
 def _answer(message: StoredMessage, call_id: str) -> list[ModelMessage]:
     if message.tool_name is None:
         return [ModelResponse(parts=[TextPart(message.content)])]
-    call = ToolCallPart(message.tool_name, tool_arguments(message.tool_args or {}), call_id)
+    arguments = tool_arguments(message.tool_args or {})
+    if message.tool_name == TOOL_RANK:
+        # Rows stored before `answer` existed: the model copies a replayed call, and the
+        # provider refuses a call without a required argument.
+        arguments.setdefault("answer", "list")
+    call = ToolCallPart(message.tool_name, arguments, call_id)
     result = ToolReturnPart(message.tool_name, TOOL_RESULT, call_id)
     # The empty text makes the library send `content: ""`: Cloudflare refuses the whole request
     # over `content: null`.

@@ -25,6 +25,7 @@ from app.modules.wow.constants import (
 from app.modules.wow.raids import RAIDS
 from app.modules.wow.rank_filters import SPEC_SEPARATOR, parse_rank_filter
 from app.modules.wow.specs import CLASS_NAMES, CLASS_SPECS, canonical_class
+from app.orchestrator.constants import SPEC_ALIASES
 from app.orchestrator.modules import AssistantModule, ToolArgumentError
 
 TournamentFormatChoice = Literal["three_roles", "four_roles"]
@@ -89,7 +90,7 @@ _CLASS_SLANG = (
     "монк=Monk, пал=Paladin, прист=Priest, рога=Rogue, шам=Shaman, лок/локи=Warlock, вар=Warrior"
 )
 _SPEC_SLANG = (
-    "анхолі=Unholy, ретрі/ретрик=Retribution, прот=Protection (a spec, "
+    "анхолі=Unholy, ретри/ретрі/ретро/ретрик/рпал=Retribution paladin, прот=Protection (a spec, "
     "not the tank role), холі=Holy, дц=Discipline, "
     "шп=Shadow, рестор=Restoration, баланс/сова=Balance, ферал=Feral, ведмідь=Guardian, "
     "мм=Marksmanship, бм=Beast Mastery"
@@ -138,6 +139,8 @@ def _classes_of_specs(class_names: list[str], specs: list[str]) -> tuple[list[st
     resolved: list[str] = []
     for text in specs:
         class_text, separator, spec_text = text.rpartition(SPEC_SEPARATOR)
+        # The model sometimes passes the user's slang instead of the name.
+        spec_text = SPEC_ALIASES.get(spec_text.strip().casefold(), spec_text)
         if separator:
             owners = [canonical_class(class_text)]
         else:

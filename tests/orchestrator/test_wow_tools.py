@@ -154,3 +154,10 @@ def test_a_replayed_ranking_call_says_what_answer_it_asked_for(
     best_only: bool, answer: str
 ) -> None:
     assert tool_arguments({"best_only": best_only}) == {"answer": answer}
+
+
+@pytest.mark.parametrize("slang", ["ретри", "Ретрі", "ретро", "ретрик", "рпал", "Paladin:ретри"])
+def test_ret_paladin_slang_is_understood_as_a_spec(slang: str) -> None:
+    request = wow_rank(class_names=["Paladin"], specs=[slang])
+
+    assert request.specs == ("Paladin:Retribution",)
