@@ -1223,8 +1223,8 @@ One chat each.
    section exists only on the site. Cause: `BASE_INSTRUCTIONS` (orchestrator/agent.py) is the same
    for every channel.
 2. FIXED: "who has more rio, Kodidru or Яландо" showed only Kodidru. `matching_names` now
-   matches each name on its own (the player is Yaland, also called Яланд and Яландо). Not yet
-   confirmed in production. The winner phrases passed the eval on gpt-oss-120b (2027-01-02).
+   matches each name on its own (the player is Yaland, also called Яланд and Яландо), and only
+   the winner is shown (`answer`). Confirmed in production by the owner (2027-01-02).
 3. Skip the first N rows ("without the first 2"): the assistant says it cannot. The ranking API
    already has `offset`; the tool `wow_rank` has no such argument. To implement.
 4. Admin: show how much of the daily limit is used. Open: whose limit (a user's own, or the shared
