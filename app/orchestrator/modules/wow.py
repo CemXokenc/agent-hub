@@ -25,6 +25,7 @@ from app.modules.wow.constants import (
 from app.modules.wow.raids import RAIDS
 from app.modules.wow.rank_filters import SPEC_SEPARATOR, parse_rank_filter
 from app.modules.wow.specs import CLASS_NAMES, CLASS_SPECS, canonical_class
+from app.modules.wow.utils import normalize_realm_slug
 from app.orchestrator.constants import SPEC_ALIASES
 from app.orchestrator.modules import AssistantModule, ToolArgumentError
 
@@ -54,6 +55,7 @@ class RankRequest:
     limit: int | None = None
     best_per_class: bool = False
     best_only: bool = False  # only whoever has the highest score
+    realms: tuple[str, ...] = ()  # slugs; empty: all realms
 
 
 @dataclass(frozen=True)
@@ -259,6 +261,14 @@ def wow_rank(
             "найкращий монк). list: everything else (топ, найкращі, рейтинг, ріо у X)"
         ),
     ] = None,
+    realms: Annotated[
+        list[str] | None,
+        Field(
+            description="Only players of these realms (сервер). English realm names, e.g. "
+            "Таррен Міл = Tarren Mill, Ревучий фіорд = Howling Fjord. A realm is never a guild",
+            max_length=RANKING_MAX_FILTER_VALUES,
+        ),
+    ] = None,
 ) -> RankRequest:
     """Mythic+ rating (rio) of players: a ranking with filters, particular players, the best one."""
     try:
@@ -284,6 +294,7 @@ def wow_rank(
         else _limit(limit, RANKING_DEFAULT_LIMIT),
         best_per_class=best_per_class,
         best_only=winner_only,
+        realms=tuple(dict.fromkeys(map(normalize_realm_slug, _names(realms)))),
     )
 
 

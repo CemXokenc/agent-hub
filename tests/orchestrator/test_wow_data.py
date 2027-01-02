@@ -80,3 +80,19 @@ async def test_the_rank_limit_is_capped_and_names_are_sent(asked: int | None, se
 
     assert seen[0].url.params["limit"] == sent
     assert seen[0].url.params.get_list("name") == ["A", "B"]
+
+
+async def test_the_realms_of_the_ranking_are_sent() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(500)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="http://api"
+    ) as client:
+        with pytest.raises(ApiError):
+            await wow_data.fetch(ApiClient(client), RankRequest(realms=("tarren-mill",)))
+
+    assert seen[0].url.params.get_list("realm") == ["tarren-mill"]

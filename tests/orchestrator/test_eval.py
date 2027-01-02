@@ -41,6 +41,7 @@ def test_expected_requests_are_what_the_tools_can_return(case: EvalCase) -> None
                 expected.limit,
                 expected.best_per_class,
                 "winner" if expected.best_only else None,
+                list(expected.realms),
             )
         case CutoffsRequest():
             assert expected == wow_cutoffs()

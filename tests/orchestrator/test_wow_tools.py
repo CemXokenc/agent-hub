@@ -161,3 +161,9 @@ def test_ret_paladin_slang_is_understood_as_a_spec(slang: str) -> None:
     request = wow_rank(class_names=["Paladin"], specs=[slang])
 
     assert request.specs == ("Paladin:Retribution",)
+
+
+def test_realms_become_slugs() -> None:
+    request = wow_rank(realms=["Tarren Mill", " tarren-mill ", "Quel'Thalas", " "])
+
+    assert request == RankRequest(realms=("tarren-mill", "quelthalas"))

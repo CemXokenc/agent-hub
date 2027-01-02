@@ -54,6 +54,7 @@ async def fetch(api: ApiClient, request: WowRequest) -> WowData:
                 roles=request.roles,
                 names=request.character_names,
                 best_per_class=request.best_per_class,
+                realms=request.realms,
                 limit=min(request.limit or RANKING_DEFAULT_LIMIT, RANKING_MAX_LIMIT),
             )
         case TournamentRequest():

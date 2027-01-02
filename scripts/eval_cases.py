@@ -106,6 +106,17 @@ CASES: tuple[EvalCase, ...] = (
     EvalCase("а топ 5?", RankRequest(class_names=("Mage",), limit=5), _MAGES),
     EvalCase("покажи прогрес гільдій", GuildsRequest(), _MAGES),
     EvalCase("чому?", None, _REFUSED),
+    # Realms.
+    EvalCase("топ гравців сервера Tarren Mill", RankRequest(realms=("tarren-mill",))),
+    EvalCase(
+        "топ магів на Ревучому фіорді",
+        RankRequest(class_names=("Mage",), realms=("howling-fjord",)),
+    ),
+    EvalCase(
+        "а тільки з Таррен Міл?",
+        RankRequest(class_names=("Mage",), realms=("tarren-mill",)),
+        history=_MAGES,
+    ),
 )
 
 
